@@ -1,0 +1,83 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: krish-group-ranking-pro
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/description: "KRISH GROUP RANKING PRO — Node.js Backend + Red/White Luxury SPA + Telegram Ecosystem"
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "5"
+        run.googleapis.com/execution-environment: gen2
+        # Uncomment and replace with your existing Cloud SQL connection name to preserve existing database:
+        # run.googleapis.com/cloudsql-instances: "PROJECT_ID:REGION:INSTANCE_NAME"
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 120
+      containers:
+        - image: REGION-docker.pkg.dev/PROJECT_ID/krish-rank-pro/krish-group-ranking-pro:latest
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: APP_URL
+              value: "https://REPLACE_WITH_REAL_WEB_CLOUD_RUN_URL"
+            - name: PUBLIC_WEB_URL
+              value: "https://REPLACE_WITH_REAL_WEB_CLOUD_RUN_URL"
+            - name: MUSIC_WORKER_URL
+              value: "https://REPLACE_WITH_REAL_WORKER_CLOUD_RUN_URL"
+            - name: SQL_HOST
+              value: "REPLACE_WITH_EXISTING_SQL_HOST_OR_UNIX_SOCKET"
+            - name: SQL_USER
+              value: "REPLACE_WITH_EXISTING_SQL_USER"
+            - name: SQL_DB_NAME
+              value: "REPLACE_WITH_EXISTING_SQL_DB_NAME"
+            - name: INITIAL_ADMIN_EMAIL
+              value: "sp.nke21@gmail.com"
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: krish-telegram-bot-token
+                  key: latest
+            - name: TELEGRAM_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: krish-telegram-webhook-secret
+                  key: latest
+            - name: MUSIC_WORKER_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: krish-music-worker-secret
+                  key: latest
+            - name: SQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: krish-sql-password
+                  key: latest
+            - name: BOT_TOKEN_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: krish-bot-token-enc-key
+                  key: latest
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3

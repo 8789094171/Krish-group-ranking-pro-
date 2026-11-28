@@ -1,0 +1,105 @@
+# KRISH GROUP RANKING PRO — Google Cloud Build & Cloud Run Production Pipeline
+# Deploys:
+#   1. krish-music-worker  (Persistent Always-On Telegram Voice Chat Worker)
+#   2. krish-group-ranking-pro (Existing Node.js Backend + Red/White React SPA)
+# Automatically wires the REAL deployed worker URL into MUSIC_WORKER_URL — zero fake URLs.
+# Preserves existing Firebase Auth project & Cloud SQL PostgreSQL instance untouched.
+
+substitutions:
+  _REGION: asia-northeast1
+  _AR_REPO: krish-rank-pro
+  _WEB_SERVICE: krish-group-ranking-pro
+  _WORKER_SERVICE: krish-music-worker
+  _CLOUDSQL_INSTANCE: "" # Optional: PROJECT_ID:REGION:INSTANCE_NAME
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+steps:
+  # 1. Build persistent Python PyTgCalls Music Worker image
+  - name: gcr.io/cloud-builders/docker
+    id: build-music-worker
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_WORKER_SERVICE}:$SHORT_SHA
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_WORKER_SERVICE}:latest
+      - ./voice-worker
+
+  # 2. Build main KRISH GROUP RANKING PRO Node.js + React SPA image
+  - name: gcr.io/cloud-builders/docker
+    id: build-web-backend
+    args:
+      - build
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_WEB_SERVICE}:$SHORT_SHA
+      - -t
+      - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_WEB_SERVICE}:latest
+      - .
+
+  # 3. Push both images to Artifact Registry
+  - name: gcr.io/cloud-builders/docker
+    id: push-images
+    waitFor: [build-music-worker, build-web-backend]
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        docker push ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_WORKER_SERVICE}:$SHORT_SHA
+        docker push ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_WORKER_SERVICE}:latest
+        docker push ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_WEB_SERVICE}:$SHORT_SHA
+        docker push ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_WEB_SERVICE}:latest
+
+  # 4. Deploy persistent Music Worker first (min-instances=1, max-instances=1, CPU always allocated)
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: deploy-music-worker
+    waitFor: [push-images]
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        gcloud run deploy ${_WORKER_SERVICE} \
+          --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_WORKER_SERVICE}:$SHORT_SHA \
+          --region=${_REGION} \
+          --platform=managed \
+          --execution-environment=gen2 \
+          --min-instances=1 \
+          --max-instances=1 \
+          --no-cpu-throttling \
+          --cpu=1 \
+          --memory=1Gi \
+          --port=8080 \
+          --allow-unauthenticated \
+          --set-secrets="MUSIC_WORKER_SECRET=krish-music-worker-secret:latest,TG_API_ID=krish-tg-api-id:latest,TG_API_HASH=krish-tg-api-hash:latest,TG_ASSISTANT_SESSION=krish-tg-assistant-session:latest"
+
+  # 5. Fetch real worker URL and deploy main Node.js backend wired to it
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    id: deploy-web-backend
+    waitFor: [deploy-music-worker]
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        WORKER_URL=$$(gcloud run services describe ${_WORKER_SERVICE} --region=${_REGION} --format='value(status.url)')
+        echo "Resolved real MUSIC_WORKER_URL=$${WORKER_URL}"
+        EXTRA_SQL_ARGS=""
+        if [ -n "${_CLOUDSQL_INSTANCE}" ]; then
+          EXTRA_SQL_ARGS="--add-cloudsql-instances=${_CLOUDSQL_INSTANCE}"
+        fi
+        gcloud run deploy ${_WEB_SERVICE} \
+          --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_WEB_SERVICE}:$SHORT_SHA \
+          --region=${_REGION} \
+          --platform=managed \
+          --allow-unauthenticated \
+          --cpu=1 \
+          --memory=1Gi \
+          --min-instances=1 \
+          --port=8080 \
+          $${EXTRA_SQL_ARGS} \
+          --update-env-vars="NODE_ENV=production,MUSIC_WORKER_URL=$${WORKER_URL}" \
+          --set-secrets="TELEGRAM_BOT_TOKEN=krish-telegram-bot-token:latest,TELEGRAM_WEBHOOK_SECRET=krish-telegram-webhook-secret:latest,MUSIC_WORKER_SECRET=krish-music-worker-secret:latest,SQL_PASSWORD=krish-sql-password:latest,BOT_TOKEN_ENCRYPTION_KEY=krish-bot-token-enc-key:latest"
+
+        WEB_URL=$$(gcloud run services describe ${_WEB_SERVICE} --region=${_REGION} --format='value(status.url)')
+        gcloud run services update ${_WEB_SERVICE} --region=${_REGION} --update-env-vars="APP_URL=$${WEB_URL},PUBLIC_WEB_URL=$${WEB_URL}"
+        gcloud run services update ${_WORKER_SERVICE} --region=${_REGION} --update-env-vars="BACKEND_CALLBACK_URL=$${WEB_URL}"

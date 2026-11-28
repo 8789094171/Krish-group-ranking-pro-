@@ -1,0 +1,45 @@
+rules_version = '2';
+
+// KRISH GROUP RANKING PRO — Firebase Storage Security Rules for Music Uploads
+// Enforces owner-scoped access for private user uploads, size/MIME limits, and public read for authorized public tracks.
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Publicly shared authorized audio tracks (read by anyone, write only by authenticated owner)
+    match /music/public/audio/{uid}/{fileName} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource != null
+        && request.resource.size <= 25 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Private user audio uploads — strictly restricted to the owning authenticated user
+    match /music/private/audio/{uid}/{fileName} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow write: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource != null
+        && request.resource.size <= 25 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Album cover artwork (5 MB max, images only)
+    match /music/covers/{uid}/{fileName} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource != null
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Deny all other unmatched paths by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

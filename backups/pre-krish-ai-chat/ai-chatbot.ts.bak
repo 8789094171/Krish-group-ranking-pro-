@@ -1,0 +1,817 @@
+import type { Express, Response } from 'express';
+import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '../db/index.ts';
+import { systemSettings } from '../db/schema.ts';
+import { writeAuditLog } from '../db/users.ts';
+import { requireAdmin, requireAuth, type AuthRequest } from '../middleware/auth.ts';
+import { getActiveBotContext } from './bot-context.ts';
+import { escapeHtml } from './bot-leaderboard.ts';
+import { isAuthorizedTelegramAdmin } from './broadcast.ts';
+import type { BroadcastCommandMessage } from './broadcast-commands.ts';
+import {
+  getVerifiedBotInfo,
+  isTelegramChatAdministrator,
+  sendTelegramChatAction,
+  sendTelegramMessage,
+} from './telegram.ts';
+
+export const AI_CHAT_COMMAND_NAMES = new Set([
+  'ai',
+  'ask',
+  'clearai',
+  'aichat',
+  'setpersona',
+]);
+
+const AI_CHAT_SETTING_KEY = 'ai_chatbot_config';
+const DEFAULT_MODEL = 'gemini-4-hydrogen';
+
+export interface AiChatbotConfig {
+  enabled: boolean;
+  replyInPrivate: boolean;
+  replyInGroupsOnMentionOrReply: boolean;
+  botPersonaName: string;
+  systemPrompt: string;
+}
+
+export const DEFAULT_AI_CHATBOT_CONFIG: AiChatbotConfig = {
+  enabled: true,
+  replyInPrivate: true,
+  replyInGroupsOnMentionOrReply: true,
+  botPersonaName: 'KRISH AI Assistant',
+  systemPrompt:
+    'You are an AI assistant. Be helpful, concise, and smart. Format answers clearly for Telegram chat and keep replies under 3500 characters.',
+};
+
+interface ChatHistoryTurn {
+  role: 'user' | 'model';
+  text: string;
+}
+
+interface ConversationBucket {
+  turns: ChatHistoryTurn[];
+  updatedAt: number;
+}
+
+const MAX_TURNS_PER_USER = 8; // 4 user/model pairs
+const CONVERSATION_TTL_MS = 30 * 60 * 1000;
+const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
+const RATE_LIMIT_MAX_REQUESTS = 20;
+const MIN_GAP_MS = 2000;
+
+const conversationMemory = new Map<string, ConversationBucket>();
+const userRateWindows = new Map<string, number[]>();
+
+let cachedConfig: { value: AiChatbotConfig; expiresAt: number } | null = null;
+
+function buildConversationKey(botId: number | null, chatId: string | number, userId: string | number): string {
+  return `${botId ?? 'main'}:${String(chatId)}:${String(userId)}`;
+}
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+    return null;
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+}
+
+export function clearAiConversationHistory(
+  botId: number | null,
+  chatId: string | number,
+  userId: string | number
+): boolean {
+  const key = buildConversationKey(botId, chatId, userId);
+  return conversationMemory.delete(key);
+}
+
+function pruneConversationMemory(): void {
+  const now = Date.now();
+  for (const [key, bucket] of conversationMemory.entries()) {
+    if (now - bucket.updatedAt > CONVERSATION_TTL_MS) {
+      conversationMemory.delete(key);
+    }
+  }
+  if (conversationMemory.size > 500) {
+    const oldest = [...conversationMemory.entries()]
+      .sort((a, b) => a[1].updatedAt - b[1].updatedAt)
+      .slice(0, conversationMemory.size - 400);
+    for (const [k] of oldest) {
+      conversationMemory.delete(k);
+    }
+  }
+}
+
+function checkAiUserRateLimit(userKey: string): { allowed: boolean; waitSeconds?: number } {
+  const now = Date.now();
+  const prev = (userRateWindows.get(userKey) ?? []).filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+  const last = prev[prev.length - 1];
+  if (last && now - last < MIN_GAP_MS) {
+    return { allowed: false, waitSeconds: Math.ceil((MIN_GAP_MS - (now - last)) / 1000) };
+  }
+  if (prev.length >= RATE_LIMIT_MAX_REQUESTS) {
+    const oldest = prev[0];
+    return {
+      allowed: false,
+      waitSeconds: Math.max(1, Math.ceil((RATE_LIMIT_WINDOW_MS - (now - oldest)) / 1000)),
+    };
+  }
+  prev.push(now);
+  userRateWindows.set(userKey, prev);
+  return { allowed: true };
+}
+
+export async function getAiChatbotConfig(forceRefresh = false): Promise<AiChatbotConfig> {
+  const now = Date.now();
+  if (!forceRefresh && cachedConfig && cachedConfig.expiresAt > now) {
+    return cachedConfig.value;
+  }
+
+  try {
+    const rows = await db
+      .select()
+      .from(systemSettings)
+      .where(eq(systemSettings.settingKey, AI_CHAT_SETTING_KEY))
+      .limit(1);
+
+    const raw = (rows[0]?.settingValue ?? {}) as Partial<AiChatbotConfig>;
+    const merged: AiChatbotConfig = {
+      enabled: typeof raw.enabled === 'boolean' ? raw.enabled : DEFAULT_AI_CHATBOT_CONFIG.enabled,
+      replyInPrivate:
+        typeof raw.replyInPrivate === 'boolean'
+          ? raw.replyInPrivate
+          : DEFAULT_AI_CHATBOT_CONFIG.replyInPrivate,
+      replyInGroupsOnMentionOrReply:
+        typeof raw.replyInGroupsOnMentionOrReply === 'boolean'
+          ? raw.replyInGroupsOnMentionOrReply
+          : DEFAULT_AI_CHATBOT_CONFIG.replyInGroupsOnMentionOrReply,
+      botPersonaName:
+        typeof raw.botPersonaName === 'string' && raw.botPersonaName.trim()
+          ? raw.botPersonaName.trim().slice(0, 80)
+          : DEFAULT_AI_CHATBOT_CONFIG.botPersonaName,
+      systemPrompt:
+        typeof raw.systemPrompt === 'string' && raw.systemPrompt.trim()
+          ? raw.systemPrompt.trim().slice(0, 2000)
+          : DEFAULT_AI_CHATBOT_CONFIG.systemPrompt,
+    };
+
+    cachedConfig = { value: merged, expiresAt: now + 15_000 };
+    return merged;
+  } catch (err) {
+    console.warn('[AI Chatbot] Failed reading system_settings, using default config:', err);
+    return DEFAULT_AI_CHATBOT_CONFIG;
+  }
+}
+
+export async function updateAiChatbotConfig(params: {
+  patch: Partial<AiChatbotConfig>;
+  actorUid?: string | null;
+  actorEmail?: string | null;
+}): Promise<AiChatbotConfig> {
+  const current = await getAiChatbotConfig(true);
+  const next: AiChatbotConfig = {
+    enabled: typeof params.patch.enabled === 'boolean' ? params.patch.enabled : current.enabled,
+    replyInPrivate:
+      typeof params.patch.replyInPrivate === 'boolean'
+        ? params.patch.replyInPrivate
+        : current.replyInPrivate,
+    replyInGroupsOnMentionOrReply:
+      typeof params.patch.replyInGroupsOnMentionOrReply === 'boolean'
+        ? params.patch.replyInGroupsOnMentionOrReply
+        : current.replyInGroupsOnMentionOrReply,
+    botPersonaName:
+      typeof params.patch.botPersonaName === 'string' && params.patch.botPersonaName.trim()
+        ? params.patch.botPersonaName.trim().slice(0, 80)
+        : current.botPersonaName,
+    systemPrompt:
+      typeof params.patch.systemPrompt === 'string' && params.patch.systemPrompt.trim()
+        ? params.patch.systemPrompt.trim().slice(0, 2000)
+        : current.systemPrompt,
+  };
+
+  await db
+    .insert(systemSettings)
+    .values({
+      settingKey: AI_CHAT_SETTING_KEY,
+      settingValue: next,
+      updatedByUid: params.actorUid ?? null,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: systemSettings.settingKey,
+      set: {
+        settingValue: next,
+        updatedByUid: params.actorUid ?? null,
+        updatedAt: new Date(),
+      },
+    });
+
+  cachedConfig = { value: next, expiresAt: Date.now() + 15_000 };
+
+  await writeAuditLog({
+    actorUid: params.actorUid ?? null,
+    actorEmail: params.actorEmail ?? null,
+    action: 'ai_chatbot_config_updated',
+    targetType: 'system_settings',
+    targetId: AI_CHAT_SETTING_KEY,
+    status: 'success',
+    details: {
+      enabled: next.enabled,
+      replyInPrivate: next.replyInPrivate,
+      replyInGroupsOnMentionOrReply: next.replyInGroupsOnMentionOrReply,
+      personaLength: next.systemPrompt.length,
+    },
+  });
+
+  return next;
+}
+
+export async function generateAiChatReply(params: {
+  userText: string;
+  botId: number | null;
+  chatId: string | number;
+  userId: string | number;
+  senderName?: string;
+  systemPromptOverride?: string;
+}): Promise<{ ok: true; reply: string } | { ok: false; error: string; userMessage: string }> {
+  const cleanText = params.userText.trim().slice(0, 2000);
+  if (!cleanText) {
+    return {
+      ok: false,
+      error: 'empty_prompt',
+      userMessage: 'Please send a message or question for me to reply to.',
+    };
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    return {
+      ok: false,
+      error: 'missing_gemini_api_key',
+      userMessage:
+        'AI chat is not configured on the server yet. An administrator needs to attach GEMINI_API_KEY in Settings > Secrets.',
+    };
+  }
+
+  pruneConversationMemory();
+  const config = await getAiChatbotConfig();
+  const convKey = buildConversationKey(params.botId, params.chatId, params.userId);
+  const existingBucket = conversationMemory.get(convKey);
+  const historyTurns = existingBucket ? [...existingBucket.turns] : [];
+
+  const contents = [
+    ...historyTurns.map((t) => ({
+      role: t.role,
+      parts: [{ text: t.text }],
+    })),
+    {
+      role: 'user' as const,
+      parts: [{ text: cleanText }],
+    },
+  ];
+
+  const systemInstruction = (params.systemPromptOverride || config.systemPrompt).trim();
+
+  let lastErr: unknown = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const response = await ai.models.generateContent({
+        model: DEFAULT_MODEL,
+        contents,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      });
+
+      const replyText = (response.text ?? '').trim();
+      if (!replyText) {
+        return {
+          ok: false,
+          error: 'empty_model_response',
+          userMessage: 'I could not generate a reply for that message. Please try rephrasing it.',
+        };
+      }
+
+      const trimmedReply = replyText.slice(0, 3900);
+      const nextTurns: ChatHistoryTurn[] = [
+        ...historyTurns,
+        { role: 'user' as const, text: cleanText },
+        { role: 'model' as const, text: trimmedReply },
+      ].slice(-MAX_TURNS_PER_USER);
+
+      conversationMemory.set(convKey, {
+        turns: nextTurns,
+        updatedAt: Date.now(),
+      });
+
+      return { ok: true, reply: trimmedReply };
+    } catch (err) {
+      lastErr = err;
+      const errMsg = err instanceof Error ? err.message : String(err);
+      const isTransient =
+        errMsg.includes('503') ||
+        errMsg.includes('500') ||
+        errMsg.includes('ECONNRESET') ||
+        errMsg.includes('fetch failed');
+      if (attempt < 2 && isTransient) {
+        await new Promise((r) => setTimeout(r, 700 * attempt));
+        continue;
+      }
+      break;
+    }
+  }
+
+  const errMsg = lastErr instanceof Error ? lastErr.message : String(lastErr);
+  console.error('[AI Chatbot] Gemini API error:', errMsg);
+
+  if (errMsg.includes('403') || errMsg.includes('PERMISSION_DENIED') || errMsg.includes('API_KEY_INVALID')) {
+    return {
+      ok: false,
+      error: errMsg,
+      userMessage:
+        'The AI service rejected the API key. Please ask the bot admin to verify GEMINI_API_KEY in Settings > Secrets.',
+    };
+  }
+  if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
+    return {
+      ok: false,
+      error: errMsg,
+      userMessage: 'AI chat is temporarily rate-limited due to quota. Please try again in a moment.',
+    };
+  }
+
+  return {
+    ok: false,
+    error: errMsg,
+    userMessage: "Sorry, I'm having trouble thinking right now. Please try again shortly.",
+  };
+}
+
+export function extractGroupMentionPrompt(params: {
+  text: string;
+  botUsername: string | null;
+  botId: string | null;
+  replyToFromId?: number | null;
+  replyToFromUsername?: string | null;
+}): { shouldReply: boolean; promptText: string } {
+  const raw = params.text.trim();
+  if (!raw || raw.startsWith('/')) {
+    return { shouldReply: false, promptText: '' };
+  }
+
+  const lowerBotUsername = params.botUsername ? params.botUsername.toLowerCase() : null;
+  const isReplyToBot =
+    (params.botId && params.replyToFromId && String(params.replyToFromId) === String(params.botId)) ||
+    (lowerBotUsername &&
+      params.replyToFromUsername &&
+      params.replyToFromUsername.toLowerCase() === lowerBotUsername);
+
+  if (isReplyToBot) {
+    return { shouldReply: true, promptText: raw };
+  }
+
+  if (lowerBotUsername) {
+    const mentionRegex = new RegExp(`@${lowerBotUsername}\\b`, 'i');
+    if (mentionRegex.test(raw)) {
+      const stripped = raw.replace(mentionRegex, '').replace(/^[:,.\s-]+/, '').trim();
+      return { shouldReply: true, promptText: stripped || 'Hello!' };
+    }
+  }
+
+  return { shouldReply: false, promptText: '' };
+}
+
+export async function handleIncomingAiChatMessage(message: {
+  message_id: number;
+  text?: string;
+  caption?: string;
+  from?: { id: number; is_bot?: boolean; first_name?: string; username?: string };
+  chat: { id: number; type: string; title?: string };
+  reply_to_message?: {
+    from?: { id: number; is_bot?: boolean; username?: string };
+  };
+}): Promise<{ handled: boolean; reason: string; replyMessageId?: number }> {
+  if (!message.from || message.from.is_bot) {
+    return { handled: false, reason: 'ai_chat_ignored_bot_or_anon' };
+  }
+
+  const rawText = (message.text || '').trim();
+  if (!rawText || rawText.startsWith('/')) {
+    return { handled: false, reason: 'ai_chat_non_text_or_command' };
+  }
+
+  const config = await getAiChatbotConfig();
+  if (!config.enabled) {
+    return { handled: false, reason: 'ai_chat_disabled' };
+  }
+
+  const isPrivate = message.chat.type === 'private';
+  const isGroup = message.chat.type === 'group' || message.chat.type === 'supergroup';
+  const activeCtx = getActiveBotContext();
+  const botId = activeCtx?.isClone ? activeCtx.botId : null;
+
+  let promptText = rawText;
+
+  if (isPrivate) {
+    if (!config.replyInPrivate) {
+      return { handled: false, reason: 'ai_chat_private_disabled' };
+    }
+  } else if (isGroup) {
+    if (!config.replyInGroupsOnMentionOrReply) {
+      return { handled: false, reason: 'ai_chat_group_disabled' };
+    }
+    let botUsername = activeCtx?.username ?? null;
+    let telegramBotId = activeCtx?.telegramBotId ?? null;
+    if (!botUsername || !telegramBotId) {
+      const me = await getVerifiedBotInfo();
+      if (me) {
+        botUsername = botUsername || me.username || null;
+        telegramBotId = telegramBotId || String(me.id);
+      }
+    }
+    const groupCheck = extractGroupMentionPrompt({
+      text: rawText,
+      botUsername,
+      botId: telegramBotId,
+      replyToFromId: message.reply_to_message?.from?.id ?? null,
+      replyToFromUsername: message.reply_to_message?.from?.username ?? null,
+    });
+    if (!groupCheck.shouldReply) {
+      return { handled: false, reason: 'ai_chat_group_not_addressed' };
+    }
+    promptText = groupCheck.promptText;
+  } else {
+    return { handled: false, reason: 'ai_chat_unsupported_chat_type' };
+  }
+
+  const rate = checkAiUserRateLimit(`${botId ?? 'main'}:${message.from.id}`);
+  if (!rate.allowed) {
+    await sendTelegramMessage({
+      chatId: message.chat.id,
+      replyToMessageId: message.message_id,
+      text: `Please wait ${rate.waitSeconds ?? 2}s before sending another AI message.`,
+    });
+    return { handled: true, reason: 'ai_chat_rate_limited' };
+  }
+
+  // Show "typing..." action just like python-telegram-bot send_chat_action(action="typing")
+  await sendTelegramChatAction({ chatId: message.chat.id, action: 'typing' });
+
+  const aiResult = await generateAiChatReply({
+    userText: promptText,
+    botId,
+    chatId: message.chat.id,
+    userId: message.from.id,
+    senderName: message.from.first_name || message.from.username,
+  });
+
+  const sent = await sendTelegramMessage({
+    chatId: message.chat.id,
+    replyToMessageId: message.message_id,
+    text: aiResult.ok ? aiResult.reply : aiResult.userMessage,
+  });
+
+  return {
+    handled: sent.ok,
+    reason: aiResult.ok ? 'ai_chat_replied' : `ai_chat_error:${aiResult.error}`,
+    replyMessageId: sent.ok ? sent.messageId : undefined,
+  };
+}
+
+export async function handleAiChatCommand(params: {
+  updateId: number;
+  command: string;
+  args: string[];
+  rawArgsText: string;
+  message: BroadcastCommandMessage;
+}): Promise<{
+  handled: boolean;
+  failed?: boolean;
+  reason: string;
+  command: string;
+  replyMessageId?: number;
+}> {
+  const { command, args, rawArgsText, message } = params;
+  const chatId = message.chat.id;
+  const replyToMessageId = message.message_id;
+  const userId = message.from?.id;
+  const activeCtx = getActiveBotContext();
+  const botId = activeCtx?.isClone ? activeCtx.botId : null;
+
+  if (command === 'ai' || command === 'ask') {
+    const promptFromReply =
+      (message.reply_to_message?.text || message.reply_to_message?.caption || '').trim();
+    const promptText = rawArgsText.trim() || promptFromReply;
+    if (!promptText) {
+      const sent = await sendTelegramMessage({
+        chatId,
+        replyToMessageId,
+        parseMode: 'HTML',
+        text: [
+          '<b>AI Assistant</b>',
+          'Send a question directly or use:',
+          '• <code>/ai &lt;your question&gt;</code>',
+          '• <code>/ask &lt;your question&gt;</code>',
+          '• <code>/clearai</code> — reset your chat memory',
+          '• Or simply message me in private chat!',
+        ].join('\n'),
+      });
+      return {
+        handled: sent.ok,
+        failed: !sent.ok,
+        reason: 'ai_command_usage',
+        command,
+        replyMessageId: sent.ok ? sent.messageId : undefined,
+      };
+    }
+
+    const rate = checkAiUserRateLimit(`${botId ?? 'main'}:${userId ?? chatId}`);
+    if (!rate.allowed) {
+      const sent = await sendTelegramMessage({
+        chatId,
+        replyToMessageId,
+        text: `Please wait ${rate.waitSeconds ?? 2}s before sending another AI request.`,
+      });
+      return {
+        handled: sent.ok,
+        reason: 'ai_command_rate_limited',
+        command,
+        replyMessageId: sent.ok ? sent.messageId : undefined,
+      };
+    }
+
+    await sendTelegramChatAction({ chatId, action: 'typing' });
+
+    const aiRes = await generateAiChatReply({
+      userText: promptText,
+      botId,
+      chatId,
+      userId: userId ?? chatId,
+      senderName: message.from?.first_name || message.from?.username,
+    });
+
+    const sent = await sendTelegramMessage({
+      chatId,
+      replyToMessageId,
+      text: aiRes.ok ? aiRes.reply : aiRes.userMessage,
+    });
+
+    return {
+      handled: sent.ok,
+      failed: !sent.ok,
+      reason: aiRes.ok ? 'ai_command_replied' : `ai_command_error:${aiRes.error}`,
+      command,
+      replyMessageId: sent.ok ? sent.messageId : undefined,
+    };
+  }
+
+  if (command === 'clearai') {
+    const cleared = clearAiConversationHistory(botId, chatId, userId ?? chatId);
+    const sent = await sendTelegramMessage({
+      chatId,
+      replyToMessageId,
+      parseMode: 'HTML',
+      text: cleared
+        ? '🧹 <b>AI Conversation Memory Cleared</b>\nYour next message starts a fresh conversation.'
+        : '✨ <b>AI Conversation Ready</b>\nYou have no saved conversation history to clear.',
+    });
+    return {
+      handled: sent.ok,
+      failed: !sent.ok,
+      reason: 'ai_memory_cleared',
+      command,
+      replyMessageId: sent.ok ? sent.messageId : undefined,
+    };
+  }
+
+  if (command === 'aichat') {
+    const sub = (args[0] || 'status').toLowerCase();
+    const config = await getAiChatbotConfig(true);
+
+    if (sub === 'status' || sub === 'info') {
+      const sent = await sendTelegramMessage({
+        chatId,
+        replyToMessageId,
+        parseMode: 'HTML',
+        text: [
+          '🤖 <b>AI Chat Status</b>',
+          `• Status: <b>${config.enabled ? 'ENABLED' : 'DISABLED'}</b>`,
+          `• Private DM Auto-Reply: <b>${config.replyInPrivate ? 'ON' : 'OFF'}</b>`,
+          `• Group Mention/Reply Mode: <b>${config.replyInGroupsOnMentionOrReply ? 'ON' : 'OFF'}</b>`,
+          `• Persona: <b>${escapeHtml(config.botPersonaName)}</b>`,
+          `• System Prompt: <code>${escapeHtml(config.systemPrompt.slice(0, 220))}${config.systemPrompt.length > 220 ? '…' : ''}</code>`,
+          '',
+          '<i>Commands: /ai &lt;question&gt; · /clearai · /aichat on|off · /setpersona &lt;prompt&gt;</i>',
+        ].join('\n'),
+      });
+      return {
+        handled: sent.ok,
+        failed: !sent.ok,
+        reason: 'aichat_status',
+        command,
+        replyMessageId: sent.ok ? sent.messageId : undefined,
+      };
+    }
+
+    const isPlatformAdmin = await isAuthorizedTelegramAdmin(userId, message.from?.username);
+    const isGroupAdmin =
+      message.chat.type !== 'private' && userId
+        ? await isTelegramChatAdministrator(chatId, userId)
+        : false;
+    const isCloneOwner =
+      Boolean(activeCtx?.isClone) &&
+      Boolean(activeCtx?.ownerTelegramId) &&
+      String(activeCtx?.ownerTelegramId) === String(userId ?? '');
+
+    if (!isPlatformAdmin && !isGroupAdmin && !isCloneOwner) {
+      const sent = await sendTelegramMessage({
+        chatId,
+        replyToMessageId,
+        parseMode: 'HTML',
+        text: '<b>Admin Permission Required</b>\nOnly bot administrators can toggle AI Chat settings.',
+      });
+      return {
+        handled: sent.ok,
+        reason: 'aichat_unauthorized',
+        command,
+        replyMessageId: sent.ok ? sent.messageId : undefined,
+      };
+    }
+
+    if (sub === 'on' || sub === 'enable') {
+      const updated = await updateAiChatbotConfig({ patch: { enabled: true } });
+      const sent = await sendTelegramMessage({
+        chatId,
+        replyToMessageId,
+        parseMode: 'HTML',
+        text: `✅ <b>AI Chat Enabled</b>\nPrivate DM Auto-Reply: <b>${updated.replyInPrivate ? 'ON' : 'OFF'}</b> · Group Mention/Reply: <b>${updated.replyInGroupsOnMentionOrReply ? 'ON' : 'OFF'}</b>`,
+      });
+      return {
+        handled: sent.ok,
+        reason: 'aichat_enabled',
+        command,
+        replyMessageId: sent.ok ? sent.messageId : undefined,
+      };
+    }
+
+    if (sub === 'off' || sub === 'disable') {
+      await updateAiChatbotConfig({ patch: { enabled: false } });
+      const sent = await sendTelegramMessage({
+        chatId,
+        replyToMessageId,
+        parseMode: 'HTML',
+        text: '🛑 <b>AI Chat Auto-Reply Disabled</b>\nExplicit <code>/ai</code> commands remain available when re-enabled with <code>/aichat on</code>.',
+      });
+      return {
+        handled: sent.ok,
+        reason: 'aichat_disabled',
+        command,
+        replyMessageId: sent.ok ? sent.messageId : undefined,
+      };
+    }
+
+    const sent = await sendTelegramMessage({
+      chatId,
+      replyToMessageId,
+      parseMode: 'HTML',
+      text: '<b>Usage:</b> <code>/aichat status</code> · <code>/aichat on</code> · <code>/aichat off</code>',
+    });
+    return {
+      handled: sent.ok,
+      reason: 'aichat_usage',
+      command,
+      replyMessageId: sent.ok ? sent.messageId : undefined,
+    };
+  }
+
+  // /setpersona <custom system prompt>
+  const isPlatformAdmin = await isAuthorizedTelegramAdmin(userId, message.from?.username);
+  const isCloneOwner =
+    Boolean(activeCtx?.isClone) &&
+    Boolean(activeCtx?.ownerTelegramId) &&
+    String(activeCtx?.ownerTelegramId) === String(userId ?? '');
+
+  if (!isPlatformAdmin && !isCloneOwner) {
+    const sent = await sendTelegramMessage({
+      chatId,
+      replyToMessageId,
+      parseMode: 'HTML',
+      text: '<b>Platform Admin Required</b>\nOnly authorized bot administrators can update the AI system prompt.',
+    });
+    return {
+      handled: sent.ok,
+      reason: 'setpersona_unauthorized',
+      command,
+      replyMessageId: sent.ok ? sent.messageId : undefined,
+    };
+  }
+
+  const newPrompt = rawArgsText.trim();
+  if (!newPrompt) {
+    const current = await getAiChatbotConfig(true);
+    const sent = await sendTelegramMessage({
+      chatId,
+      replyToMessageId,
+      parseMode: 'HTML',
+      text: [
+        '<b>Current AI System Prompt</b>',
+        `<code>${escapeHtml(current.systemPrompt)}</code>`,
+        '',
+        '<b>Update:</b> <code>/setpersona You are a witty, concise AI assistant...</code>',
+        '<b>Reset:</b> <code>/setpersona reset</code>',
+      ].join('\n'),
+    });
+    return {
+      handled: sent.ok,
+      reason: 'setpersona_view',
+      command,
+      replyMessageId: sent.ok ? sent.messageId : undefined,
+    };
+  }
+
+  const promptToSave =
+    newPrompt.toLowerCase() === 'reset'
+      ? DEFAULT_AI_CHATBOT_CONFIG.systemPrompt
+      : newPrompt.slice(0, 2000);
+
+  const saved = await updateAiChatbotConfig({
+    patch: { systemPrompt: promptToSave },
+  });
+
+  const sent = await sendTelegramMessage({
+    chatId,
+    replyToMessageId,
+    parseMode: 'HTML',
+    text: [
+      '✅ <b>AI Persona System Prompt Updated</b>',
+      `<code>${escapeHtml(saved.systemPrompt.slice(0, 500))}${saved.systemPrompt.length > 500 ? '…' : ''}</code>`,
+    ].join('\n'),
+  });
+  return {
+    handled: sent.ok,
+    failed: !sent.ok,
+    reason: 'setpersona_updated',
+    command,
+    replyMessageId: sent.ok ? sent.messageId : undefined,
+  };
+}
+
+const patchAiConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  replyInPrivate: z.boolean().optional(),
+  replyInGroupsOnMentionOrReply: z.boolean().optional(),
+  botPersonaName: z.string().trim().min(1).max(80).optional(),
+  systemPrompt: z.string().trim().min(5).max(2000).optional(),
+});
+
+export function registerAiChatRoutes(app: Express): void {
+  app.get('/api/ai-chat/config', requireAuth, requireAdmin, async (_req: AuthRequest, res: Response) => {
+    try {
+      const config = await getAiChatbotConfig(true);
+      res.json({
+        ok: true,
+        model: DEFAULT_MODEL,
+        configured: Boolean(getGeminiClient()),
+        config,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to load AI chatbot configuration.',
+      });
+    }
+  });
+
+  app.patch('/api/ai-chat/config', requireAuth, requireAdmin, async (req: AuthRequest, res: Response) => {
+    const parsed = patchAiConfigSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid AI chatbot configuration payload.',
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    try {
+      const updated = await updateAiChatbotConfig({
+        patch: parsed.data,
+        actorUid: req.user?.uid ?? null,
+        actorEmail: req.user?.email ?? null,
+      });
+      res.json({ ok: true, config: updated });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Unable to update AI chatbot configuration.',
+      });
+    }
+  });
+}

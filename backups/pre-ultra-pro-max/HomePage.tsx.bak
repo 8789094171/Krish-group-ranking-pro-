@@ -1,0 +1,416 @@
+import React from 'react';
+import {
+  Activity,
+  ArrowRight,
+  Award,
+  Flame,
+  Megaphone,
+  Radio,
+  ShieldCheck,
+  TrendingUp,
+  Trophy,
+  Users,
+} from 'lucide-react';
+import { IntegrationBanner } from '../components/IntegrationBanner';
+import type { RouteKey } from '../components/Layout';
+import type { DashboardPayload, LeaderboardEntry } from '../types/api';
+
+interface HomePageProps {
+  data: DashboardPayload | null;
+  loading: boolean;
+  error: string | null;
+  refreshingIntegration: boolean;
+  onRefreshDashboard: (forceIntegration?: boolean) => void;
+  onSelectGroup: (groupId: number) => void;
+  onNavigate: (route: RouteKey) => void;
+  onOpenConnect: (mode: 'group' | 'channel') => void;
+}
+
+function formatTrophy(tier?: string): string {
+  switch (tier) {
+    case 'champion':
+      return 'Champion';
+    case 'diamond':
+      return 'Diamond';
+    case 'gold':
+      return 'Gold';
+    case 'silver':
+      return 'Silver';
+    case 'bronze':
+      return 'Bronze';
+    default:
+      return 'Contender';
+  }
+}
+
+export const HomePage: React.FC<HomePageProps> = ({
+  data,
+  loading,
+  error,
+  refreshingIntegration,
+  onRefreshDashboard,
+  onSelectGroup,
+  onNavigate,
+  onOpenConnect,
+}) => {
+  if (loading && !data) {
+    return (
+      <div className="space-y-6">
+        <div className="h-36 animate-pulse rounded-xl border border-neutral-200 bg-white" />
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="h-28 animate-pulse rounded-xl border border-neutral-200 bg-white" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !data) {
+    return (
+      <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-800">
+        <p className="font-semibold">Unable to load live platform data</p>
+        <p className="mt-1 text-xs">{error}</p>
+        <button
+          type="button"
+          onClick={() => onRefreshDashboard(false)}
+          className="mt-3 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  const kpis = data?.kpis;
+  const top3 = data?.top3 || [];
+  const risingGroups = data?.risingGroups || [];
+  const mostActiveGroups = data?.mostActiveGroups || [];
+
+  return (
+    <div className="space-y-6">
+      <IntegrationBanner
+        integration={data?.integration ?? null}
+        maintenanceMode={data?.maintenanceMode}
+        refreshing={refreshingIntegration}
+        onRefresh={() => onRefreshDashboard(true)}
+        onOpenSetup={() => onNavigate('help')}
+      />
+
+      {/* Executive Hero Band */}
+      <section className="rounded-2xl border border-neutral-200 bg-white p-6 sm:p-8">
+        <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+          <div className="max-w-2xl space-y-2.5">
+            <p className="text-xs font-bold tracking-wider text-red-600 uppercase">
+              KRISH GROUP RANKING PRO · ALL-IN-ONE TELEGRAM PLATFORM
+            </p>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-neutral-900 sm:text-3xl">
+              Verified Telegram Group Rankings, Broadcast Delivery & Group Management
+            </h1>
+            <p className="text-sm leading-relaxed text-neutral-600">
+              Every member count, activity event, score, XP level, and broadcast delivery is verified directly against the live Telegram Bot API and persisted in PostgreSQL. Zero synthetic data.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={() => onOpenConnect('group')}
+              className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-red-700"
+            >
+              <Users className="h-4 w-4" />
+              Direct Add Group
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenConnect('channel')}
+              className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+            >
+              <Radio className="h-4 w-4" />
+              Direct Add Channel
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('broadcast')}
+              className="inline-flex items-center gap-2 rounded-lg border border-neutral-300 bg-white px-4 py-2.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+            >
+              <Megaphone className="h-4 w-4 text-red-600" />
+              Broadcast Center
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 4 Key Verified Metrics */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-neutral-200 bg-white p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-neutral-500">
+            <span>Verified Groups</span>
+            <Users className="h-4 w-4 text-red-600" />
+          </div>
+          <p className="mt-2 font-display text-3xl font-bold text-neutral-900 tabular-nums">
+            {(kpis?.registeredGroups ?? 0).toLocaleString()}
+          </p>
+          <p className="mt-1 text-xs text-neutral-500 tabular-nums">
+            {(kpis?.totalGroupMembers ?? 0).toLocaleString()} verified group members
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-neutral-200 bg-white p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-neutral-500">
+            <span>Verified Channels</span>
+            <Radio className="h-4 w-4 text-red-600" />
+          </div>
+          <p className="mt-2 font-display text-3xl font-bold text-neutral-900 tabular-nums">
+            {(kpis?.registeredChannels ?? 0).toLocaleString()}
+          </p>
+          <p className="mt-1 text-xs text-neutral-500 tabular-nums">
+            {(kpis?.totalChannelSubscribers ?? 0).toLocaleString()} channel subscribers
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-neutral-200 bg-white p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-neutral-500">
+            <span>Verified Activity</span>
+            <Activity className="h-4 w-4 text-red-600" />
+          </div>
+          <p className="mt-2 font-display text-3xl font-bold text-neutral-900 tabular-nums">
+            {(kpis?.totalVerifiedEventsAllTime ?? 0).toLocaleString()}
+          </p>
+          <p className="mt-1 text-xs text-neutral-500 tabular-nums">
+            {(kpis?.todayMessages ?? 0).toLocaleString()} today · {(kpis?.todaySpamBlocked ?? 0).toLocaleString()} spam blocked
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-neutral-200 bg-white p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-neutral-500">
+            <span>Broadcast Deliveries</span>
+            <Megaphone className="h-4 w-4 text-red-600" />
+          </div>
+          <p className="mt-2 font-display text-3xl font-bold text-neutral-900 tabular-nums">
+            {(kpis?.totalBroadcastsSent ?? 0).toLocaleString()}
+          </p>
+          <p className="mt-1 text-xs text-neutral-500 tabular-nums">
+            {(kpis?.totalBroadcastJobs ?? 0).toLocaleString()} logged broadcast jobs
+          </p>
+        </div>
+      </section>
+
+      {/* Top 3 Trophy Podium */}
+      <section className="rounded-xl border border-neutral-200 bg-white p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg font-bold text-neutral-900">
+              Global Top 3 Trophy Podium
+            </h2>
+            <p className="text-xs text-neutral-500">
+              Ranked strictly by server-calculated verified Telegram score, active participation, and member growth.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('leaderboard')}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-600 hover:text-red-700"
+          >
+            Full Leaderboard <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {top3.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-neutral-300 p-8 text-center">
+            <p className="text-sm font-semibold text-neutral-800">No verified groups connected yet</p>
+            <p className="mt-1 text-xs text-neutral-500">
+              Add the bot to your Telegram group and click Direct Add Group to appear on the live leaderboard.
+            </p>
+            <button
+              type="button"
+              onClick={() => onOpenConnect('group')}
+              className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
+            >
+              Direct Add Group
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {top3.map((g: LeaderboardEntry, idx: number) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => onSelectGroup(g.id)}
+                className={`group flex flex-col justify-between rounded-xl border p-5 text-left transition-colors ${
+                  idx === 0
+                    ? 'border-red-300 bg-red-50/40 hover:border-red-500'
+                    : 'border-neutral-200 bg-white hover:border-red-300'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={`inline-flex items-center gap-1.5 font-mono text-xs font-bold ${
+                        idx === 0 ? 'text-red-700' : 'text-neutral-700'
+                      }`}
+                    >
+                      <Trophy className={`h-4 w-4 ${idx === 0 ? 'text-red-600' : 'text-neutral-400'}`} />
+                      #{g.rank} · {formatTrophy(g.trophyTier)}
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-neutral-500 tabular-nums">
+                      Lv.{g.level ?? 1}
+                    </span>
+                  </div>
+
+                  <p className="mt-3 truncate font-display text-base font-bold text-neutral-900 group-hover:text-red-700">
+                    {g.title}
+                  </p>
+                  <p className="mt-0.5 truncate font-mono text-xs text-neutral-500">
+                    {g.username ? `@${g.username}` : g.telegramChatId}
+                    {g.countryCode ? ` · ${g.countryCode}` : ''}
+                  </p>
+                </div>
+
+                <div className="mt-4 flex items-end justify-between border-t border-neutral-200/80 pt-3">
+                  <div>
+                    <p className="text-[11px] font-medium text-neutral-500">Verified Score</p>
+                    <p className="font-display text-xl font-bold text-neutral-900 tabular-nums">
+                      {g.totalScore.toFixed(1)}
+                    </p>
+                  </div>
+                  <div className="text-right text-xs text-neutral-600 tabular-nums">
+                    <p className="font-semibold text-neutral-900">{g.memberCount.toLocaleString()} members</p>
+                    <p className="text-[11px] text-neutral-500">{(g.xp ?? 0).toLocaleString()} XP</p>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Rising Groups & Most Active Groups */}
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Rising Groups */}
+        <div className="rounded-xl border border-neutral-200 bg-white p-6">
+          <div className="mb-4 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="h-4.5 w-4.5 text-red-600" />
+              <h2 className="font-display text-base font-bold text-neutral-900">Rising Groups</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('leaderboard')}
+              className="text-xs font-semibold text-red-600 hover:underline"
+            >
+              Explore Rankings
+            </button>
+          </div>
+
+          {risingGroups.length === 0 ? (
+            <p className="text-xs text-neutral-500">No verified groups available yet.</p>
+          ) : (
+            <div className="divide-y divide-neutral-100">
+              {risingGroups.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => onSelectGroup(g.id)}
+                  className="flex w-full items-center justify-between gap-3 py-3 text-left hover:bg-neutral-50"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-neutral-900">{g.title}</p>
+                    <p className="text-xs text-neutral-500 tabular-nums">
+                      Rank #{g.rank} · {g.memberCount.toLocaleString()} members
+                      {g.countryCode ? ` · ${g.countryCode}` : ''}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <p className="text-xs font-bold text-red-600">
+                      {(g.netGrowth ?? 0) >= 0 ? `+${g.netGrowth ?? 0}` : g.netGrowth} growth
+                    </p>
+                    <p className="text-[11px] text-neutral-500">{g.totalScore.toFixed(1)} pts</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Most Active Groups */}
+        <div className="rounded-xl border border-neutral-200 bg-white p-6">
+          <div className="mb-4 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Flame className="h-4.5 w-4.5 text-red-600" />
+              <h2 className="font-display text-base font-bold text-neutral-900">Most Active Groups</h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('analytics')}
+              className="text-xs font-semibold text-red-600 hover:underline"
+            >
+              View Analytics
+            </button>
+          </div>
+
+          {mostActiveGroups.length === 0 ? (
+            <p className="text-xs text-neutral-500">No verified activity recorded yet.</p>
+          ) : (
+            <div className="divide-y divide-neutral-100">
+              {mostActiveGroups.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => onSelectGroup(g.id)}
+                  className="flex w-full items-center justify-between gap-3 py-3 text-left hover:bg-neutral-50"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-neutral-900">{g.title}</p>
+                    <p className="text-xs text-neutral-500 tabular-nums">
+                      Lv.{g.level ?? 1} · {(g.xp ?? 0).toLocaleString()} XP
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <p className="text-xs font-bold text-neutral-900">
+                      {(g.totalVerifiedEvents ?? 0).toLocaleString()} events
+                    </p>
+                    <p className="text-[11px] text-neutral-500">{g.totalScore.toFixed(1)} pts</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Platform Guarantees */}
+      <section className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="rounded-xl border border-neutral-200 bg-white p-5">
+          <ShieldCheck className="h-5 w-5 text-red-600" />
+          <h3 className="mt-3 font-display text-sm font-bold text-neutral-900">
+            Transparent Anti-Spam Scoring
+          </h3>
+          <p className="mt-1 text-xs leading-relaxed text-neutral-600">
+            {data?.activeRuleCount ?? 0} active server-side scoring rules enforce per-user cooldowns, duplicate update deduplication, and spam filtering.
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-neutral-200 bg-white p-5">
+          <Megaphone className="h-5 w-5 text-red-600" />
+          <h3 className="mt-3 font-display text-sm font-bold text-neutral-900">
+            Authorized Group & Channel Broadcasts
+          </h3>
+          <p className="mt-1 text-xs leading-relaxed text-neutral-600">
+            Send text, photos, videos, documents, and inline URL buttons strictly to owned, bot-verified destinations with dry-run, scheduling, pause/resume, and failed-delivery retries.
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-neutral-200 bg-white p-5">
+          <Award className="h-5 w-5 text-red-600" />
+          <h3 className="mt-3 font-display text-sm font-bold text-neutral-900">
+            Group Health, Moderation & XP
+          </h3>
+          <p className="mt-1 text-xs leading-relaxed text-neutral-600">
+            Configure live Welcome/Goodbye greetings, Anti-Flood moderation, /rules command responses, health diagnostics, XP progression, and milestone achievement badges.
+          </p>
+        </div>
+      </section>
+    </div>
+  );
+};

@@ -1,0 +1,68 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: krish-music-worker
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/description: "KRISH GROUP RANKING PRO — Always-On Telegram Voice Chat Worker (PyTgCalls / NTgCalls)"
+spec:
+  template:
+    metadata:
+      annotations:
+        # Persistent always-on single worker instance so active Telegram MTProto Voice Chat calls
+        # are never killed by scale-to-zero or split across multiple instances.
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "1"
+        # CPU must stay allocated continuously (not request-throttled) for real-time ffmpeg + WebRTC audio streaming.
+        run.googleapis.com/cpu-throttling: "false"
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      containerConcurrency: 20
+      timeoutSeconds: 300
+      containers:
+        - image: REGION-docker.pkg.dev/PROJECT_ID/krish-rank-pro/krish-music-worker:latest
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          env:
+            - name: LOG_LEVEL
+              value: "INFO"
+            - name: BACKEND_CALLBACK_URL
+              value: "https://REPLACE_WITH_REAL_WEB_CLOUD_RUN_URL"
+            - name: MUSIC_WORKER_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: krish-music-worker-secret
+                  key: latest
+            - name: TG_API_ID
+              valueFrom:
+                secretKeyRef:
+                  name: krish-tg-api-id
+                  key: latest
+            - name: TG_API_HASH
+              valueFrom:
+                secretKeyRef:
+                  name: krish-tg-api-hash
+                  key: latest
+            - name: TG_ASSISTANT_SESSION
+              valueFrom:
+                secretKeyRef:
+                  name: krish-tg-assistant-session
+                  key: latest
+          startupProbe:
+            httpGet:
+              path: /live
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /live
+              port: 8080
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3

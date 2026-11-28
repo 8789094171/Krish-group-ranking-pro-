@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.env
+.env.*
+!.env.example
+uploads
+voice-worker/.venv
+voice-worker/__pycache__
+telegram_bot/.venv
+telegram_bot/__pycache__
+*.log
+.DS_Store

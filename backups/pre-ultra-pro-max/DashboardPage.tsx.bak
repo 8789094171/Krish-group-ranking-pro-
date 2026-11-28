@@ -1,0 +1,1161 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowRight,
+  AtSign,
+  Award,
+  Bell,
+  Bot,
+  LogIn,
+  Megaphone,
+  Music,
+  Radio,
+  RefreshCw,
+  Square,
+  Terminal,
+  Trophy,
+  Users,
+} from 'lucide-react';
+import { IntegrationBanner } from '../components/IntegrationBanner';
+import type { RouteKey } from '../components/Layout';
+import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../lib/api';
+import type {
+  DashboardPayload,
+  SystemOverviewResponse,
+  UserDashboardResponse,
+} from '../types/api';
+
+interface DashboardPageProps {
+  platformData: DashboardPayload | null;
+  refreshingIntegration: boolean;
+  onRefreshPlatform: (forceIntegration?: boolean) => void;
+  onSelectGroup: (groupId: number) => void;
+  onSelectChannel: (channelId: number) => void;
+  onNavigate: (route: RouteKey) => void;
+  onOpenConnect: (mode: 'group' | 'channel') => void;
+}
+
+type DashboardTab = 'operations' | 'tags_logs' | 'assets';
+
+function formatShortTime(iso: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toISOString().replace('T', ' ').slice(5, 19);
+}
+
+function getMusicWorkerLabel(
+  status?: SystemOverviewResponse['music']['workerStatus']
+): { label: string; colorClass: string } {
+  switch (status) {
+    case 'connected':
+      return { label: 'CONNECTED', colorClass: 'text-emerald-400' };
+    case 'pending_authorization':
+      return { label: 'ASSISTANT PENDING', colorClass: 'text-amber-400' };
+    case 'unreachable':
+      return { label: 'UNREACHABLE', colorClass: 'text-red-400' };
+    case 'error':
+      return { label: 'ERROR', colorClass: 'text-red-400' };
+    default:
+      return { label: 'NOT DEPLOYED', colorClass: 'text-neutral-400' };
+  }
+}
+
+export const DashboardPage: React.FC<DashboardPageProps> = ({
+  platformData,
+  refreshingIntegration,
+  onRefreshPlatform,
+  onSelectGroup,
+  onSelectChannel,
+  onNavigate,
+  onOpenConnect,
+}) => {
+  const { user, loading: authLoading, getIdToken } = useAuth();
+  const [data, setData] = useState<UserDashboardResponse | null>(null);
+  const [overview, setOverview] = useState<SystemOverviewResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<DashboardTab>('operations');
+  const [logFilter, setLogFilter] = useState<'all' | 'errors'>('all');
+  const [stoppingTaskId, setStoppingTaskId] = useState<number | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+
+  const loadDashboardData = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const token = await getIdToken();
+      const [userRes, overviewRes] = await Promise.all([
+        apiRequest<UserDashboardResponse>('/api/user/dashboard', { token }),
+        apiRequest<SystemOverviewResponse>('/api/dashboard/system-overview', { token }),
+      ]);
+      setData(userRes);
+      setOverview(overviewRes);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to load dashboard telemetry.');
+    } finally {
+      setLoading(false);
+    }
+  }, [user, getIdToken]);
+
+  useEffect(() => {
+    if (user) {
+      loadDashboardData();
+    } else {
+      setData(null);
+      setOverview(null);
+    }
+  }, [user, loadDashboardData]);
+
+  const handleStopTagTask = async (taskId: number) => {
+    if (!user) return;
+    setStoppingTaskId(taskId);
+    setActionNotice(null);
+    try {
+      const token = await getIdToken();
+      await apiRequest(`/api/tag-tasks/${taskId}/stop`, {
+        method: 'POST',
+        token,
+      });
+      setActionNotice(`Tag Task #${taskId} stopped immediately.`);
+      await loadDashboardData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Unable to stop Tag Task #${taskId}.`);
+    } finally {
+      setStoppingTaskId(null);
+    }
+  };
+
+  if (authLoading) {
+    return <div className="h-56 animate-pulse rounded-xl border border-neutral-800 bg-neutral-950" />;
+  }
+
+  if (!user) {
+    return (
+      <div className="space-y-6">
+        <IntegrationBanner
+          integration={platformData?.integration ?? null}
+          maintenanceMode={platformData?.maintenanceMode}
+          refreshing={refreshingIntegration}
+          onRefresh={() => onRefreshPlatform(true)}
+          onOpenSetup={() => onNavigate('help')}
+        />
+        <div className="mx-auto max-w-xl rounded-2xl border border-neutral-800 bg-neutral-950 p-8 text-center text-white">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-red-600/40 bg-red-600/15 text-red-500">
+            <LogIn className="h-6 w-6" />
+          </div>
+          <h1 className="mt-4 font-display text-xl font-bold text-white">
+            Sign in to KRISH GROUP RANKING PRO Command Center
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-neutral-400">
+            Monitor your Main Bot, Clone Network, live Group Tag Tasks, Ranking Statistics, Broadcast Delivery, Music Voice Worker status, and system logs in real time.
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('login')}
+              className="rounded-lg bg-red-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-red-700"
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('leaderboard')}
+              className="rounded-lg border border-neutral-700 bg-neutral-900 px-5 py-2.5 text-xs font-semibold text-neutral-200 transition hover:border-neutral-500 hover:text-white"
+            >
+              Browse Public Leaderboard
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const notifList = data?.notifications?.items ?? data?.notifications?.notifications ?? [];
+  const connectedBotsList = data?.connectedBots ?? [];
+  const musicMeta = getMusicWorkerLabel(overview?.music.workerStatus);
+  const displayedLogs =
+    logFilter === 'errors' ? overview?.errorLogs ?? [] : overview?.recentLogs ?? [];
+
+  return (
+    <div className="space-y-6">
+      <IntegrationBanner
+        integration={platformData?.integration ?? null}
+        maintenanceMode={platformData?.maintenanceMode}
+        refreshing={refreshingIntegration}
+        onRefresh={() => onRefreshPlatform(true)}
+        onOpenSetup={() => onNavigate('help')}
+      />
+
+      {/* Premium Black + Red + White Operations Shell */}
+      <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-950 text-white">
+        {/* Top Command Bar */}
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800 px-6 py-5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="font-display text-2xl font-bold tracking-tight text-white">
+                Operations Dashboard
+              </h1>
+              <span className="font-mono text-xs font-semibold text-red-500">
+                v{overview?.platformVersion ?? '4.0.0'}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-neutral-400">
+              {data?.profile.displayName || 'Operator'} ·{' '}
+              {data?.profile.role === 'admin'
+                ? 'Platform Administrator — live PostgreSQL, Telegram Bot Engine, Clone Network & Tag System telemetry.'
+                : 'Verified Workspace — live group rankings, tag tasks, connected clones, and broadcast status.'}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => loadDashboardData()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-xs font-semibold text-neutral-200 transition hover:border-neutral-500 hover:text-white disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh Live
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenConnect('group')}
+              className="whitespace-nowrap rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-red-700"
+            >
+              + Add Group
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenConnect('channel')}
+              className="whitespace-nowrap rounded-lg border border-red-600/50 bg-red-600/10 px-3.5 py-2 text-xs font-semibold text-red-400 transition hover:bg-red-600/20 hover:text-red-300"
+            >
+              + Add Channel
+            </button>
+          </div>
+        </header>
+
+        {error && (
+          <div className="border-b border-red-900/60 bg-red-950/60 px-6 py-3 text-xs text-red-200">
+            {error}
+          </div>
+        )}
+        {actionNotice && (
+          <div className="border-b border-emerald-900/60 bg-emerald-950/50 px-6 py-3 text-xs text-emerald-300">
+            {actionNotice}
+          </div>
+        )}
+
+        {/* Primary Unified KPI Strip (Single-Elevation Hairline Grid) */}
+        <section className="grid grid-cols-1 divide-y divide-neutral-800 border-b border-neutral-800 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-5 lg:divide-x">
+          {/* 1. Main Bot Status */}
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-neutral-400 uppercase">
+              <span>Main Bot</span>
+              <Bot className="h-4 w-4 text-red-500" />
+            </div>
+            <p className="mt-2 font-mono text-lg font-bold text-white">
+              {overview?.mainBot.username ? `@${overview.mainBot.username}` : 'Not Connected'}
+            </p>
+            <p className="mt-1 flex items-center justify-between font-mono text-[11px] tabular-nums">
+              <span
+                className={
+                  overview?.mainBot.connected ? 'font-semibold text-emerald-400' : 'text-red-400'
+                }
+              >
+                {overview?.mainBot.connected
+                  ? overview.mainBot.webhookConnected
+                    ? 'WEBHOOK LIVE'
+                    : overview.mainBot.pollerRunning
+                      ? 'POLLING LIVE'
+                      : 'CONNECTED'
+                  : 'OFFLINE'}
+              </span>
+              <span className="text-neutral-400">
+                {overview?.mainBot.totalCommands ?? 197} cmds
+              </span>
+            </p>
+          </div>
+
+          {/* 2. Clone Network */}
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-neutral-400 uppercase">
+              <span>Clone Network</span>
+              <Activity className="h-4 w-4 text-red-500" />
+            </div>
+            <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
+              {overview?.clones.active ?? 0}
+              <span className="text-sm font-medium text-neutral-500">
+                {' '}
+                / {overview?.clones.total ?? 0} active
+              </span>
+            </p>
+            <p className="mt-1 font-mono text-[11px] text-neutral-400 tabular-nums">
+              {overview?.clones.stopped ?? 0} stopped ·{' '}
+              <span className={(overview?.clones.error ?? 0) > 0 ? 'text-red-400' : ''}>
+                {overview?.clones.error ?? 0} error
+              </span>
+            </p>
+          </div>
+
+          {/* 3. Groups & Tracked Members */}
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-neutral-400 uppercase">
+              <span>Groups &amp; Users</span>
+              <Users className="h-4 w-4 text-red-500" />
+            </div>
+            <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
+              {overview?.totals.totalGroups ?? 0}
+              <span className="text-sm font-medium text-neutral-500"> groups</span>
+            </p>
+            <p className="mt-1 font-mono text-[11px] text-neutral-400 tabular-nums">
+              {overview?.totals.totalChannels ?? 0} ch ·{' '}
+              {(
+                (overview?.totals.totalTelegramUsers ?? 0) +
+                (overview?.totals.trackedGroupMembers ?? 0)
+              ).toLocaleString()}{' '}
+              tracked
+            </p>
+          </div>
+
+          {/* 4. Active Tag Tasks */}
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-neutral-400 uppercase">
+              <span>Active Tag Tasks</span>
+              <AtSign className="h-4 w-4 text-red-500" />
+            </div>
+            <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
+              {overview?.tagTasks.activeCount ?? 0}
+              <span className="text-sm font-medium text-neutral-500"> running</span>
+            </p>
+            <p className="mt-1 font-mono text-[11px] text-neutral-400 tabular-nums">
+              {overview?.tagTasks.items.length ?? 0} recent task log(s)
+            </p>
+          </div>
+
+          {/* 5. Music Voice Worker */}
+          <div className="p-5">
+            <div className="flex items-center justify-between text-[11px] font-semibold tracking-wider text-neutral-400 uppercase">
+              <span>Voice Worker</span>
+              <Music className="h-4 w-4 text-red-500" />
+            </div>
+            <p className={`mt-2 font-mono text-sm font-bold ${musicMeta.colorClass}`}>
+              {musicMeta.label}
+            </p>
+            <p className="mt-1 font-mono text-[11px] text-neutral-400 tabular-nums">
+              {overview?.music.activeVoiceChats ?? 0} active VC ·{' '}
+              {overview?.music.assistantAuthorized ? 'Assistant Ready' : 'Auth Pending'}
+            </p>
+          </div>
+        </section>
+
+        {/* Clean Underline Navigation Tabs (Zero Pills) */}
+        <nav className="flex items-center gap-6 border-b border-neutral-800 px-6">
+          {[
+            { id: 'operations' as const, label: 'System Overview' },
+            {
+              id: 'tags_logs' as const,
+              label: `Tag Tasks & Logs (${overview?.errorLogs.length ?? 0} errors)`,
+            },
+            { id: 'assets' as const, label: 'My Assets & Quota' },
+          ].map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`border-b-2 py-3.5 text-xs font-semibold transition ${
+                  active
+                    ? 'border-red-600 text-white'
+                    : 'border-transparent text-neutral-400 hover:text-neutral-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* TAB 1: SYSTEM OPERATIONS OVERVIEW */}
+        {activeTab === 'operations' && (
+          <div className="grid grid-cols-1 divide-y divide-neutral-800 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+            {/* Left 8 Cols: Ranking + Active Tag Tasks + Broadcast Status */}
+            <div className="divide-y divide-neutral-800 lg:col-span-8">
+              {/* Live Ranking Statistics Table */}
+              <div className="p-6">
+                <div className="mb-4 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Trophy className="h-4 w-4 text-red-500" />
+                    <h2 className="font-display text-sm font-bold tracking-wide text-white uppercase">
+                      Live Ranking Statistics
+                    </h2>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <span className="font-mono text-xs text-neutral-400 tabular-nums">
+                      {(overview?.totals.totalVerifiedEvents ?? 0).toLocaleString()} events ·{' '}
+                      {(overview?.totals.totalPoints ?? 0).toFixed(1)} pts
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('leaderboard')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-red-500 hover:text-red-400"
+                    >
+                      Leaderboard <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {!overview || overview.ranking.topGroups.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-neutral-800 p-6 text-center text-xs text-neutral-500">
+                    No active ranked groups yet. Add your bot to a Telegram group and click + Add Group.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-neutral-800 font-mono text-[11px] text-neutral-500 uppercase">
+                          <th className="py-2 pr-3">Rank</th>
+                          <th className="py-2 pr-3">Group</th>
+                          <th className="py-2 pr-3 text-right">Members</th>
+                          <th className="py-2 pr-3 text-right">Events</th>
+                          <th className="py-2 text-right">Points</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-neutral-900">
+                        {overview.ranking.topGroups.map((g) => (
+                          <tr
+                            key={g.id}
+                            onClick={() => onSelectGroup(g.id)}
+                            className="cursor-pointer transition hover:bg-neutral-900/70"
+                          >
+                            <td className="py-2.5 pr-3 font-mono font-bold text-red-500 tabular-nums">
+                              {g.allTimeRank ? `#${g.allTimeRank}` : '—'}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <p className="font-semibold text-white">{g.title}</p>
+                              <p className="font-mono text-[11px] text-neutral-500">
+                                {g.username ? `@${g.username}` : `Lv.${g.level}`}
+                              </p>
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-mono text-neutral-300 tabular-nums">
+                              {g.memberCount.toLocaleString()}
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-mono text-neutral-300 tabular-nums">
+                              {g.totalVerifiedEvents.toLocaleString()}
+                            </td>
+                            <td className="py-2.5 text-right font-mono font-bold text-white tabular-nums">
+                              {g.allTimeScore.toFixed(1)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Active & Recent Tag Tasks */}
+              <div className="p-6">
+                <div className="mb-4 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <AtSign className="h-4 w-4 text-red-500" />
+                    <h2 className="font-display text-sm font-bold tracking-wide text-white uppercase">
+                      Tag System Queue &amp; Tasks
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('tags_logs')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-red-500 hover:text-red-400"
+                  >
+                    Full Tag Logs <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                {!overview || overview.tagTasks.items.length === 0 ? (
+                  <div className="rounded-lg border border-dashed border-neutral-800 p-5 text-xs text-neutral-500">
+                    No group tag tasks recorded yet. Group admins can trigger real tagging with{' '}
+                    <code className="text-neutral-300">/tagall</code>,{' '}
+                    <code className="text-neutral-300">/tagadmins</code>,{' '}
+                    <code className="text-neutral-300">/tagowner</code>, or{' '}
+                    <code className="text-neutral-300">/tagonline</code> and abort anytime with{' '}
+                    <code className="text-neutral-300">/tagstop</code>.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-neutral-800 font-mono text-[11px] text-neutral-500 uppercase">
+                          <th className="py-2 pr-3">Task</th>
+                          <th className="py-2 pr-3">Group</th>
+                          <th className="py-2 pr-3 text-right">Progress</th>
+                          <th className="py-2 pr-3">Status</th>
+                          <th className="py-2 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-neutral-900">
+                        {overview.tagTasks.items.slice(0, 6).map((t) => (
+                          <tr key={t.id} className="hover:bg-neutral-900/60">
+                            <td className="py-2.5 pr-3 font-mono text-neutral-300 tabular-nums">
+                              #{t.id} · /{t.tagType}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <p className="font-semibold text-white">
+                                {t.groupTitle || t.telegramChatId}
+                              </p>
+                              <p className="text-[11px] text-neutral-500">
+                                by {t.startedByName} · {formatShortTime(t.startedAt)}
+                              </p>
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-mono text-white tabular-nums">
+                              {t.taggedCount}/{t.totalTargets}
+                            </td>
+                            <td className="py-2.5 pr-3 font-mono text-[11px] font-semibold uppercase">
+                              <span
+                                className={
+                                  t.status === 'running'
+                                    ? 'text-amber-400'
+                                    : t.status === 'completed'
+                                      ? 'text-emerald-400'
+                                      : t.status === 'failed'
+                                        ? 'text-red-400'
+                                        : 'text-neutral-400'
+                                }
+                              >
+                                {t.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 text-right">
+                              {t.status === 'running' ? (
+                                <button
+                                  type="button"
+                                  disabled={stoppingTaskId === t.id}
+                                  onClick={() => handleStopTagTask(t.id)}
+                                  className="inline-flex items-center gap-1 rounded bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                >
+                                  <Square className="h-3 w-3" />
+                                  Stop
+                                </button>
+                              ) : (
+                                <span className="font-mono text-[11px] text-neutral-600">—</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Broadcast Delivery Status */}
+              <div className="p-6">
+                <div className="mb-4 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Radio className="h-4 w-4 text-red-500" />
+                    <h2 className="font-display text-sm font-bold tracking-wide text-white uppercase">
+                      Broadcast System Status
+                    </h2>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <span className="font-mono text-xs text-neutral-400 tabular-nums">
+                      {overview?.broadcast.totalJobs ?? 0} jobs ·{' '}
+                      <span className="text-emerald-400">
+                        {overview?.broadcast.totalSent ?? 0} sent
+                      </span>{' '}
+                      ·{' '}
+                      <span className="text-red-400">
+                        {overview?.broadcast.totalFailed ?? 0} failed
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('broadcast')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-red-500 hover:text-red-400"
+                    >
+                      Broadcast Center <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {!overview || overview.broadcast.recentJobs.length === 0 ? (
+                  <p className="text-xs text-neutral-500">No broadcast jobs executed yet.</p>
+                ) : (
+                  <div className="divide-y divide-neutral-900">
+                    {overview.broadcast.recentJobs.slice(0, 5).map((j) => (
+                      <div
+                        key={j.id}
+                        className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-white">
+                            #{j.id} · {j.title || `${j.targetType} broadcast`}
+                          </p>
+                          <p className="font-mono text-[11px] text-neutral-500 tabular-nums">
+                            {j.targetType.toUpperCase()} · {j.sentCount}/{j.totalRecipients} sent ·{' '}
+                            {j.failedCount} failed · {formatShortTime(j.createdAt)}
+                          </p>
+                        </div>
+                        <span
+                          className={`font-mono text-[11px] font-semibold uppercase ${
+                            j.status === 'completed'
+                              ? 'text-emerald-400'
+                              : j.status === 'running'
+                                ? 'text-amber-400'
+                                : j.status === 'failed'
+                                  ? 'text-red-400'
+                                  : 'text-neutral-400'
+                          }`}
+                        >
+                          {j.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right 4 Cols: Clone Network + Music Voice Worker + Quick Recent Errors */}
+            <div className="divide-y divide-neutral-800 lg:col-span-4">
+              {/* Clone Bots Live Status */}
+              <div className="p-6">
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="font-display text-sm font-bold tracking-wide text-white uppercase">
+                    Clone Bot Network
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('bots')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-red-500 hover:text-red-400"
+                  >
+                    Manage <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {!overview || overview.clones.items.length === 0 ? (
+                  <p className="text-xs text-neutral-500">
+                    No clone bots registered yet. Open Bot Manager to connect a BotFather token and auto-activate all 197 commands.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-neutral-900">
+                    {overview.clones.items.slice(0, 5).map((c) => (
+                      <div key={c.id} className="flex items-center justify-between gap-2 py-2.5">
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-semibold text-white">
+                            {c.displayName}
+                          </p>
+                          <p className="font-mono text-[11px] text-neutral-500 tabular-nums">
+                            {c.username ? `@${c.username}` : `Bot #${c.id}`} · {c.runtimeMode} ·{' '}
+                            {c.totalCommandsProcessed} cmds
+                          </p>
+                        </div>
+                        <span
+                          className={`font-mono text-[11px] font-semibold uppercase ${
+                            c.runtimeStatus === 'active'
+                              ? 'text-emerald-400'
+                              : c.runtimeStatus === 'error' || c.runtimeStatus === 'conflict'
+                                ? 'text-red-400'
+                                : 'text-neutral-400'
+                          }`}
+                        >
+                          {c.runtimeStatus}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Music Worker & Voice Chat Status (100% Real & Honest) */}
+              <div className="p-6">
+                <div className="mb-3 flex items-center justify-between">
+                  <h2 className="font-display text-sm font-bold tracking-wide text-white uppercase">
+                    Music &amp; Voice Chat
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('music')}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-red-500 hover:text-red-400"
+                  >
+                    Music Studio <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <dl className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between">
+                    <dt className="text-neutral-400">Worker Status</dt>
+                    <dd className={`font-mono font-semibold ${musicMeta.colorClass}`}>
+                      {musicMeta.label}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-neutral-400">Assistant Auth</dt>
+                    <dd
+                      className={`font-mono font-semibold ${
+                        overview?.music.assistantAuthorized ? 'text-emerald-400' : 'text-amber-400'
+                      }`}
+                    >
+                      {overview?.music.assistantAuthorized
+                        ? overview.music.assistantUsername
+                          ? `@${overview.music.assistantUsername}`
+                          : 'AUTHORIZED'
+                        : 'PENDING'}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-neutral-400">Active Voice Chats</dt>
+                    <dd className="font-mono font-semibold text-white tabular-nums">
+                      {overview?.music.activeVoiceChats ?? 0}
+                    </dd>
+                  </div>
+                </dl>
+
+                {overview?.music.reason && (
+                  <p className="mt-3 rounded-lg border border-neutral-800 bg-neutral-900/70 p-3 text-[11px] leading-relaxed text-neutral-400">
+                    {overview.music.reason}
+                  </p>
+                )}
+              </div>
+
+              {/* Recent System Errors Snapshot */}
+              <div className="p-6">
+                <div className="mb-3 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 text-red-500" />
+                    <h2 className="font-display text-sm font-bold tracking-wide text-white uppercase">
+                      Error Monitor
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLogFilter('errors');
+                      setActiveTab('tags_logs');
+                    }}
+                    className="text-xs font-semibold text-red-500 hover:text-red-400"
+                  >
+                    Inspect
+                  </button>
+                </div>
+                {!overview || overview.errorLogs.length === 0 ? (
+                  <p className="text-xs text-emerald-400">
+                    No recent system, tag, or clone errors recorded.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {overview.errorLogs.slice(0, 4).map((e) => (
+                      <div
+                        key={e.id}
+                        className="rounded-lg border border-red-900/50 bg-red-950/25 p-2.5 text-[11px]"
+                      >
+                        <div className="flex items-center justify-between font-mono text-red-400">
+                          <span className="uppercase">{e.source} · {e.event}</span>
+                          <span>{formatShortTime(e.createdAt)}</span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-neutral-300">{e.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: TAG TASKS & LIVE SYSTEM LOGS */}
+        {activeTab === 'tags_logs' && (
+          <div className="divide-y divide-neutral-800">
+            <div className="p-6">
+              <div className="mb-4 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <AtSign className="h-4 w-4 text-red-500" />
+                  <h2 className="font-display text-sm font-bold tracking-wide text-white uppercase">
+                    All Tag Tasks ({overview?.tagTasks.items.length ?? 0})
+                  </h2>
+                </div>
+                <span className="font-mono text-xs text-neutral-400 tabular-nums">
+                  {overview?.totals.trackedGroupMembers ?? 0} eligible tracked group members
+                </span>
+              </div>
+
+              {!overview || overview.tagTasks.items.length === 0 ? (
+                <p className="text-xs text-neutral-500">
+                  No tag tasks executed yet. Run <code className="text-neutral-300">/tagall</code> or{' '}
+                  <code className="text-neutral-300">/tagadmins</code> inside a verified Telegram group.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-neutral-800 font-mono text-[11px] text-neutral-500 uppercase">
+                        <th className="py-2 pr-3">ID</th>
+                        <th className="py-2 pr-3">Group</th>
+                        <th className="py-2 pr-3">Command</th>
+                        <th className="py-2 pr-3">Initiated By</th>
+                        <th className="py-2 pr-3 text-right">Mentioned</th>
+                        <th className="py-2 pr-3 text-right">Skipped</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2 text-right">Control</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-900">
+                      {overview.tagTasks.items.map((t) => (
+                        <tr key={t.id} className="hover:bg-neutral-900/60">
+                          <td className="py-2.5 pr-3 font-mono text-neutral-400 tabular-nums">
+                            #{t.id}
+                          </td>
+                          <td className="py-2.5 pr-3 font-semibold text-white">
+                            {t.groupTitle || t.telegramChatId}
+                          </td>
+                          <td className="py-2.5 pr-3 font-mono text-red-400">/{t.tagType}</td>
+                          <td className="py-2.5 pr-3 text-neutral-300">{t.startedByName}</td>
+                          <td className="py-2.5 pr-3 text-right font-mono text-white tabular-nums">
+                            {t.taggedCount}/{t.totalTargets}
+                          </td>
+                          <td className="py-2.5 pr-3 text-right font-mono text-neutral-400 tabular-nums">
+                            {t.skippedCount}
+                          </td>
+                          <td className="py-2.5 pr-3 font-mono text-[11px] font-semibold uppercase">
+                            <span
+                              className={
+                                t.status === 'running'
+                                  ? 'text-amber-400'
+                                  : t.status === 'completed'
+                                    ? 'text-emerald-400'
+                                    : t.status === 'failed'
+                                      ? 'text-red-400'
+                                      : 'text-neutral-400'
+                              }
+                            >
+                              {t.status}
+                            </span>
+                          </td>
+                          <td className="py-2.5 text-right">
+                            {t.status === 'running' ? (
+                              <button
+                                type="button"
+                                disabled={stoppingTaskId === t.id}
+                                onClick={() => handleStopTagTask(t.id)}
+                                className="inline-flex items-center gap-1 rounded bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-700"
+                              >
+                                <Square className="h-3 w-3" /> Stop
+                              </button>
+                            ) : (
+                              <span className="font-mono text-[11px] text-neutral-600">
+                                {formatShortTime(t.completedAt || t.startedAt)}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="p-6">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <Terminal className="h-4 w-4 text-red-500" />
+                  <h2 className="font-display text-sm font-bold tracking-wide text-white uppercase">
+                    Recent Audit, Clone &amp; Error Logs
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLogFilter('all')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                      logFilter === 'all'
+                        ? 'bg-red-600 text-white'
+                        : 'border border-neutral-800 bg-neutral-900 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    All Logs ({overview?.recentLogs.length ?? 0})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLogFilter('errors')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition ${
+                      logFilter === 'errors'
+                        ? 'bg-red-600 text-white'
+                        : 'border border-neutral-800 bg-neutral-900 text-neutral-400 hover:text-white'
+                    }`}
+                  >
+                    Errors Only ({overview?.errorLogs.length ?? 0})
+                  </button>
+                </div>
+              </div>
+
+              {displayedLogs.length === 0 ? (
+                <p className="text-xs text-neutral-500">No matching log records found.</p>
+              ) : (
+                <div className="divide-y divide-neutral-900 border border-neutral-800">
+                  {displayedLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <span
+                          className={`mr-2 font-mono text-[10px] font-bold uppercase ${
+                            log.level === 'error'
+                              ? 'text-red-400'
+                              : log.level === 'warn'
+                                ? 'text-amber-400'
+                                : 'text-neutral-400'
+                          }`}
+                        >
+                          [{log.source}/{log.level}]
+                        </span>
+                        <span className="font-mono text-neutral-200">{log.message}</span>
+                      </div>
+                      <span className="font-mono text-[11px] text-neutral-500 tabular-nums">
+                        {formatShortTime(log.createdAt)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: PERSONAL ASSETS, QUOTA & NOTIFICATIONS (100% Preserved User Workspace) */}
+        {activeTab === 'assets' && (
+          <div className="divide-y divide-neutral-800">
+            <section className="grid grid-cols-2 divide-x divide-neutral-800 lg:grid-cols-4">
+              <div className="p-5">
+                <div className="flex items-center justify-between text-xs font-semibold text-neutral-400">
+                  <span>My Best Rank</span>
+                  <Trophy className="h-4 w-4 text-red-500" />
+                </div>
+                <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
+                  {data?.summary.bestRank ? `#${data.summary.bestRank}` : '—'}
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-neutral-400 tabular-nums">
+                  {(data?.summary.totalPoints ?? 0).toFixed(1)} pts ·{' '}
+                  {(data?.summary.totalXp ?? 0).toLocaleString()} XP
+                </p>
+              </div>
+              <div className="p-5">
+                <div className="flex items-center justify-between text-xs font-semibold text-neutral-400">
+                  <span>Connected Assets</span>
+                  <Users className="h-4 w-4 text-red-500" />
+                </div>
+                <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
+                  {(data?.summary.myGroupsCount ?? 0) +
+                    (data?.summary.myChannelsCount ?? 0) +
+                    (data?.summary.connectedBotsCount ?? 0)}
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-neutral-400 tabular-nums">
+                  {data?.summary.myGroupsCount ?? 0} grp · {data?.summary.myChannelsCount ?? 0} ch ·{' '}
+                  {data?.summary.connectedBotsCount ?? 0} bots
+                </p>
+              </div>
+              <div className="p-5">
+                <div className="flex items-center justify-between text-xs font-semibold text-neutral-400">
+                  <span>Broadcast Quota</span>
+                  <Megaphone className="h-4 w-4 text-red-500" />
+                </div>
+                <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
+                  {data?.usedToday ?? 0}
+                  <span className="text-sm font-semibold text-neutral-500">
+                    /{data?.profile.role === 'admin' ? '∞' : data?.permissions.dailyBroadcastLimit ?? 10}
+                  </span>
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-neutral-400 tabular-nums">
+                  {data?.summary.totalBroadcasts ?? 0} total broadcasts
+                </p>
+              </div>
+              <div className="p-5">
+                <div className="flex items-center justify-between text-xs font-semibold text-neutral-400">
+                  <span>Achievements</span>
+                  <Award className="h-4 w-4 text-red-500" />
+                </div>
+                <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
+                  {data?.summary.achievementsCount ?? 0}
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-neutral-400 tabular-nums">
+                  {(data?.summary.totalMembers ?? 0).toLocaleString()} verified reach
+                </p>
+              </div>
+            </section>
+
+            <div className="grid grid-cols-1 divide-y divide-neutral-800 lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+              <div className="divide-y divide-neutral-800 lg:col-span-2">
+                <div className="p-6">
+                  <div className="mb-3 flex items-center justify-between">
+                    <h2 className="font-display text-sm font-bold text-white uppercase">My Groups</h2>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('my-groups')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-red-500 hover:text-red-400"
+                    >
+                      Manage All <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {!data || data.groups.length === 0 ? (
+                    <p className="text-xs text-neutral-500">No groups connected yet.</p>
+                  ) : (
+                    <div className="divide-y divide-neutral-900">
+                      {data.groups.slice(0, 6).map((g) => (
+                        <button
+                          key={g.id}
+                          type="button"
+                          onClick={() => onSelectGroup(g.id)}
+                          className="flex w-full items-center justify-between gap-3 py-2.5 text-left hover:bg-neutral-900/60"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-white">{g.title}</p>
+                            <p className="font-mono text-[11px] text-neutral-500 tabular-nums">
+                              {g.allTimeRank ? `Rank #${g.allTimeRank}` : 'Unranked'} ·{' '}
+                              {g.memberCount.toLocaleString()} members · Lv.{g.level ?? 1}
+                            </p>
+                          </div>
+                          <span className="font-mono text-xs font-bold text-red-500 tabular-nums">
+                            {g.allTimeScore.toFixed(1)} pts
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-6">
+                  <div className="mb-3 flex items-center justify-between">
+                    <h2 className="font-display text-sm font-bold text-white uppercase">My Channels</h2>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('my-channels')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-red-500 hover:text-red-400"
+                    >
+                      Manage All <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {!data || data.channels.length === 0 ? (
+                    <p className="text-xs text-neutral-500">No channels connected yet.</p>
+                  ) : (
+                    <div className="divide-y divide-neutral-900">
+                      {data.channels.slice(0, 6).map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => onSelectChannel(c.id)}
+                          className="flex w-full items-center justify-between gap-3 py-2.5 text-left hover:bg-neutral-900/60"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-white">{c.title}</p>
+                            <p className="font-mono text-[11px] text-neutral-500 tabular-nums">
+                              {c.username ? `@${c.username}` : c.telegramChatId} ·{' '}
+                              {c.memberCount.toLocaleString()} subscribers
+                            </p>
+                          </div>
+                          <span
+                            className={`font-mono text-[11px] font-semibold ${
+                              c.canPostMessages ? 'text-emerald-400' : 'text-amber-400'
+                            }`}
+                          >
+                            {c.canPostMessages ? 'POST READY' : 'NEEDS PERM'}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-6">
+                  <div className="mb-3 flex items-center justify-between">
+                    <h2 className="font-display text-sm font-bold text-white uppercase">
+                      My Connected Bots ({connectedBotsList.length})
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('bots')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-red-500 hover:text-red-400"
+                    >
+                      Bot Manager <ArrowRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {connectedBotsList.length === 0 ? (
+                    <p className="text-xs text-neutral-500">No clone bots linked to your account yet.</p>
+                  ) : (
+                    <div className="divide-y divide-neutral-900">
+                      {connectedBotsList.slice(0, 6).map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => onNavigate('bots')}
+                          className="flex w-full items-center justify-between gap-3 py-2.5 text-left hover:bg-neutral-900/60"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-white">
+                              {b.displayName}
+                            </p>
+                            <p className="font-mono text-[11px] text-neutral-500 tabular-nums">
+                              {b.username ? `@${b.username}` : `ID ${b.telegramBotId}`} ·{' '}
+                              {b.groupsCount} grp · {b.channelsCount} ch
+                            </p>
+                          </div>
+                          <span
+                            className={`font-mono text-[11px] font-semibold uppercase ${
+                              b.healthStatus === 'healthy' ? 'text-emerald-400' : 'text-amber-400'
+                            }`}
+                          >
+                            {b.healthStatus}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-6">
+                <div className="mb-3 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Bell className="h-4 w-4 text-red-500" />
+                    <h2 className="font-display text-sm font-bold text-white uppercase">
+                      Notifications
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('profile')}
+                    className="text-xs font-semibold text-red-500 hover:text-red-400"
+                  >
+                    View All
+                  </button>
+                </div>
+                {notifList.length === 0 ? (
+                  <p className="text-xs text-neutral-500">No notifications yet.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {notifList.slice(0, 6).map((n) => (
+                      <div
+                        key={n.id}
+                        className={`rounded-lg border p-3 text-xs ${
+                          n.isRead
+                            ? 'border-neutral-800 bg-neutral-900/40'
+                            : 'border-red-600/40 bg-red-950/20'
+                        }`}
+                      >
+                        <p className="font-semibold text-white">{n.title}</p>
+                        <p className="mt-0.5 text-neutral-400">{n.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
