@@ -791,6 +791,264 @@ export async function listTagTasksForDashboard(limit = 20) {
   return { activeCount, items: rows };
 }
 
+export interface TagTaskStatusSummary {
+  task: typeof tagTasks.$inferSelect | null;
+  requestedTaskId: number | null;
+  totalMembers: number;
+  completedCount: number;
+  failedCount: number;
+  skippedCount: number;
+  processedCount: number;
+  remainingCount: number;
+  progressPercent: number;
+  trackedMembersCount: number;
+  eligibleMembersCount: number;
+  optedOutCount: number;
+  isLiveInMemory: boolean;
+}
+
+function buildTagProgressBar(percent: number, width = 10): string {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  const filled = Math.round((clamped / 100) * width);
+  return `${'█'.repeat(filled)}${'░'.repeat(Math.max(0, width - filled))}`;
+}
+
+export async function getTagTaskStatusForGroup(params: {
+  groupId: number;
+  chatId: string | number;
+  botId: number | null;
+  taskId?: number | null;
+}): Promise<TagTaskStatusSummary> {
+  const botCondition =
+    params.botId === null ? sql`${tagTasks.botId} IS NULL` : eq(tagTasks.botId, params.botId);
+
+  let task: typeof tagTasks.$inferSelect | null = null;
+
+  if (params.taskId && Number.isInteger(params.taskId) && params.taskId > 0) {
+    const [found] = await db
+      .select()
+      .from(tagTasks)
+      .where(and(eq(tagTasks.id, params.taskId), eq(tagTasks.groupId, params.groupId), botCondition))
+      .limit(1);
+    task = found ?? null;
+  } else {
+    // Prioritize an active (running or paused) task for this group/bot before falling back to latest completed/stopped
+    const [activeTask] = await db
+      .select()
+      .from(tagTasks)
+      .where(
+        and(
+          eq(tagTasks.groupId, params.groupId),
+          inArray(tagTasks.status, ['running', 'paused']),
+          botCondition
+        )
+      )
+      .orderBy(desc(tagTasks.startedAt))
+      .limit(1);
+
+    if (activeTask) {
+      task = activeTask;
+    } else {
+      const [latestTask] = await db
+        .select()
+        .from(tagTasks)
+        .where(and(eq(tagTasks.groupId, params.groupId), botCondition))
+        .orderBy(desc(tagTasks.startedAt))
+        .limit(1);
+      task = latestTask ?? null;
+    }
+  }
+
+  const runtimeKey = buildTagRuntimeKey(params.chatId, params.botId);
+  const runtime = activeTagRuntimes.get(runtimeKey);
+  const isLiveInMemory = Boolean(task && runtime && runtime.taskId === task.id && !runtime.aborted);
+
+  // Auto-recover stale orphaned 'running' DB rows left behind after a server restart
+  if (
+    task &&
+    task.status === 'running' &&
+    !isLiveInMemory &&
+    Date.now() - new Date(task.updatedAt).getTime() > 3 * 60 * 1000
+  ) {
+    const now = new Date();
+    const [recovered] = await db
+      .update(tagTasks)
+      .set({ status: 'paused', pausedAt: now, updatedAt: now })
+      .where(eq(tagTasks.id, task.id))
+      .returning();
+    if (recovered) {
+      task = recovered;
+    }
+  }
+
+  const [trackedCountRow, eligibleCountRow, optOutCountRow] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(groupMembers)
+      .where(and(eq(groupMembers.groupId, params.groupId), eq(groupMembers.isBot, false)))
+      .then((rows) => rows[0]),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(groupMembers)
+      .where(
+        and(
+          eq(groupMembers.groupId, params.groupId),
+          eq(groupMembers.isBot, false),
+          sql`${groupMembers.status} NOT IN ('left', 'kicked')`
+        )
+      )
+      .then((rows) => rows[0]),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(tagOptOuts)
+      .where(eq(tagOptOuts.groupId, params.groupId))
+      .then((rows) => rows[0]),
+  ]);
+
+  const trackedMembersCount = trackedCountRow?.count ?? 0;
+  const optedOutCount = optOutCountRow?.count ?? 0;
+  const eligibleMembersCount = Math.max(0, (eligibleCountRow?.count ?? 0) - optedOutCount);
+
+  if (!task) {
+    return {
+      task: null,
+      requestedTaskId: params.taskId ?? null,
+      totalMembers: 0,
+      completedCount: 0,
+      failedCount: 0,
+      skippedCount: 0,
+      processedCount: 0,
+      remainingCount: 0,
+      progressPercent: 0,
+      trackedMembersCount,
+      eligibleMembersCount,
+      optedOutCount,
+      isLiveInMemory: false,
+    };
+  }
+
+  const totalMembers = Math.max(0, task.totalTargets ?? 0);
+  const completedCount = Math.max(0, task.taggedCount ?? 0);
+  const failedCount = Math.max(0, task.failedCount ?? 0);
+  const skippedCount = Math.max(0, task.skippedCount ?? 0);
+  const rawProcessed = Math.max(task.cursorIndex ?? 0, completedCount + failedCount);
+  const processedCount = Math.min(totalMembers, Math.max(0, rawProcessed));
+  const remainingCount =
+    task.status === 'completed' ? 0 : Math.max(0, totalMembers - processedCount);
+  const progressPercent =
+    totalMembers > 0 ? Math.min(100, Math.round((processedCount / totalMembers) * 100)) : 100;
+
+  return {
+    task,
+    requestedTaskId: params.taskId ?? null,
+    totalMembers,
+    completedCount,
+    failedCount,
+    skippedCount,
+    processedCount,
+    remainingCount,
+    progressPercent,
+    trackedMembersCount,
+    eligibleMembersCount,
+    optedOutCount,
+    isLiveInMemory,
+  };
+}
+
+export function formatTagStatusMessage(groupTitle: string, summary: TagTaskStatusSummary): string {
+  const safeTitle = escapeHtml(groupTitle);
+
+  if (!summary.task) {
+    if (summary.requestedTaskId) {
+      return [
+        `<b>Tag Task Not Found — ${safeTitle}</b>`,
+        '',
+        `No tagging task with ID <b>#${summary.requestedTaskId}</b> exists for this group.`,
+        'Run <code>/tagstatus</code> without an ID to check the current or most recent tagging task.',
+      ].join('\n');
+    }
+
+    return [
+      `📊 <b>Tagging Status — ${safeTitle}</b>`,
+      '',
+      '• Active Task: <b>None</b>',
+      `• Eligible Tracked Members: <b>${summary.eligibleMembersCount}</b>`,
+      `• Total Tracked Non-Bot Members: <b>${summary.trackedMembersCount}</b>`,
+      `• Opted-Out Members: <b>${summary.optedOutCount}</b>`,
+      '',
+      '<i>Admins can start tagging with <code>/tagall</code>, <code>/tagadmins</code>, <code>/tagowner</code>, or <code>/tagonline</code>.</i>',
+    ].join('\n');
+  }
+
+  const { task } = summary;
+  const statusBadgeMap: Record<string, string> = {
+    running: '🔄 RUNNING',
+    paused: '⏸ PAUSED',
+    completed: '✅ COMPLETED',
+    stopped: '🛑 STOPPED',
+    cancelled: '❌ CANCELLED',
+    failed: '⚠️ FAILED',
+  };
+  const statusBadge = statusBadgeMap[task.status] ?? task.status.toUpperCase();
+  const progressBar = buildTagProgressBar(summary.progressPercent, 10);
+  const isRunning = task.status === 'running';
+  const isPaused = task.status === 'paused';
+
+  const lines = [
+    `📊 <b>Tagging Status — ${safeTitle}</b>`,
+    '',
+    `• Task ID: <b>#${task.id}</b> (${task.tagType.toUpperCase()} · ${task.source.toUpperCase()})`,
+    `• Status: <b>${statusBadge}</b>`,
+    `• Progress: <code>[${progressBar}]</code> <b>${summary.progressPercent}%</b>`,
+    '',
+    '<b>Member Progress:</b>',
+    `• Total Members: <b>${summary.totalMembers}</b>`,
+    `• Completed: <b>${summary.completedCount}</b>`,
+    `• Remaining: <b>${summary.remainingCount}</b>`,
+  ];
+
+  if (summary.failedCount > 0 || summary.skippedCount > 0) {
+    lines.push(
+      `• Failed: <b>${summary.failedCount}</b> · Skipped: <b>${summary.skippedCount}</b>`
+    );
+  }
+
+  lines.push(
+    '',
+    `• Started By: <b>${escapeHtml(task.startedByName)}</b>`,
+    `• Started At: <code>${new Date(task.startedAt).toISOString().replace('T', ' ').slice(0, 19)} UTC</code>`
+  );
+
+  if (task.pausedAt && isPaused) {
+    lines.push(
+      `• Paused At: <code>${new Date(task.pausedAt).toISOString().replace('T', ' ').slice(0, 19)} UTC</code>`
+    );
+  }
+  if (task.completedAt && !isRunning && !isPaused) {
+    lines.push(
+      `• Finished At: <code>${new Date(task.completedAt).toISOString().replace('T', ' ').slice(0, 19)} UTC</code>`
+    );
+  }
+  if (task.lastError) {
+    lines.push(`• Last Error: <code>${escapeHtml(task.lastError)}</code>`);
+  }
+
+  lines.push(
+    `• Group Roster: <b>${summary.eligibleMembersCount}</b> eligible · <b>${summary.optedOutCount}</b> opted out`
+  );
+
+  if (isRunning) {
+    lines.push('', '<i>Controls: <code>/tagpause</code> · <code>/tagstop</code> · <code>/tagcancel</code></i>');
+  } else if (isPaused) {
+    lines.push(
+      '',
+      '<i>Task is paused. Run <code>/tagresume</code> to continue from the last member, or <code>/tagcancel</code> to abort.</i>'
+    );
+  }
+
+  return lines.join('\n');
+}
+
 async function verifyTagAdminPermission(params: {
   chatId: number | string;
   userId?: number;
@@ -915,8 +1173,7 @@ async function resolveCandidatesForTagType(params: {
             )
           : eq(groupMembers.groupId, params.groupId)
       )
-      .orderBy(desc(groupMembers.lastSeenAt))
-      .limit(500);
+      .orderBy(desc(groupMembers.lastSeenAt));
 
     for (const m of memberRows) {
       if (
@@ -1772,7 +2029,7 @@ export async function handleTagCommand(params: {
         '• <code>/tagcancel</code> or <code>/cancel</code> — Cancel an active or paused tag task',
         '',
         '<b>Member &amp; Status Commands:</b>',
-        '• <code>/tagstatus</code> — View active, paused, or recent tag task progress &amp; failure stats',
+        '• <code>/tagstatus [task_id]</code> — View current tagging progress (total, completed &amp; remaining members)',
         '• <code>/tagoptout</code> — Opt out of group tag mentions',
         '• <code>/tagoptin</code> — Re-enable group tag mentions',
         '• <code>/taghelp</code> — Show this Member Tag help menu',
@@ -1830,60 +2087,18 @@ export async function handleTagCommand(params: {
               '🔔 <b>Tag Mentions Re-Enabled</b>\nYou are now eligible for group mentions in this chat again.';
           }
         } else if (command === 'tagstatus') {
-          const [latestTask] = await db
-            .select()
-            .from(tagTasks)
-            .where(
-              and(
-                eq(tagTasks.groupId, group.id),
-                botId === null ? sql`${tagTasks.botId} IS NULL` : eq(tagTasks.botId, botId)
-              )
-            )
-            .orderBy(desc(tagTasks.startedAt))
-            .limit(1);
+          const rawTaskArg = params.args[0]?.replace(/^#/, '').trim();
+          const requestedTaskId =
+            rawTaskArg && /^\d+$/.test(rawTaskArg) ? Number(rawTaskArg) : null;
 
-          const [trackedCountRow] = await db
-            .select({ count: sql<number>`count(*)::int` })
-            .from(groupMembers)
-            .where(and(eq(groupMembers.groupId, group.id), eq(groupMembers.isBot, false)));
+          const statusSummary = await getTagTaskStatusForGroup({
+            groupId: group.id,
+            chatId,
+            botId,
+            taskId: requestedTaskId,
+          });
 
-          const [optOutCountRow] = await db
-            .select({ count: sql<number>`count(*)::int` })
-            .from(tagOptOuts)
-            .where(eq(tagOptOuts.groupId, group.id));
-
-          if (!latestTask) {
-            replyText = [
-              `<b>Tag System Status — ${escapeHtml(group.title)}</b>`,
-              '',
-              '• Active Tag Process: <b>None</b>',
-              `• Tracked Non-Bot Members: <b>${trackedCountRow?.count ?? 0}</b>`,
-              `• Opted-Out Members: <b>${optOutCountRow?.count ?? 0}</b>`,
-              '',
-              '<i>Admins can start tagging with <code>/tagall</code>, <code>/tagadmins</code>, <code>/tagowner</code>, or <code>/tagonline</code>.</i>',
-            ].join('\n');
-          } else {
-            const isRunning = latestTask.status === 'running';
-            const isPaused = latestTask.status === 'paused';
-            replyText = [
-              `<b>Tag System Status — ${escapeHtml(group.title)}</b>`,
-              '',
-              `• Task ID: <b>#${latestTask.id}</b> (${latestTask.tagType.toUpperCase()} · ${latestTask.source.toUpperCase()})`,
-              `• Status: <b>${latestTask.status.toUpperCase()}</b>`,
-              `• Progress: <b>${latestTask.taggedCount}/${latestTask.totalTargets}</b> mentioned · <b>${latestTask.skippedCount}</b> skipped · <b>${latestTask.failedCount}</b> failed`,
-              `• Started By: <b>${escapeHtml(latestTask.startedByName)}</b>`,
-              `• Started At: <code>${new Date(latestTask.startedAt).toISOString().replace('T', ' ').slice(0, 19)} UTC</code>`,
-              latestTask.lastError ? `• Last Error: <code>${escapeHtml(latestTask.lastError)}</code>` : '',
-              `• Tracked Members: <b>${trackedCountRow?.count ?? 0}</b> · Opted Out: <b>${optOutCountRow?.count ?? 0}</b>`,
-              isRunning
-                ? '\n<i>Controls: <code>/tagpause</code> · <code>/tagstop</code> · <code>/tagcancel</code></i>'
-                : isPaused
-                  ? '\n<i>Task is PAUSED. Run <code>/tagresume</code> to continue or <code>/tagcancel</code> to abort.</i>'
-                  : '',
-            ]
-              .filter(Boolean)
-              .join('\n');
-          }
+          replyText = formatTagStatusMessage(group.title, statusSummary);
         } else if (command === 'tagpause') {
           const perm = await verifyTagAdminPermission({
             chatId,

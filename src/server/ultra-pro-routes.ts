@@ -1,5 +1,5 @@
 import type { Express, Response } from 'express';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { db } from '../db/index.ts';
 import {
@@ -26,6 +26,7 @@ import { optionalAuth, requireAuth, type AuthRequest } from '../middleware/auth.
 import { getIntegrationStatus } from './telegram.ts';
 import { BOT_COMMAND_DEFINITIONS } from './bot-registry.ts';
 import { getAiChatbotConfig } from './ai-chatbot.ts';
+import { getPeriodKeys } from './ranking.ts';
 
 function toNum(v: unknown): number {
   const n = Number(v ?? 0);
@@ -230,12 +231,8 @@ export function registerUltraProRoutes(app: Express): void {
         },
         onlineStatus: {
           mainBotOnline,
-          mainBotUsername: integration.botUsername || null,
-          mainBotMode: integration.webhookConnected
-            ? 'webhook'
-            : integration.pollerRunning
-              ? 'polling'
-              : 'standby',
+          mainBotUsername: integration.bot?.username || null,
+          mainBotMode: integration.webhookConnected ? 'webhook' : 'polling',
           totalCommands: BOT_COMMAND_DEFINITIONS.length,
           aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
           firebaseConfigured: Boolean(firebaseConfig.projectId),
@@ -945,22 +942,22 @@ export function registerUltraProRoutes(app: Express): void {
           },
         },
         telegram: {
-          tokenConfigured: integration.botTokenConfigured,
+          tokenConfigured: integration.telegramTokenConfigured,
           botConnected: integration.botConnected,
-          botUsername: integration.botUsername,
-          botName: integration.botName,
+          botUsername: integration.bot?.username || null,
+          botName: integration.bot?.firstName || null,
           webhookConnected: integration.webhookConnected,
-          pollerRunning: integration.pollerRunning,
+          pollerRunning: false,
           registeredCommandsCount: BOT_COMMAND_DEFINITIONS.length,
-          lastWebhookError: integration.lastWebhookError || null,
+          lastWebhookError: integration.webhook?.lastErrorMessage || null,
         },
         aiAssistant: {
           geminiApiKeyConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
           enabled: aiConfig.enabled,
-          privateChatEnabled: aiConfig.privateChatEnabled,
-          groupMentionEnabled: aiConfig.groupMentionEnabled,
-          activeModel: aiConfig.model,
-          assistantName: aiConfig.assistantName,
+          privateChatEnabled: aiConfig.replyInPrivate,
+          groupMentionEnabled: aiConfig.replyInGroupsOnMentionOrReply,
+          activeModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+          assistantName: aiConfig.botPersonaName,
         },
         cloudRun: {
           isCloudRun: Boolean(process.env.K_SERVICE),
@@ -975,6 +972,236 @@ export function registerUltraProRoutes(app: Express): void {
     } catch (error) {
       console.error('Platform status check failed:', error);
       res.status(500).json({ error: 'Unable to check live platform status.' });
+    }
+  });
+
+  /**
+   * Member Rankings & Activity Center Endpoints
+   */
+  app.get('/api/members/rankings', optionalAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const period = String(req.query.period || 'all_time'); // 'today' | 'weekly' | 'monthly' | 'all_time'
+      const groupIdParam = req.query.groupId ? Number(req.query.groupId) : null;
+      const search = String(req.query.search || '').trim();
+      const sortParam = String(req.query.sort || 'messages'); // 'messages' | 'xp' | 'name'
+
+      const periods = getPeriodKeys(new Date());
+      const periodKey =
+        period === 'today'
+          ? periods.scoreDate
+          : period === 'weekly'
+            ? periods.scoreWeek
+            : period === 'monthly'
+              ? periods.scoreMonth
+              : 'all_time';
+
+      const conditions = [eq(groupMembers.isBot, false)];
+      if (groupIdParam && Number.isFinite(groupIdParam)) {
+        conditions.push(eq(groupMembers.groupId, groupIdParam));
+      }
+      if (search) {
+        const pattern = `%${search}%`;
+        conditions.push(
+          or(
+            ilike(groupMembers.firstName, pattern),
+            ilike(groupMembers.lastName, pattern),
+            ilike(groupMembers.username, pattern),
+            ilike(groupMembers.telegramUserId, pattern),
+            ilike(groups.title, pattern)
+          ) as any
+        );
+      }
+
+      const members = await db
+        .select({
+          id: groupMembers.id,
+          groupId: groupMembers.groupId,
+          groupTitle: groups.title,
+          groupUsername: groups.username,
+          telegramUserId: groupMembers.telegramUserId,
+          username: groupMembers.username,
+          firstName: groupMembers.firstName,
+          lastName: groupMembers.lastName,
+          isBot: groupMembers.isBot,
+          isAdmin: groupMembers.isAdmin,
+          status: groupMembers.status,
+          totalMessages: groupMembers.messageCount,
+          lastSeenAt: groupMembers.lastSeenAt,
+        })
+        .from(groupMembers)
+        .leftJoin(groups, eq(groupMembers.groupId, groups.id))
+        .where(and(...conditions));
+
+      const results = await Promise.all(
+        members.map(async (m) => {
+          let periodMessages = m.totalMessages;
+          if (period === 'today') {
+            const ev = await db
+              .select({ cnt: sql<number>`count(*)::int` })
+              .from(activityEvents)
+              .where(
+                and(
+                  eq(activityEvents.groupId, m.groupId),
+                  eq(activityEvents.actorHash, sql`encode(digest(${m.telegramUserId}, 'sha256'), 'hex')`),
+                  eq(activityEvents.eventDate, periods.scoreDate)
+                )
+              );
+            periodMessages = ev[0]?.cnt ?? 0;
+          } else if (period === 'weekly') {
+            const ev = await db
+              .select({ cnt: sql<number>`count(*)::int` })
+              .from(activityEvents)
+              .where(
+                and(
+                  eq(activityEvents.groupId, m.groupId),
+                  eq(activityEvents.actorHash, sql`encode(digest(${m.telegramUserId}, 'sha256'), 'hex')`),
+                  eq(activityEvents.eventWeek, periods.scoreWeek)
+                )
+              );
+            periodMessages = ev[0]?.cnt ?? 0;
+          } else if (period === 'monthly') {
+            const ev = await db
+              .select({ cnt: sql<number>`count(*)::int` })
+              .from(activityEvents)
+              .where(
+                and(
+                  eq(activityEvents.groupId, m.groupId),
+                  eq(activityEvents.actorHash, sql`encode(digest(${m.telegramUserId}, 'sha256'), 'hex')`),
+                  eq(activityEvents.eventMonth, periods.scoreMonth)
+                )
+              );
+            periodMessages = ev[0]?.cnt ?? 0;
+          }
+
+          const totalXp = Math.round(m.totalMessages * 10);
+          const periodXp = Math.round(periodMessages * 10);
+          const level = Math.floor(totalXp / 100) + 1;
+
+          return {
+            ...m,
+            periodMessages,
+            periodXp,
+            totalXp,
+            level,
+          };
+        })
+      );
+
+      results.sort((a, b) => {
+        if (sortParam === 'xp') return b.periodXp - a.periodXp;
+        if (sortParam === 'name') return (a.firstName || '').localeCompare(b.firstName || '');
+        return b.periodMessages - a.periodMessages;
+      });
+
+      const ranked = results.map((r, idx) => ({
+        ...r,
+        rank: idx + 1,
+      }));
+
+      res.json({
+        period,
+        periodKey,
+        totalCount: ranked.length,
+        members: ranked,
+      });
+    } catch (err) {
+      console.error('Failed to load member rankings:', err);
+      res.status(500).json({ error: 'Unable to load member activity rankings.' });
+    }
+  });
+
+  app.get('/api/members/profile', optionalAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const telegramUserId = String(req.query.telegramUserId || '');
+      const groupId = req.query.groupId ? Number(req.query.groupId) : null;
+      if (!telegramUserId) {
+        return res.status(400).json({ error: 'telegramUserId is required' });
+      }
+
+      const profileConditions = [eq(groupMembers.telegramUserId, telegramUserId)];
+      if (groupId && Number.isFinite(groupId)) {
+        profileConditions.push(eq(groupMembers.groupId, groupId));
+      }
+
+      const memberRecords = await db
+        .select({
+          id: groupMembers.id,
+          groupId: groupMembers.groupId,
+          groupTitle: groups.title,
+          telegramUserId: groupMembers.telegramUserId,
+          username: groupMembers.username,
+          firstName: groupMembers.firstName,
+          lastName: groupMembers.lastName,
+          isBot: groupMembers.isBot,
+          isAdmin: groupMembers.isAdmin,
+          status: groupMembers.status,
+          totalMessages: groupMembers.messageCount,
+          lastSeenAt: groupMembers.lastSeenAt,
+        })
+        .from(groupMembers)
+        .leftJoin(groups, eq(groupMembers.groupId, groups.id))
+        .where(and(...profileConditions));
+      if (memberRecords.length === 0) {
+        return res.status(404).json({ error: 'Member not found' });
+      }
+
+      const primary = memberRecords[0];
+      const periods = getPeriodKeys(new Date());
+
+      const [todayEv, weekEv, monthEv] = await Promise.all([
+        db
+          .select({ cnt: sql<number>`count(*)::int` })
+          .from(activityEvents)
+          .where(
+            and(
+              eq(activityEvents.actorHash, sql`encode(digest(${telegramUserId}, 'sha256'), 'hex')`),
+              eq(activityEvents.eventDate, periods.scoreDate)
+            )
+          ),
+        db
+          .select({ cnt: sql<number>`count(*)::int` })
+          .from(activityEvents)
+          .where(
+            and(
+              eq(activityEvents.actorHash, sql`encode(digest(${telegramUserId}, 'sha256'), 'hex')`),
+              eq(activityEvents.eventWeek, periods.scoreWeek)
+            )
+          ),
+        db
+          .select({ cnt: sql<number>`count(*)::int` })
+          .from(activityEvents)
+          .where(
+            and(
+              eq(activityEvents.actorHash, sql`encode(digest(${telegramUserId}, 'sha256'), 'hex')`),
+              eq(activityEvents.eventMonth, periods.scoreMonth)
+            )
+          ),
+      ]);
+
+      const todayMessages = todayEv[0]?.cnt ?? 0;
+      const weeklyMessages = weekEv[0]?.cnt ?? 0;
+      const monthlyMessages = monthEv[0]?.cnt ?? 0;
+      const totalMessages = primary.totalMessages;
+      const totalXp = Math.round(totalMessages * 10);
+      const todayXp = Math.round(todayMessages * 10);
+      const level = Math.floor(totalXp / 100) + 1;
+
+      res.json({
+        member: {
+          ...primary,
+          todayMessages,
+          weeklyMessages,
+          monthlyMessages,
+          totalMessages,
+          todayXp,
+          totalXp,
+          level,
+        },
+        groups: memberRecords,
+      });
+    } catch (err) {
+      console.error('Failed to load member profile:', err);
+      res.status(500).json({ error: 'Unable to load member activity profile.' });
     }
   });
 }

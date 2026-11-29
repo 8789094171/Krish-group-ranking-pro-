@@ -336,7 +336,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         {/* 1. Total Members */}
         <button
           type="button"
-          onClick={() => onNavigate('members')}
+          onClick={() => onNavigate('my-groups')}
           className="glass-card-3d rounded-2xl p-5 text-left"
         >
           <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
@@ -451,7 +451,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         {/* 7. Total Clone Bots */}
         <button
           type="button"
-          onClick={() => onNavigate('clone-bots')}
+          onClick={() => onNavigate('bots')}
           className="glass-card-3d rounded-2xl p-5 text-left"
         >
           <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
@@ -469,7 +469,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         {/* 8. Online Status & System Health */}
         <button
           type="button"
-          onClick={() => onNavigate('firebase-status')}
+          onClick={() => onNavigate('help')}
           className="glass-card-3d rounded-2xl p-5 text-left"
         >
           <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
@@ -677,7 +677,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => onNavigate('tag-center')}
+                      onClick={() => onNavigate('broadcast')}
                       className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-300 hover:text-cyan-200"
                     >
                       Tag All Center <ArrowRight className="h-3.5 w-3.5" />
@@ -771,7 +771,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </div>
                   <button
                     type="button"
-                    onClick={() => onNavigate('activity-logs')}
+                    onClick={() => onNavigate('bot-logs')}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-300 hover:text-cyan-200"
                   >
                     Logs <ArrowRight className="h-3.5 w-3.5" />
@@ -817,7 +817,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </h2>
                   <button
                     type="button"
-                    onClick={() => onNavigate('clone-bots')}
+                    onClick={() => onNavigate('bots')}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-300 hover:text-cyan-200"
                   >
                     Manage <ArrowRight className="h-3.5 w-3.5" />
@@ -865,7 +865,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </h2>
                   <button
                     type="button"
-                    onClick={() => onNavigate('firebase-status')}
+                    onClick={() => onNavigate('help')}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-300 hover:text-cyan-200"
                   >
                     Diagnostics <ArrowRight className="h-3.5 w-3.5" />
@@ -906,7 +906,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 {overview && (
                   <button
                     type="button"
-                    onClick={() => onNavigate('music')}
+                    onClick={() => onNavigate('updates')}
                     className="glass-btn-secondary mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold"
                   >
                     <Music className="h-3.5 w-3.5 text-cyan-300" />
@@ -1269,7 +1269,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         </h2>
                         <button
                           type="button"
-                          onClick={() => onNavigate('clone-bots')}
+                          onClick={() => onNavigate('bots')}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-300 hover:text-cyan-200"
                         >
                           Clone Bots <ArrowRight className="h-3.5 w-3.5" />
@@ -1285,7 +1285,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             <button
                               key={b.id}
                               type="button"
-                              onClick={() => onNavigate('clone-bots')}
+                              onClick={() => onNavigate('bots')}
                               className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2.5 text-left hover:bg-white/[0.04]"
                             >
                               <div className="min-w-0">

@@ -1,0 +1,1550 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  AtSign,
+  Ban,
+  CheckCircle2,
+  Clock,
+  Crown,
+  FileText,
+  History,
+  Info,
+  Loader2,
+  LogIn,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  Save,
+  Search,
+  Settings,
+  Shield,
+  Square,
+  UserCheck,
+  UserMinus,
+  Users,
+  XCircle,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { apiRequest } from '../lib/api';
+
+interface TagCenterPageProps {
+  onNavigateAuth: () => void;
+  onOpenConnect: () => void;
+}
+
+interface TagCenterGroupSummary {
+  id: number;
+  telegramChatId: string;
+  title: string;
+  username: string | null;
+  memberCount: number;
+  botStatus: string;
+  trackedCount: number;
+  eligibleCount: number;
+}
+
+interface TagCenterMember {
+  id: number;
+  telegramUserId: string;
+  username: string | null;
+  firstName: string;
+  lastName: string | null;
+  isBot: boolean;
+  isAdmin: boolean;
+  status: string;
+  messageCount: number;
+  lastSeenAt: string;
+  optedOut: boolean;
+  eligible: boolean;
+  skipReason: string | null;
+}
+
+interface TagCenterTask {
+  id: number;
+  groupId: number;
+  groupTitle: string | null;
+  telegramChatId: string;
+  botId: number | null;
+  tagType: 'all' | 'admins' | 'owner' | 'online';
+  status: 'running' | 'paused' | 'completed' | 'stopped' | 'cancelled' | 'failed';
+  source: string;
+  startedByTelegramId: string;
+  startedByName: string;
+  reasonMessage: string;
+  totalTargets: number;
+  taggedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  cursorIndex: number;
+  batchSize: number;
+  batchDelayMs: number;
+  lastError: string | null;
+  startedAt: string;
+  pausedAt: string | null;
+  completedAt: string | null;
+}
+
+interface TagTaskLogItem {
+  id: number;
+  taskId: number;
+  groupId: number;
+  level: 'info' | 'warn' | 'error';
+  event: string;
+  message: string;
+  details: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+interface TagCenterOverview {
+  kpis: {
+    totalRegisteredMembers: number;
+    eligibleMembers: number;
+    adminCount: number;
+    activeTagTasks: number;
+    completedTasks: number;
+    failedTasks: number;
+  };
+  groups: TagCenterGroupSummary[];
+  selectedGroup: {
+    id: number;
+    telegramChatId: string;
+    title: string;
+    username: string | null;
+    memberCount: number;
+    botStatus: string;
+  } | null;
+  settings: {
+    tagCooldownSeconds: number;
+    tagBatchSize: number;
+    tagDelayMs: number;
+    tagDefaultMessage: string;
+  } | null;
+  registry: {
+    totalTracked: number;
+    telegramMemberCount: number;
+    registryComplete: boolean;
+    eligibleCount: number;
+    adminCount: number;
+    optedOutCount: number;
+    skippedCount: number;
+    members: TagCenterMember[];
+  };
+  activeTasks: TagCenterTask[];
+  taskHistory: TagCenterTask[];
+  recentLogs: TagTaskLogItem[];
+}
+
+type WorkspaceTab = 'history' | 'registry' | 'settings';
+type RegistryFilter = 'all' | 'eligible' | 'admins' | 'skipped' | 'opted_out';
+
+function formatTimestamp(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function getStatusBadgeClass(status: string): string {
+  switch (status) {
+    case 'running':
+      return 'bg-red-600 text-white';
+    case 'paused':
+      return 'bg-neutral-900 text-white';
+    case 'completed':
+      return 'bg-emerald-50 text-emerald-800 border border-emerald-200';
+    case 'failed':
+      return 'bg-red-50 text-red-700 border border-red-200';
+    case 'cancelled':
+    case 'stopped':
+      return 'bg-neutral-100 text-neutral-700 border border-neutral-200';
+    default:
+      return 'bg-neutral-100 text-neutral-700 border border-neutral-200';
+  }
+}
+
+export const TagCenterPage: React.FC<TagCenterPageProps> = ({
+  onNavigateAuth,
+  onOpenConnect,
+}) => {
+  const { user, loading: authLoading, getIdToken } = useAuth();
+
+  const [overview, setOverview] = useState<TagCenterOverview | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Composer state
+  const [messageInput, setMessageInput] = useState('');
+  const [launchingType, setLaunchingType] = useState<string | null>(null);
+  const [controllingTaskId, setControllingTaskId] = useState<number | null>(null);
+  const [syncingAdmins, setSyncingAdmins] = useState(false);
+
+  // Workspace tabs & filters
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('history');
+  const [registryFilter, setRegistryFilter] = useState<RegistryFilter>('all');
+  const [memberSearch, setMemberSearch] = useState('');
+  const [togglingOptOutId, setTogglingOptOutId] = useState<string | null>(null);
+
+  // Expanded task logs
+  const [expandedTaskId, setExpandedTaskId] = useState<number | null>(null);
+  const [taskLogsMap, setTaskLogsMap] = useState<Record<number, TagTaskLogItem[]>>({});
+  const [loadingLogsFor, setLoadingLogsFor] = useState<number | null>(null);
+
+  // Group tag settings form
+  const [cooldownSec, setCooldownSec] = useState(60);
+  const [batchSize, setBatchSize] = useState(5);
+  const [delayMs, setDelayMs] = useState(1500);
+  const [defaultMessage, setDefaultMessage] = useState('');
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const loadOverview = useCallback(
+    async (opts?: { groupId?: number | null; silent?: boolean }) => {
+      if (!user) {
+        setLoading(false);
+        return;
+      }
+      if (!opts?.silent) {
+        setRefreshing(true);
+      }
+      setError(null);
+      try {
+        const token = await getIdToken();
+        const gid = opts?.groupId !== undefined ? opts.groupId : selectedGroupId;
+        const query = gid ? `?groupId=${gid}` : '';
+        const data = await apiRequest<TagCenterOverview>(`/api/tag-center/overview${query}`, {
+          token,
+        });
+        setOverview(data);
+        if (data.selectedGroup && data.selectedGroup.id !== selectedGroupId) {
+          setSelectedGroupId(data.selectedGroup.id);
+        }
+        if (data.settings && !opts?.silent) {
+          setCooldownSec(data.settings.tagCooldownSeconds);
+          setBatchSize(data.settings.tagBatchSize);
+          setDelayMs(data.settings.tagDelayMs);
+          setDefaultMessage(data.settings.tagDefaultMessage);
+        }
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to load Member Tag Center.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [user, getIdToken, selectedGroupId]
+  );
+
+  useEffect(() => {
+    if (!authLoading) {
+      loadOverview({ silent: false });
+    }
+  }, [authLoading, user, selectedGroupId]);
+
+  // Real-time task progress polling while any task is running or paused
+  const hasActiveTasks = Boolean(overview && overview.activeTasks.length > 0);
+  useEffect(() => {
+    if (!user || !hasActiveTasks) return;
+    const timer = setInterval(() => {
+      loadOverview({ silent: true });
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [user, hasActiveTasks, loadOverview]);
+
+  const handleGroupChange = (nextId: number) => {
+    setSelectedGroupId(nextId);
+    setExpandedTaskId(null);
+    setFeedback(null);
+  };
+
+  const handleStartTask = async (tagType: 'all' | 'admins' | 'owner' | 'online') => {
+    if (!overview?.selectedGroup) return;
+    setLaunchingType(tagType);
+    setFeedback(null);
+    try {
+      const token = await getIdToken();
+      const res = await apiRequest<{ ok: boolean; task: TagCenterTask }>(
+        '/api/tag-center/tasks/start',
+        {
+          method: 'POST',
+          token,
+          body: {
+            groupId: overview.selectedGroup.id,
+            tagType,
+            message: messageInput.trim(),
+          },
+        }
+      );
+      setFeedback({
+        type: 'success',
+        text: `Tag Task #${res.task.id} (${tagType.toUpperCase()}) started for ${overview.selectedGroup.title} — targeting ${res.task.totalTargets} eligible member(s).`,
+      });
+      await loadOverview({ silent: true });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to start tag task.',
+      });
+    } finally {
+      setLaunchingType(null);
+    }
+  };
+
+  const handleTaskControl = async (
+    taskId: number,
+    action: 'pause' | 'resume' | 'stop' | 'cancel'
+  ) => {
+    setControllingTaskId(taskId);
+    setFeedback(null);
+    try {
+      const token = await getIdToken();
+      await apiRequest(`/api/tag-center/tasks/${taskId}/${action}`, {
+        method: 'POST',
+        token,
+      });
+      const verbMap = {
+        pause: 'paused (cursor saved — resume anytime with zero duplicates)',
+        resume: 'resumed from saved progress cursor',
+        stop: 'stopped immediately',
+        cancel: 'cancelled immediately',
+      };
+      setFeedback({
+        type: 'success',
+        text: `Tag Task #${taskId} ${verbMap[action]}.`,
+      });
+      await loadOverview({ silent: true });
+      if (expandedTaskId === taskId) {
+        await loadTaskLogs(taskId);
+      }
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : `Unable to ${action} task #${taskId}.`,
+      });
+    } finally {
+      setControllingTaskId(null);
+    }
+  };
+
+  const handleSyncAdmins = async () => {
+    if (!overview?.selectedGroup) return;
+    setSyncingAdmins(true);
+    setFeedback(null);
+    try {
+      const token = await getIdToken();
+      const res = await apiRequest<{
+        ok: boolean;
+        syncedAdminsCount: number;
+        groupTitle: string;
+      }>(`/api/tag-center/groups/${overview.selectedGroup.id}/sync-admins`, {
+        method: 'POST',
+        token,
+      });
+      setFeedback({
+        type: 'success',
+        text: `Synced ${res.syncedAdminsCount} live administrator(s) from Telegram API into ${res.groupTitle}'s Member Registry.`,
+      });
+      await loadOverview({ silent: true });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to sync group admins from Telegram.',
+      });
+    } finally {
+      setSyncingAdmins(false);
+    }
+  };
+
+  const handleToggleOptOut = async (member: TagCenterMember) => {
+    if (!overview?.selectedGroup) return;
+    setTogglingOptOutId(member.telegramUserId);
+    setFeedback(null);
+    try {
+      const token = await getIdToken();
+      await apiRequest(
+        `/api/tag-center/groups/${overview.selectedGroup.id}/members/${member.telegramUserId}/opt-out`,
+        {
+          method: 'POST',
+          token,
+          body: { optedOut: !member.optedOut },
+        }
+      );
+      setFeedback({
+        type: 'success',
+        text: `${member.firstName} ${!member.optedOut ? 'opted out of' : 're-enabled for'} group mentions.`,
+      });
+      await loadOverview({ silent: true });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to update member opt-out status.',
+      });
+    } finally {
+      setTogglingOptOutId(null);
+    }
+  };
+
+  const loadTaskLogs = async (taskId: number) => {
+    setLoadingLogsFor(taskId);
+    try {
+      const token = await getIdToken();
+      const res = await apiRequest<{ logs: TagTaskLogItem[] }>(
+        `/api/tag-center/tasks/${taskId}/logs`,
+        { token }
+      );
+      setTaskLogsMap((prev) => ({ ...prev, [taskId]: res.logs }));
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to load task logs.',
+      });
+    } finally {
+      setLoadingLogsFor(null);
+    }
+  };
+
+  const handleToggleTaskLogs = async (taskId: number) => {
+    if (expandedTaskId === taskId) {
+      setExpandedTaskId(null);
+      return;
+    }
+    setExpandedTaskId(taskId);
+    await loadTaskLogs(taskId);
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!overview?.selectedGroup) return;
+    setSavingSettings(true);
+    setFeedback(null);
+    try {
+      const token = await getIdToken();
+      await apiRequest(`/api/tag-center/groups/${overview.selectedGroup.id}/settings`, {
+        method: 'PATCH',
+        token,
+        body: {
+          tagCooldownSeconds: Number(cooldownSec),
+          tagBatchSize: Number(batchSize),
+          tagDelayMs: Number(delayMs),
+          tagDefaultMessage: defaultMessage.trim(),
+        },
+      });
+      setFeedback({
+        type: 'success',
+        text: `Saved Tag Settings for ${overview.selectedGroup.title}.`,
+      });
+      await loadOverview({ silent: true });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to save Tag Settings.',
+      });
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const filteredMembers = useMemo(() => {
+    if (!overview) return [];
+    const q = memberSearch.trim().toLowerCase();
+    return overview.registry.members.filter((m) => {
+      if (registryFilter === 'eligible' && !m.eligible) return false;
+      if (registryFilter === 'admins' && (!m.isAdmin || m.isBot)) return false;
+      if (registryFilter === 'skipped' && m.eligible) return false;
+      if (registryFilter === 'opted_out' && !m.optedOut) return false;
+      if (!q) return true;
+      const fullName = `${m.firstName} ${m.lastName || ''}`.toLowerCase();
+      return (
+        fullName.includes(q) ||
+        (m.username || '').toLowerCase().includes(q) ||
+        m.telegramUserId.includes(q)
+      );
+    });
+  }, [overview, registryFilter, memberSearch]);
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-[360px] items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-red-600" />
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="mx-auto max-w-xl overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-xs">
+        <div className="bg-gradient-to-r from-neutral-950 via-neutral-900 to-red-950 px-6 py-7 text-white">
+          <div className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-xl bg-red-600 text-white">
+            <AtSign className="h-5 w-5" />
+          </div>
+          <h1 className="font-display text-xl font-bold tracking-tight">MEMBER TAG CENTER</h1>
+          <p className="mt-1 text-sm text-neutral-300">
+            Sign in with your authorized owner or administrator account to manage live Telegram
+            group mentions, member registries, and task controls.
+          </p>
+        </div>
+        <div className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-neutral-600">
+            All tagging actions require verified group ownership or platform administrator access.
+          </p>
+          <button
+            type="button"
+            onClick={onNavigateAuth}
+            className="inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-700"
+          >
+            <LogIn className="h-4 w-4" />
+            Sign In to Continue
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const activeTaskForSelected = overview?.activeTasks.find(
+    (t) => t.groupId === overview.selectedGroup?.id
+  );
+  const latestTaskForSelected = overview?.taskHistory.find(
+    (t) => t.groupId === overview.selectedGroup?.id
+  );
+  const primaryMonitorTask = activeTaskForSelected || overview?.activeTasks[0] || null;
+
+  return (
+    <div className="space-y-6">
+      {/* Black & Dark-Red Executive Header */}
+      <section className="overflow-hidden rounded-2xl border border-red-950/40 bg-gradient-to-r from-neutral-950 via-[#15090B] to-red-950 text-white shadow-sm">
+        <div className="flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white shadow-xs">
+                <AtSign className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <p className="text-[10px] font-bold tracking-[0.18em] text-red-400 uppercase">
+                  KRISH GROUP RANKING PRO
+                </p>
+                <h1 className="font-display text-lg font-bold tracking-tight text-white sm:text-xl">
+                  MEMBER TAG CENTER
+                </h1>
+              </div>
+            </div>
+            <p className="max-w-2xl text-xs leading-relaxed text-neutral-300">
+              Real Telegram Bot API group mention orchestration with safe batching, pause &amp;
+              zero-duplicate resume, opt-out filtering, and per-task delivery logs.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {overview && overview.groups.length > 0 && (
+              <select
+                aria-label="Select Telegram group"
+                value={overview.selectedGroup?.id ?? ''}
+                onChange={(e) => handleGroupChange(Number(e.target.value))}
+                className="min-h-[40px] max-w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-xs font-semibold text-white focus:border-red-500 focus:outline-none sm:min-w-[230px]"
+              >
+                {overview.groups.map((g) => (
+                  <option key={g.id} value={g.id} className="bg-neutral-950 text-white">
+                    {g.title} ({g.eligibleCount} eligible / {g.memberCount} total)
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {overview?.selectedGroup && (
+              <button
+                type="button"
+                onClick={handleSyncAdmins}
+                disabled={syncingAdmins}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-600/20 px-3 py-2 text-xs font-semibold text-red-100 transition-colors hover:bg-red-600/35 disabled:opacity-60"
+              >
+                {syncingAdmins ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Shield className="h-3.5 w-3.5" />
+                )}
+                Sync Live Admins
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => loadOverview({ silent: false })}
+              disabled={refreshing}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-white/15 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Alerts / Action Feedback */}
+      {error && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {feedback && (
+        <div
+          className={`flex items-start justify-between gap-3 rounded-xl border px-4 py-3 text-xs font-medium ${
+            feedback.type === 'success'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+              : 'border-red-200 bg-red-50 text-red-800'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            {feedback.type === 'success' ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            ) : (
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+            )}
+            <span>{feedback.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="text-neutral-500 hover:text-neutral-800"
+            aria-label="Dismiss notification"
+          >
+            <XCircle className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {loading && !overview ? (
+        <div className="flex min-h-[260px] items-center justify-center rounded-2xl border border-neutral-200 bg-white">
+          <div className="flex items-center gap-2.5 text-xs font-semibold text-neutral-500">
+            <Loader2 className="h-4 w-4 animate-spin text-red-600" />
+            Loading live Member Tag Center metrics…
+          </div>
+        </div>
+      ) : !overview || overview.groups.length === 0 ? (
+        <div className="rounded-2xl border border-neutral-200 bg-white p-8 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-red-600">
+            <Users className="h-6 w-6" />
+          </div>
+          <h2 className="font-display text-base font-bold text-neutral-900">
+            No Authorized Telegram Groups Found
+          </h2>
+          <p className="mx-auto mt-1.5 max-w-md text-xs text-neutral-600">
+            Connect a Telegram group where the bot is added as Administrator to index members and
+            launch real tagging operations.
+          </p>
+          <button
+            type="button"
+            onClick={onOpenConnect}
+            className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
+          >
+            <Plus className="h-4 w-4" />
+            Connect Telegram Group
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* 6 Real KPI Dashboard Cards */}
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+            <div className="rounded-xl border border-neutral-200 bg-white p-4">
+              <div className="flex items-center justify-between text-neutral-500">
+                <span className="text-[11px] font-semibold">Registered Members</span>
+                <Users className="h-4 w-4 text-neutral-400" />
+              </div>
+              <p className="mt-2 font-display text-2xl font-bold text-neutral-950 tabular-nums">
+                {overview.kpis.totalRegisteredMembers.toLocaleString()}
+              </p>
+              <p className="mt-0.5 text-[11px] text-neutral-500">Observed in DB</p>
+            </div>
+
+            <div className="rounded-xl border border-neutral-200 bg-white p-4">
+              <div className="flex items-center justify-between text-neutral-500">
+                <span className="text-[11px] font-semibold">Eligible Members</span>
+                <UserCheck className="h-4 w-4 text-emerald-600" />
+              </div>
+              <p className="mt-2 font-display text-2xl font-bold text-neutral-950 tabular-nums">
+                {overview.kpis.eligibleMembers.toLocaleString()}
+              </p>
+              <p className="mt-0.5 text-[11px] text-neutral-500">Non-bot, opted-in</p>
+            </div>
+
+            <div className="rounded-xl border border-neutral-200 bg-white p-4">
+              <div className="flex items-center justify-between text-neutral-500">
+                <span className="text-[11px] font-semibold">Admin Count</span>
+                <Shield className="h-4 w-4 text-red-600" />
+              </div>
+              <p className="mt-2 font-display text-2xl font-bold text-neutral-950 tabular-nums">
+                {overview.kpis.adminCount.toLocaleString()}
+              </p>
+              <p className="mt-0.5 text-[11px] text-neutral-500">Verified group admins</p>
+            </div>
+
+            <div className="rounded-xl border border-red-200 bg-white p-4">
+              <div className="flex items-center justify-between text-neutral-600">
+                <span className="text-[11px] font-semibold">Active Tag Tasks</span>
+                <Clock className="h-4 w-4 text-red-600" />
+              </div>
+              <p className="mt-2 font-display text-2xl font-bold text-red-600 tabular-nums">
+                {overview.kpis.activeTagTasks.toLocaleString()}
+              </p>
+              <p className="mt-0.5 text-[11px] text-neutral-500">Running or paused</p>
+            </div>
+
+            <div className="rounded-xl border border-neutral-200 bg-white p-4">
+              <div className="flex items-center justify-between text-neutral-500">
+                <span className="text-[11px] font-semibold">Completed Tasks</span>
+                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              </div>
+              <p className="mt-2 font-display text-2xl font-bold text-neutral-950 tabular-nums">
+                {overview.kpis.completedTasks.toLocaleString()}
+              </p>
+              <p className="mt-0.5 text-[11px] text-neutral-500">Finished cleanly</p>
+            </div>
+
+            <div className="rounded-xl border border-neutral-200 bg-white p-4">
+              <div className="flex items-center justify-between text-neutral-500">
+                <span className="text-[11px] font-semibold">Failed Tasks</span>
+                <AlertTriangle className="h-4 w-4 text-red-600" />
+              </div>
+              <p className="mt-2 font-display text-2xl font-bold text-neutral-950 tabular-nums">
+                {overview.kpis.failedTasks.toLocaleString()}
+              </p>
+              <p className="mt-0.5 text-[11px] text-neutral-500">Delivery errors</p>
+            </div>
+          </section>
+
+          {/* Honest Telegram Bot API Registry Completeness Notice */}
+          {overview.selectedGroup && !overview.registry.registryComplete && (
+            <div className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2.5">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                <div>
+                  <span className="font-bold">Member Registry Partially Indexed:</span>{' '}
+                  <span className="tabular-nums font-semibold">
+                    {overview.registry.totalTracked}
+                  </span>{' '}
+                  of{' '}
+                  <span className="tabular-nums font-semibold">
+                    {overview.registry.telegramMemberCount}
+                  </span>{' '}
+                  Telegram group members are currently tracked. Telegram Bot API cannot export
+                  historical members automatically; members are indexed as they send messages,
+                  join, or when you run <strong>Sync Live Admins</strong>.
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Primary 2-Column Operations Workspace */}
+          <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            {/* Left: Launch Real Tag Operations */}
+            <div className="rounded-2xl border border-neutral-200 bg-white p-5 lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-3.5">
+                <div>
+                  <h2 className="font-display text-sm font-bold text-neutral-950">
+                    Launch Telegram Tag Operation
+                  </h2>
+                  <p className="text-xs text-neutral-500">
+                    Target group:{' '}
+                    <span className="font-semibold text-neutral-900">
+                      {overview.selectedGroup?.title}
+                    </span>{' '}
+                    ·{' '}
+                    <span className="tabular-nums">
+                      {overview.registry.eligibleCount} eligible
+                    </span>
+                    ,{' '}
+                    <span className="tabular-nums">{overview.registry.adminCount} admins</span>,{' '}
+                    <span className="tabular-nums">
+                      {overview.registry.skippedCount} skipped
+                    </span>
+                  </p>
+                </div>
+                <span className="font-mono text-[11px] font-semibold text-neutral-500">
+                  Batch {overview.settings?.tagBatchSize ?? 5} ·{' '}
+                  {((overview.settings?.tagDelayMs ?? 1500) / 1000).toFixed(1)}s delay
+                </span>
+              </div>
+
+              <div className="mt-4 space-y-4">
+                <div>
+                  <label
+                    htmlFor="tag-message-input"
+                    className="mb-1.5 block text-xs font-semibold text-neutral-700"
+                  >
+                    Announcement Message (optional)
+                  </label>
+                  <textarea
+                    id="tag-message-input"
+                    rows={3}
+                    maxLength={400}
+                    value={messageInput}
+                    onChange={(e) => setMessageInput(e.target.value)}
+                    placeholder={
+                      overview.settings?.tagDefaultMessage ||
+                      'Write a clear announcement shown above the mention batches…'
+                    }
+                    className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5 text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-red-600 focus:bg-white focus:outline-none"
+                  />
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-neutral-400">
+                    <span>Bots, departed users, and opted-out members are automatically skipped.</span>
+                    <span className="tabular-nums">{messageInput.length}/400</span>
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    disabled={launchingType !== null || Boolean(activeTaskForSelected)}
+                    onClick={() => handleStartTask('all')}
+                    className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {launchingType === 'all' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Users className="h-4 w-4" />
+                    )}
+                    Tag All Members ({overview.registry.eligibleCount})
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={launchingType !== null || Boolean(activeTaskForSelected)}
+                    onClick={() => handleStartTask('admins')}
+                    className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-neutral-950 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {launchingType === 'admins' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Shield className="h-4 w-4 text-red-400" />
+                    )}
+                    Tag Admins ({overview.registry.adminCount})
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={launchingType !== null || Boolean(activeTaskForSelected)}
+                    onClick={() => handleStartTask('owner')}
+                    className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-xs font-bold text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {launchingType === 'owner' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Crown className="h-4 w-4" />
+                    )}
+                    Tag Owner
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={launchingType !== null || Boolean(activeTaskForSelected)}
+                    onClick={() => handleStartTask('online')}
+                    className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-neutral-200 bg-white px-4 py-2.5 text-xs font-bold text-neutral-800 transition-colors hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {launchingType === 'online' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Clock className="h-4 w-4 text-neutral-500" />
+                    )}
+                    Tag Recently Active (30m)
+                  </button>
+                </div>
+
+                {/* Telegram Slash Commands Reference */}
+                <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-3.5 py-2.5">
+                  <p className="text-[11px] font-bold tracking-wide text-neutral-700 uppercase">
+                    Synced Telegram Bot Commands (Main Bot &amp; Clones)
+                  </p>
+                  <p className="mt-1 font-mono text-[11px] leading-relaxed text-neutral-600">
+                    /tagall · /tagadmins · /admintag · /tagowner · /ownertag · /tagpause ·
+                    /tagresume · /tagstop · /tagcancel · /tagstatus · /taghelp · /tagoptout ·
+                    /tagoptin
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Live Active Task Progress & Controls */}
+            <div className="flex flex-col justify-between rounded-2xl border border-neutral-200 bg-white p-5 lg:col-span-5">
+              <div>
+                <div className="flex items-center justify-between border-b border-neutral-100 pb-3.5">
+                  <h2 className="font-display text-sm font-bold text-neutral-950">
+                    Task Progress &amp; Controls
+                  </h2>
+                  {hasActiveTasks ? (
+                    <span className="font-mono text-[11px] font-bold text-red-600">
+                      LIVE UPDATES ON
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-neutral-400">IDLE</span>
+                  )}
+                </div>
+
+                {primaryMonitorTask ? (
+                  <div className="mt-4 space-y-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-neutral-900">
+                          Task #{primaryMonitorTask.id} · {primaryMonitorTask.tagType.toUpperCase()}
+                        </p>
+                        <p className="text-[11px] text-neutral-500">
+                          {primaryMonitorTask.groupTitle || primaryMonitorTask.telegramChatId} ·
+                          Started by {primaryMonitorTask.startedByName}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${getStatusBadgeClass(
+                          primaryMonitorTask.status
+                        )}`}
+                      >
+                        {primaryMonitorTask.status}
+                      </span>
+                    </div>
+
+                    {/* Progress Bar */}
+                    {(() => {
+                      const processed =
+                        primaryMonitorTask.taggedCount + primaryMonitorTask.failedCount;
+                      const pct =
+                        primaryMonitorTask.totalTargets > 0
+                          ? Math.min(
+                              100,
+                              Math.round((processed / primaryMonitorTask.totalTargets) * 100)
+                            )
+                          : 0;
+                      const remaining = Math.max(
+                        0,
+                        primaryMonitorTask.totalTargets - primaryMonitorTask.cursorIndex
+                      );
+                      return (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-xs font-semibold">
+                            <span className="text-neutral-700 tabular-nums">
+                              {primaryMonitorTask.taggedCount} / {primaryMonitorTask.totalTargets}{' '}
+                              mentioned
+                            </span>
+                            <span className="text-red-600 tabular-nums">{pct}%</span>
+                          </div>
+                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-neutral-100">
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                primaryMonitorTask.status === 'paused'
+                                  ? 'bg-neutral-800'
+                                  : 'bg-red-600'
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                            <div className="rounded-lg border border-neutral-100 bg-neutral-50 p-2">
+                              <p className="text-[10px] font-semibold text-neutral-500">Skipped</p>
+                              <p className="font-display text-sm font-bold text-neutral-900 tabular-nums">
+                                {primaryMonitorTask.skippedCount}
+                              </p>
+                            </div>
+                            <div className="rounded-lg border border-neutral-100 bg-neutral-50 p-2">
+                              <p className="text-[10px] font-semibold text-neutral-500">Failed</p>
+                              <p className="font-display text-sm font-bold text-red-600 tabular-nums">
+                                {primaryMonitorTask.failedCount}
+                              </p>
+                            </div>
+                            <div className="rounded-lg border border-neutral-100 bg-neutral-50 p-2">
+                              <p className="text-[10px] font-semibold text-neutral-500">
+                                Remaining
+                              </p>
+                              <p className="font-display text-sm font-bold text-neutral-900 tabular-nums">
+                                {remaining}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {primaryMonitorTask.lastError && (
+                      <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
+                        <strong>Last Error:</strong> {primaryMonitorTask.lastError}
+                      </div>
+                    )}
+
+                    {/* Real Pause / Resume / Stop / Cancel Controls */}
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      {primaryMonitorTask.status === 'running' ? (
+                        <button
+                          type="button"
+                          disabled={controllingTaskId === primaryMonitorTask.id}
+                          onClick={() => handleTaskControl(primaryMonitorTask.id, 'pause')}
+                          className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-neutral-950 px-3 py-2 text-xs font-bold text-white hover:bg-neutral-800 disabled:opacity-50"
+                        >
+                          <Pause className="h-3.5 w-3.5" />
+                          Pause Tagging
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={controllingTaskId === primaryMonitorTask.id}
+                          onClick={() => handleTaskControl(primaryMonitorTask.id, 'resume')}
+                          className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          <Play className="h-3.5 w-3.5" />
+                          Resume Tagging
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={controllingTaskId === primaryMonitorTask.id}
+                        onClick={() => handleTaskControl(primaryMonitorTask.id, 'stop')}
+                        className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                      >
+                        <Square className="h-3.5 w-3.5" />
+                        Stop Tagging
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={controllingTaskId === primaryMonitorTask.id}
+                        onClick={() => handleTaskControl(primaryMonitorTask.id, 'cancel')}
+                        className="col-span-2 flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                      >
+                        <Ban className="h-3.5 w-3.5" />
+                        Cancel Tag Task #{primaryMonitorTask.id}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-5 space-y-4">
+                    <div className="rounded-xl border border-dashed border-neutral-200 bg-neutral-50/70 p-4 text-center">
+                      <p className="text-xs font-bold text-neutral-800">
+                        No Active Tagging Process Running
+                      </p>
+                      <p className="mt-1 text-[11px] text-neutral-500">
+                        Start a Tag All, Tag Admins, or Tag Owner job to monitor live batch
+                        delivery, pause/resume progress, or stop instantly.
+                      </p>
+                    </div>
+
+                    {latestTaskForSelected && (
+                      <div className="rounded-xl border border-neutral-200 bg-white p-3.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold text-neutral-700">
+                            Latest Tag Status (#{latestTaskForSelected.id})
+                          </span>
+                          <span
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${getStatusBadgeClass(
+                              latestTaskForSelected.status
+                            )}`}
+                          >
+                            {latestTaskForSelected.status}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-xs text-neutral-600 tabular-nums">
+                          <strong>{latestTaskForSelected.taggedCount}</strong> /{' '}
+                          {latestTaskForSelected.totalTargets} mentioned ·{' '}
+                          {latestTaskForSelected.skippedCount} skipped ·{' '}
+                          <span className="text-red-600">
+                            {latestTaskForSelected.failedCount} failed
+                          </span>
+                        </p>
+                        <p className="mt-1 text-[11px] text-neutral-400">
+                          {latestTaskForSelected.tagType.toUpperCase()} ·{' '}
+                          {formatTimestamp(latestTaskForSelected.startedAt)}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Bottom Tabbed Deep Workspace */}
+          <section className="overflow-hidden rounded-2xl border border-neutral-200 bg-white">
+            {/* Segmented Tab Bar */}
+            <div className="flex flex-wrap items-center gap-1 border-b border-neutral-200 bg-neutral-50/70 px-3 py-2.5 sm:px-5">
+              <button
+                type="button"
+                onClick={() => setActiveTab('history')}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors ${
+                  activeTab === 'history'
+                    ? 'bg-neutral-950 text-white'
+                    : 'text-neutral-600 hover:bg-neutral-200/60 hover:text-neutral-900'
+                }`}
+              >
+                <History className="h-3.5 w-3.5" />
+                Tag History &amp; Logs ({overview.taskHistory.length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('registry')}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors ${
+                  activeTab === 'registry'
+                    ? 'bg-neutral-950 text-white'
+                    : 'text-neutral-600 hover:bg-neutral-200/60 hover:text-neutral-900'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                Member Registry ({overview.registry.totalTracked})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors ${
+                  activeTab === 'settings'
+                    ? 'bg-neutral-950 text-white'
+                    : 'text-neutral-600 hover:bg-neutral-200/60 hover:text-neutral-900'
+                }`}
+              >
+                <Settings className="h-3.5 w-3.5" />
+                Tag Settings
+              </button>
+            </div>
+
+            {/* TAB 1: Tag History, Failed Mentions & Real Task Logs */}
+            {activeTab === 'history' && (
+              <div className="p-4 sm:p-5">
+                {overview.taskHistory.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-neutral-500">
+                    No tag tasks recorded yet for your authorized groups.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[720px] text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-neutral-200 text-[11px] font-bold tracking-wide text-neutral-500 uppercase">
+                          <th className="py-2.5 pr-3">Task</th>
+                          <th className="py-2.5 pr-3">Group</th>
+                          <th className="py-2.5 pr-3">Mode</th>
+                          <th className="py-2.5 pr-3">Status</th>
+                          <th className="py-2.5 pr-3">Tagged</th>
+                          <th className="py-2.5 pr-3">Skipped</th>
+                          <th className="py-2.5 pr-3">Failed</th>
+                          <th className="py-2.5 pr-3">Started</th>
+                          <th className="py-2.5 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-neutral-100">
+                        {overview.taskHistory.map((task) => {
+                          const isExpanded = expandedTaskId === task.id;
+                          const logs = taskLogsMap[task.id] || [];
+                          return (
+                            <React.Fragment key={task.id}>
+                              <tr className="hover:bg-neutral-50/70">
+                                <td className="py-3 pr-3 font-mono font-bold text-neutral-900">
+                                  #{task.id}
+                                </td>
+                                <td className="py-3 pr-3">
+                                  <p className="font-semibold text-neutral-900">
+                                    {task.groupTitle || task.telegramChatId}
+                                  </p>
+                                  <p className="text-[11px] text-neutral-500">
+                                    By {task.startedByName} · {task.source.toUpperCase()}
+                                  </p>
+                                </td>
+                                <td className="py-3 pr-3 font-semibold text-neutral-700 uppercase">
+                                  {task.tagType}
+                                </td>
+                                <td className="py-3 pr-3">
+                                  <span
+                                    className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${getStatusBadgeClass(
+                                      task.status
+                                    )}`}
+                                  >
+                                    {task.status}
+                                  </span>
+                                </td>
+                                <td className="py-3 pr-3 font-semibold text-neutral-900 tabular-nums">
+                                  {task.taggedCount} / {task.totalTargets}
+                                </td>
+                                <td className="py-3 pr-3 text-neutral-600 tabular-nums">
+                                  {task.skippedCount}
+                                </td>
+                                <td
+                                  className={`py-3 pr-3 font-semibold tabular-nums ${
+                                    task.failedCount > 0 ? 'text-red-600' : 'text-neutral-500'
+                                  }`}
+                                >
+                                  {task.failedCount}
+                                </td>
+                                <td className="py-3 pr-3 text-neutral-500">
+                                  {formatTimestamp(task.startedAt)}
+                                </td>
+                                <td className="py-3 text-right">
+                                  <div className="inline-flex items-center gap-1.5">
+                                    {task.status === 'running' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTaskControl(task.id, 'pause')}
+                                        className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-[11px] font-semibold text-neutral-800 hover:bg-neutral-100"
+                                      >
+                                        Pause
+                                      </button>
+                                    )}
+                                    {task.status === 'paused' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTaskControl(task.id, 'resume')}
+                                        className="rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
+                                      >
+                                        Resume
+                                      </button>
+                                    )}
+                                    {(task.status === 'running' || task.status === 'paused') && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleTaskControl(task.id, 'stop')}
+                                        className="rounded-md bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700"
+                                      >
+                                        Stop
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleTaskLogs(task.id)}
+                                      className="inline-flex items-center gap-1 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-1 text-[11px] font-semibold text-neutral-700 hover:bg-neutral-100"
+                                    >
+                                      <FileText className="h-3 w-3" />
+                                      {isExpanded ? 'Hide Logs' : 'Logs'}
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+
+                              {isExpanded && (
+                                <tr className="bg-neutral-50/90">
+                                  <td colSpan={9} className="px-4 py-3.5">
+                                    <div className="space-y-2">
+                                      <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <p className="text-[11px] font-bold text-neutral-800">
+                                          Delivery &amp; Audit Events for Task #{task.id}
+                                        </p>
+                                        {task.reasonMessage && (
+                                          <p className="text-[11px] text-neutral-500">
+                                            Message: “{task.reasonMessage}”
+                                          </p>
+                                        )}
+                                      </div>
+
+                                      {task.lastError && (
+                                        <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[11px] text-red-800">
+                                          <strong>Failure Detail:</strong> {task.lastError}
+                                        </div>
+                                      )}
+
+                                      {loadingLogsFor === task.id ? (
+                                        <div className="flex items-center gap-2 py-2 text-[11px] text-neutral-500">
+                                          <Loader2 className="h-3.5 w-3.5 animate-spin text-red-600" />
+                                          Loading task logs…
+                                        </div>
+                                      ) : logs.length === 0 ? (
+                                        <p className="text-[11px] text-neutral-500">
+                                          No granular batch events logged for this historical task.
+                                        </p>
+                                      ) : (
+                                        <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                                          {logs.map((log) => (
+                                            <div
+                                              key={log.id}
+                                              className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-[11px]"
+                                            >
+                                              <div className="min-w-0 flex-1">
+                                                <span
+                                                  className={`mr-2 font-mono text-[10px] font-bold uppercase ${
+                                                    log.level === 'error'
+                                                      ? 'text-red-600'
+                                                      : log.level === 'warn'
+                                                        ? 'text-amber-700'
+                                                        : 'text-emerald-700'
+                                                  }`}
+                                                >
+                                                  [{log.event}]
+                                                </span>
+                                                <span className="text-neutral-800">
+                                                  {log.message}
+                                                </span>
+                                              </div>
+                                              <span className="shrink-0 font-mono text-[10px] text-neutral-400">
+                                                {formatTimestamp(log.createdAt)}
+                                              </span>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 2: Member Registry (Eligible, Admins, Skipped, Opted-Out) */}
+            {activeTab === 'registry' && (
+              <div className="space-y-4 p-4 sm:p-5">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { key: 'all', label: `All (${overview.registry.totalTracked})` },
+                        { key: 'eligible', label: `Eligible (${overview.registry.eligibleCount})` },
+                        { key: 'admins', label: `Admins (${overview.registry.adminCount})` },
+                        { key: 'skipped', label: `Skipped (${overview.registry.skippedCount})` },
+                        {
+                          key: 'opted_out',
+                          label: `Opted Out (${overview.registry.optedOutCount})`,
+                        },
+                      ] as Array<{ key: RegistryFilter; label: string }>
+                    ).map((f) => (
+                      <button
+                        key={f.key}
+                        type="button"
+                        onClick={() => setRegistryFilter(f.key)}
+                        className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                          registryFilter === f.key
+                            ? 'bg-red-600 text-white'
+                            : 'border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="relative w-full sm:w-64">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
+                    <input
+                      type="text"
+                      value={memberSearch}
+                      onChange={(e) => setMemberSearch(e.target.value)}
+                      placeholder="Filter name, @username, ID…"
+                      className="w-full rounded-lg border border-neutral-200 bg-neutral-50 py-1.5 pr-3 pl-8 text-xs text-neutral-900 focus:border-red-600 focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {filteredMembers.length === 0 ? (
+                  <p className="py-8 text-center text-xs text-neutral-500">
+                    No members match the selected filter in this group.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[680px] text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-neutral-200 text-[11px] font-bold tracking-wide text-neutral-500 uppercase">
+                          <th className="py-2.5 pr-3">Member</th>
+                          <th className="py-2.5 pr-3">Telegram ID</th>
+                          <th className="py-2.5 pr-3">Role</th>
+                          <th className="py-2.5 pr-3">Eligibility</th>
+                          <th className="py-2.5 pr-3">Messages</th>
+                          <th className="py-2.5 pr-3">Last Seen</th>
+                          <th className="py-2.5 text-right">Mention Preference</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-neutral-100">
+                        {filteredMembers.map((m) => (
+                          <tr key={m.id} className="hover:bg-neutral-50/70">
+                            <td className="py-2.5 pr-3">
+                              <p className="font-semibold text-neutral-900">
+                                {m.firstName} {m.lastName || ''}
+                              </p>
+                              <p className="text-[11px] text-neutral-500">
+                                {m.username ? `@${m.username}` : 'No @username'}
+                              </p>
+                            </td>
+                            <td className="py-2.5 pr-3 font-mono text-[11px] text-neutral-600">
+                              {m.telegramUserId}
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <span
+                                className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                  m.status === 'creator'
+                                    ? 'bg-neutral-950 text-white'
+                                    : m.isAdmin
+                                      ? 'bg-red-50 text-red-700 border border-red-200'
+                                      : 'bg-neutral-100 text-neutral-600'
+                                }`}
+                              >
+                                {m.isBot ? 'Bot' : m.status === 'creator' ? 'Owner' : m.isAdmin ? 'Admin' : m.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              {m.eligible ? (
+                                <span className="font-semibold text-emerald-700">Eligible</span>
+                              ) : (
+                                <span className="font-semibold text-red-600">
+                                  Skipped ({m.skipReason})
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 pr-3 text-neutral-700 tabular-nums">
+                              {m.messageCount}
+                            </td>
+                            <td className="py-2.5 pr-3 text-neutral-500">
+                              {formatTimestamp(m.lastSeenAt)}
+                            </td>
+                            <td className="py-2.5 text-right">
+                              {!m.isBot && m.status !== 'left' && m.status !== 'kicked' ? (
+                                <button
+                                  type="button"
+                                  disabled={togglingOptOutId === m.telegramUserId}
+                                  onClick={() => handleToggleOptOut(m)}
+                                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+                                    m.optedOut
+                                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                      : 'border border-neutral-200 bg-white text-neutral-700 hover:border-red-200 hover:bg-red-50 hover:text-red-700'
+                                  }`}
+                                >
+                                  {m.optedOut ? (
+                                    <>
+                                      <UserCheck className="h-3 w-3" />
+                                      Re-Enable
+                                    </>
+                                  ) : (
+                                    <>
+                                      <UserMinus className="h-3 w-3" />
+                                      Opt Out
+                                    </>
+                                  )}
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-neutral-400">Auto-skipped</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 3: Per-Group Tag Settings */}
+            {activeTab === 'settings' && overview.selectedGroup && (
+              <form onSubmit={handleSaveSettings} className="max-w-2xl space-y-5 p-5">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-neutral-950">
+                    Tag Safety &amp; Pacing Settings — {overview.selectedGroup.title}
+                  </h3>
+                  <p className="mt-0.5 text-xs text-neutral-500">
+                    These settings apply to both Telegram commands and Member Tag Center web
+                    launches for this group.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div>
+                    <label
+                      htmlFor="tag-cooldown-input"
+                      className="mb-1 block text-xs font-semibold text-neutral-700"
+                    >
+                      Cooldown (seconds)
+                    </label>
+                    <input
+                      id="tag-cooldown-input"
+                      type="number"
+                      min={10}
+                      max={600}
+                      value={cooldownSec}
+                      onChange={(e) => setCooldownSec(Number(e.target.value))}
+                      className="w-full rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm font-semibold text-neutral-900 tabular-nums focus:border-red-600 focus:bg-white focus:outline-none"
+                    />
+                    <p className="mt-1 text-[11px] text-neutral-400">Range: 10–600s</p>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="tag-batch-input"
+                      className="mb-1 block text-xs font-semibold text-neutral-700"
+                    >
+                      Members per Batch
+                    </label>
+                    <input
+                      id="tag-batch-input"
+                      type="number"
+                      min={1}
+                      max={10}
+                      value={batchSize}
+                      onChange={(e) => setBatchSize(Number(e.target.value))}
+                      className="w-full rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm font-semibold text-neutral-900 tabular-nums focus:border-red-600 focus:bg-white focus:outline-none"
+                    />
+                    <p className="mt-1 text-[11px] text-neutral-400">Range: 1–10 (safe: 5)</p>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="tag-delay-input"
+                      className="mb-1 block text-xs font-semibold text-neutral-700"
+                    >
+                      Batch Delay (ms)
+                    </label>
+                    <input
+                      id="tag-delay-input"
+                      type="number"
+                      min={500}
+                      max={10000}
+                      step={100}
+                      value={delayMs}
+                      onChange={(e) => setDelayMs(Number(e.target.value))}
+                      className="w-full rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm font-semibold text-neutral-900 tabular-nums focus:border-red-600 focus:bg-white focus:outline-none"
+                    />
+                    <p className="mt-1 text-[11px] text-neutral-400">Range: 500–10000ms</p>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="tag-default-msg-input"
+                    className="mb-1 block text-xs font-semibold text-neutral-700"
+                  >
+                    Default Announcement Header (optional)
+                  </label>
+                  <input
+                    id="tag-default-msg-input"
+                    type="text"
+                    maxLength={300}
+                    value={defaultMessage}
+                    onChange={(e) => setDefaultMessage(e.target.value)}
+                    placeholder="e.g. Important group announcement — please check pinned updates"
+                    className="w-full rounded-lg border border-neutral-200 bg-neutral-50 px-3.5 py-2 text-sm text-neutral-900 focus:border-red-600 focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-3 pt-1">
+                  <button
+                    type="submit"
+                    disabled={savingSettings}
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-red-700 disabled:opacity-60"
+                  >
+                    {savingSettings ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    Save Tag Settings
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+};

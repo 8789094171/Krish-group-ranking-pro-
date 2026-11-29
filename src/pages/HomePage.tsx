@@ -138,7 +138,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('ai-chat')}
+              onClick={() => onNavigate('broadcast')}
               className="glass-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold"
             >
               <MessageSquare className="h-4 w-4 text-violet-300" />

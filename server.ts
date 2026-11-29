@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { db } from './src/db/index.ts';
 import {
   activityEvents,
+  auditLogs,
   channels,
   dailyScores,
   groups,
@@ -32,7 +33,6 @@ import {
   captureRankingSnapshot,
   ensureDefaultScoreRules,
   getPeriodKeys,
-  invalidateScoreRulesCache,
   processTelegramWebhookUpdate,
   recalculateAllGroupScores,
   recomputePeriodRanks,
@@ -87,15 +87,6 @@ import {
   maintenanceMutationGuard,
   registerPlatformRoutes,
 } from './src/server/platform-routes.ts';
-import { registerMusicRoutes } from './src/server/music-routes.ts';
-import { registerTagCenterRoutes } from './src/server/tag-center-routes.ts';
-import { registerAiChatRoutes } from './src/server/ai-chatbot.ts';
-import { registerUltraProRoutes } from './src/server/ultra-pro-routes.ts';
-import {
-  handleIncomingCloneWebhook,
-  startAllActiveCloneRuntimes,
-  stopAllCloneRuntimes,
-} from './src/server/clone-runtime.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -107,9 +98,7 @@ app.set('trust proxy', true);
 const defaultJsonParser = express.json({ limit: '1mb' });
 app.use((req, res, next) => {
   if (
-    (req.path === '/api/admin/broadcast/upload' ||
-      req.path === '/api/broadcast/upload' ||
-      req.path === '/api/music/tracks/upload') &&
+    (req.path === '/api/admin/broadcast/upload' || req.path === '/api/broadcast/upload') &&
     req.method === 'POST'
   ) {
     next();
@@ -125,11 +114,7 @@ const globalApiLimiter = createRateLimiter({
 });
 
 app.use('/api', (req, res, next) => {
-  if (
-    req.path === '/telegram/webhook' ||
-    req.path.startsWith('/telegram/clone-webhook/') ||
-    req.path === '/health'
-  ) {
+  if (req.path === '/telegram/webhook' || req.path === '/health') {
     next();
     return;
   }
@@ -217,9 +202,42 @@ app.get('/api/integration/status', async (req, res) => {
   }
 });
 
+// Telegram Bot API Webhook Endpoint & Bot Logs API
 // ============================================================
-// Telegram Bot API Webhook Endpoint (Secret-Token Verified)
-// ============================================================
+
+app.get('/api/telegram/logs', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const limit = Number(req.query.limit) || 100;
+    const statusFilter = typeof req.query.status === 'string' ? req.query.status : 'all'; // 'all' | 'success' | 'failure'
+
+    const conditions = [
+      or(
+        ilike(auditLogs.action, 'telegram_%'),
+        eq(auditLogs.targetType, 'webhook'),
+        eq(auditLogs.targetType, 'telegram_bot'),
+        eq(auditLogs.targetType, 'telegram_webhook')
+      )!
+    ];
+
+    if (statusFilter === 'success') {
+      conditions.push(eq(auditLogs.status, 'success'));
+    } else if (statusFilter === 'failure') {
+      conditions.push(or(eq(auditLogs.status, 'error'), eq(auditLogs.status, 'rejected'))!);
+    }
+
+    const rows = await db
+      .select()
+      .from(auditLogs)
+      .where(and(...conditions))
+      .orderBy(desc(auditLogs.createdAt))
+      .limit(limit);
+
+    res.json({ logs: rows });
+  } catch (error) {
+    console.error('Telegram logs fetch failed:', error);
+    res.status(500).json({ error: 'Unable to load Telegram bot logs.' });
+  }
+});
 
 app.post('/api/telegram/webhook', async (req, res) => {
   const secretHeader = req.header('X-Telegram-Bot-Api-Secret-Token');
@@ -243,44 +261,42 @@ app.post('/api/telegram/webhook', async (req, res) => {
 
   try {
     const result = await processTelegramWebhookUpdate(req.body);
-    const webhookLog = `[Telegram Webhook] Processed update_id=${incomingUpdateId ?? 'invalid'} status=${result.failed ? 'retry' : 'ok'} handled=${result.handled} reason=${result.reason}${result.command ? ` command=${result.command}` : ''}${result.replyMessageId ? ` reply_message_id=${result.replyMessageId}` : ''}`;
-    if (result.failed) {
+    const failed = Boolean(result.failed);
+    await writeAuditLog({
+      action: failed ? 'telegram_webhook_failed' : 'telegram_webhook_processed',
+      targetType: 'webhook',
+      status: failed ? 'error' : 'success',
+      details: {
+        updateId: incomingUpdateId,
+        handled: result.handled,
+        reason: result.reason,
+        command: result.command || null,
+        replyMessageId: result.replyMessageId || null,
+      },
+      ipAddress: getClientIp(req),
+    });
+
+    const webhookLog = `[Telegram Webhook] Processed update_id=${incomingUpdateId ?? 'invalid'} status=${failed ? 'retry' : 'ok'} handled=${result.handled} reason=${result.reason}${result.command ? ` command=${result.command}` : ''}${result.replyMessageId ? ` reply_message_id=${result.replyMessageId}` : ''}`;
+    if (failed) {
       console.error(webhookLog);
+      res.status(500).json({ ok: false, ...result });
+      return;
     } else {
       console.log(webhookLog);
     }
 
-    if (result.failed) {
-      // Do NOT acknowledge failed updates with HTTP 200 so Telegram retries delivery
-      res.status(500).json({ ok: false, ...result });
-      return;
-    }
-
     res.status(200).json({ ok: true, ...result });
   } catch (error) {
+    const errMsg = error instanceof Error ? error.message : String(error);
+    await writeAuditLog({
+      action: 'telegram_webhook_error',
+      targetType: 'webhook',
+      status: 'error',
+      details: { updateId: incomingUpdateId, error: errMsg },
+      ipAddress: getClientIp(req),
+    });
     console.error(`[Telegram Webhook] Error processing update_id=${incomingUpdateId ?? 'invalid'}:`, error);
     res.status(500).json({ ok: false, error: 'Failed to process Telegram webhook update.' });
-  }
-});
-
-// Per-Clone Bot Telegram Webhook Endpoint (Per-Bot Timing-Safe Secret Verified)
-app.post('/api/telegram/clone-webhook/:botId', async (req, res) => {
-  const botId = Number(req.params.botId);
-  if (!Number.isInteger(botId) || botId <= 0) {
-    res.status(400).json({ ok: false, error: 'Invalid clone bot ID.' });
-    return;
-  }
-
-  try {
-    const result = await handleIncomingCloneWebhook({
-      botId,
-      secretHeader: req.header('X-Telegram-Bot-Api-Secret-Token'),
-      update: req.body,
-    });
-    res.status(result.statusCode).json(result.body);
-  } catch (error) {
-    console.error(`[Clone Webhook] botId=${botId} unhandled error:`, error);
-    res.status(500).json({ ok: false, error: 'Failed to process clone webhook update.' });
   }
 });
 
@@ -1504,8 +1520,6 @@ app.put('/api/admin/score-rules/:ruleKey', requireAuth, requireAdmin, async (req
       return;
     }
 
-    invalidateScoreRulesCache();
-
     await writeAuditLog({
       actorUid: req.profile!.uid,
       actorEmail: req.profile!.email,
@@ -2145,10 +2159,6 @@ app.get('/api/admin/broadcast/jobs/:id/export', requireAuth, requireAdmin, async
 // Notifications, Analytics Summary, Admin Controls & Backup)
 // ============================================================
 registerPlatformRoutes(app);
-registerMusicRoutes(app);
-registerTagCenterRoutes(app);
-registerAiChatRoutes(app);
-registerUltraProRoutes(app);
 
 // ============================================================
 // Static Assets / Vite Dev Server Middleware
@@ -2231,14 +2241,10 @@ export class ErrorOverlay extends HTMLElement {}
     console.log(`KRISH GROUP RANKING PRO server running on http://0.0.0.0:${PORT}`);
     startConflictSafeTelegramPoller();
     startBroadcastScheduler();
-    startAllActiveCloneRuntimes().catch((err) => {
-      console.error('[Clone Runtime] Startup boot error:', err);
-    });
   });
 
   const handleShutdown = () => {
     stopTelegramPoller();
-    stopAllCloneRuntimes();
     stopBroadcastScheduler();
     server.close(() => process.exit(0));
   };

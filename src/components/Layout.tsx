@@ -1,12 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Activity,
-  AtSign,
   BarChart3,
   Bell,
   Bot,
-  Copy,
-  Database,
   FileSpreadsheet,
   HelpCircle,
   Home,
@@ -15,18 +11,15 @@ import {
   LogOut,
   Megaphone,
   Menu,
-  MessageSquare,
-  Music,
   Plus,
   Radio,
   Search,
   Settings,
   Shield,
-  ShieldAlert,
   Sparkles,
+  Terminal,
   Trophy,
   User as UserIcon,
-  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -38,7 +31,6 @@ export type RouteKey =
   | 'home'
   | 'dashboard'
   | 'leaderboard'
-  | 'members'
   | 'top3'
   | 'top10'
   | 'top20'
@@ -48,18 +40,13 @@ export type RouteKey =
   | 'group-detail'
   | 'channel-detail'
   | 'analytics'
-  | 'activity-logs'
-  | 'firebase-status'
-  | 'security'
   | 'reports'
   | 'broadcast'
-  | 'tag-center'
-  | 'ai-chat'
-  | 'music'
   | 'bots'
-  | 'clone-bots'
+  | 'bot-logs'
   | 'my-groups'
   | 'my-channels'
+  | 'members'
   | 'updates'
   | 'profile'
   | 'settings'
@@ -85,38 +72,28 @@ interface NavItem {
   adminOnly?: boolean;
 }
 
-// All 15 ULTRA PRO MAX primary modules + preserved platform pages
-const CORE_NAV: NavItem[] = [
+const OVERVIEW_NAV: NavItem[] = [
+  { key: 'home', label: 'Home', icon: Home },
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { key: 'leaderboard', label: 'Rankings', icon: Trophy },
-  { key: 'members', label: 'Members', icon: UserCheck },
-  { key: 'my-groups', label: 'Groups', icon: Users },
-  { key: 'my-channels', label: 'Channels', icon: Radio },
+  { key: 'leaderboard', label: 'Leaderboard', icon: Trophy },
+  { key: 'members', label: 'Member Rankings', icon: Users },
 ];
 
-const AUTOMATION_NAV: NavItem[] = [
+const WORKSPACE_NAV: NavItem[] = [
+  { key: 'broadcast', label: 'Broadcast Center', icon: Megaphone },
   { key: 'bots', label: 'Bot Manager', icon: Bot },
-  { key: 'clone-bots', label: 'Clone Bots', icon: Copy },
-  { key: 'broadcast', label: 'Broadcast', icon: Megaphone },
-  { key: 'tag-center', label: 'Tag All', icon: AtSign },
-  { key: 'ai-chat', label: 'AI Assistant', icon: MessageSquare },
-  { key: 'music', label: 'Music Studio', icon: Music },
-];
-
-const SYSTEM_NAV: NavItem[] = [
-  { key: 'security', label: 'Security', icon: ShieldAlert },
+  { key: 'bot-logs', label: 'Bot Logs', icon: Terminal },
+  { key: 'my-groups', label: 'My Groups', icon: Users },
+  { key: 'my-channels', label: 'My Channels', icon: Radio },
   { key: 'analytics', label: 'Analytics', icon: BarChart3 },
-  { key: 'activity-logs', label: 'Activity Logs', icon: Activity },
-  { key: 'firebase-status', label: 'Firebase Status', icon: Database },
-  { key: 'settings', label: 'Settings', icon: Settings },
+  { key: 'reports', label: 'Reports', icon: FileSpreadsheet },
 ];
 
-const UTILITY_NAV: NavItem[] = [
-  { key: 'home', label: 'Public Overview', icon: Home },
-  { key: 'reports', label: 'Reports & CSV', icon: FileSpreadsheet },
+const ACCOUNT_NAV: NavItem[] = [
   { key: 'profile', label: 'User Profile', icon: UserIcon },
+  { key: 'settings', label: 'Settings', icon: Settings },
   { key: 'help', label: 'Help Center', icon: HelpCircle },
-  { key: 'updates', label: 'Roadmap & Updates', icon: Sparkles },
+  { key: 'updates', label: 'Future Updates', icon: Sparkles },
   { key: 'admin', label: 'Admin Panel', icon: Shield, adminOnly: true },
 ];
 
@@ -125,10 +102,11 @@ const MOBILE_BOTTOM_NAV: Array<{
   label: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { key: 'leaderboard', label: 'Rankings', icon: Trophy },
+  { key: 'home', label: 'Home', icon: Home },
+  { key: 'leaderboard', label: 'Ranks', icon: Trophy },
   { key: 'broadcast', label: 'Broadcast', icon: Megaphone },
-  { key: 'ai-chat', label: 'KRISH AI', icon: MessageSquare },
+  { key: 'my-groups', label: 'Groups', icon: Users },
+  { key: 'profile', label: 'Profile', icon: UserIcon },
 ];
 
 export const Layout: React.FC<LayoutProps> = ({
@@ -189,7 +167,7 @@ export const Layout: React.FC<LayoutProps> = ({
 
     return (
       <div className="space-y-1">
-        <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.14em] text-slate-400/80 uppercase">
+        <p className="px-3 pb-1 text-[10px] font-bold tracking-wider text-neutral-400 uppercase">
           {title}
         </p>
         {visible.map((item) => {
@@ -203,17 +181,13 @@ export const Layout: React.FC<LayoutProps> = ({
                 onNavigate(item.key);
                 onAfterClick?.();
               }}
-              className={`group flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-semibold transition-all duration-150 ${
+              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-semibold transition-colors ${
                 active
-                  ? 'border border-cyan-400/35 bg-gradient-to-r from-violet-600/85 via-blue-600/80 to-cyan-600/75 text-white shadow-[0_8px_22px_-8px_rgba(37,99,235,0.8)]'
-                  : 'border border-transparent text-slate-300 hover:border-white/10 hover:bg-white/[0.06] hover:text-white'
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'text-neutral-600 hover:bg-red-50/70 hover:text-red-700'
               }`}
             >
-              <Icon
-                className={`h-4 w-4 shrink-0 transition-colors ${
-                  active ? 'text-cyan-200' : 'text-slate-400 group-hover:text-cyan-300'
-                }`}
-              />
+              <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-white' : 'text-neutral-400'}`} />
               <span className="truncate">{item.label}</span>
             </button>
           );
@@ -223,60 +197,57 @@ export const Layout: React.FC<LayoutProps> = ({
   };
 
   return (
-    <div className="flex min-h-screen overflow-x-hidden text-slate-100">
-      {/* Desktop Left Frosted Glass Sidebar */}
-      <aside className="glass-sidebar sticky top-0 hidden h-screen w-64 shrink-0 flex-col lg:flex">
-        {/* Preserved Brand Identity */}
+    <div className="flex min-h-screen bg-[#050816] text-[#f1f5f9] ultra-workspace">
+      {/* Desktop Left Sidebar */}
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col glass-sidebar lg:flex">
+        {/* Brand */}
         <button
           type="button"
-          onClick={() => onNavigate('dashboard')}
-          className="flex items-center gap-3 border-b border-white/10 px-4 py-4 text-left transition hover:bg-white/[0.03]"
+          onClick={() => onNavigate('home')}
+          className="flex items-center gap-3 border-b border-neutral-200 px-5 py-4 text-left"
         >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-300/30 bg-gradient-to-br from-violet-600 via-blue-600 to-cyan-500 text-white shadow-[0_10px_22px_-8px_rgba(56,189,248,0.75)]">
-            <Trophy className="h-5 w-5" />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white shadow-xs">
+            <Trophy className="h-4.5 w-4.5" />
           </div>
           <div className="min-w-0">
-            <p className="font-display truncate text-[13px] font-bold tracking-tight text-white">
-              KRISH GROUP RANKING PRO
+            <p className="font-display truncate text-sm font-bold tracking-tight text-neutral-900">
+              KRISH RANK PRO
             </p>
-            <p className="ultra-gradient-text font-mono text-[10px] font-bold tracking-wider uppercase">
-              ULTRA PRO MAX
-            </p>
+            <p className="text-[11px] font-medium text-red-600">v3.0 · Red + White</p>
           </div>
         </button>
 
-        {/* Scrollable Nav Groups (All 15 Requested Modules + Preserved Modules) */}
+        {/* Nav Groups */}
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-          {renderNavSection('Core Workspace', CORE_NAV)}
-          {renderNavSection('Bots & Automation', AUTOMATION_NAV)}
-          {renderNavSection('Security & Telemetry', SYSTEM_NAV)}
-          {renderNavSection('Account & Resources', UTILITY_NAV)}
+          {renderNavSection('Overview', OVERVIEW_NAV)}
+          {renderNavSection('Platform Modules', WORKSPACE_NAV)}
+          {renderNavSection('Account & Admin', ACCOUNT_NAV)}
         </nav>
 
-        {/* Footer Account Glass Card */}
-        <div className="border-t border-white/10 p-3">
+        {/* Footer Account Card */}
+        <div className="border-t border-neutral-200 p-3">
           <div className="mb-2">
             <PWAInstallButton />
           </div>
           {user && profile ? (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2">
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2">
               <button
                 type="button"
                 onClick={() => onNavigate('profile')}
                 className="min-w-0 flex-1 text-left"
               >
-                <p className="truncate text-xs font-semibold text-white">
-                  {profile.displayName || 'Operator'}
+                <p className="truncate text-xs font-semibold text-neutral-900">
+                  {profile.displayName}
                 </p>
-                <p className="truncate font-mono text-[10px] text-cyan-300 uppercase">
-                  {profile.role}
+                <p className="truncate text-[11px] text-neutral-500">
+                  {profile.role.toUpperCase()}
                 </p>
               </button>
               <button
                 type="button"
                 onClick={() => signOut()}
                 title="Sign out"
-                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300"
+                className="rounded-md p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-600"
               >
                 <LogOut className="h-4 w-4" />
               </button>
@@ -285,7 +256,7 @@ export const Layout: React.FC<LayoutProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('login')}
-              className="glass-btn-primary flex w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
             >
               <LogIn className="h-3.5 w-3.5" />
               Sign In / Create Account
@@ -294,46 +265,39 @@ export const Layout: React.FC<LayoutProps> = ({
         </div>
       </aside>
 
-      {/* Mobile Slide-Over Glass Drawer */}
+      {/* Mobile Slide-Over Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm"
+            className="fixed inset-0 bg-neutral-950/50 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="glass-sidebar relative z-10 flex h-full w-72 flex-col shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
+          <div className="relative z-10 flex h-full w-72 flex-col bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3.5">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-violet-600 via-blue-600 to-cyan-500 text-white">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-600 text-white">
                   <Trophy className="h-4 w-4" />
                 </div>
-                <div>
-                  <p className="font-display text-xs font-bold text-white">
-                    KRISH GROUP RANKING PRO
-                  </p>
-                  <p className="font-mono text-[10px] font-semibold text-cyan-300">
-                    ULTRA PRO MAX
-                  </p>
-                </div>
+                <span className="font-display text-sm font-bold text-neutral-900">
+                  KRISH RANK PRO
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg text-slate-300 hover:bg-white/10"
-                aria-label="Close menu"
+                className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-              {renderNavSection('Core Workspace', CORE_NAV, () => setMobileMenuOpen(false))}
-              {renderNavSection('Bots & Automation', AUTOMATION_NAV, () => setMobileMenuOpen(false))}
-              {renderNavSection('Security & Telemetry', SYSTEM_NAV, () => setMobileMenuOpen(false))}
-              {renderNavSection('Account & Resources', UTILITY_NAV, () => setMobileMenuOpen(false))}
+              {renderNavSection('Overview', OVERVIEW_NAV, () => setMobileMenuOpen(false))}
+              {renderNavSection('Platform Modules', WORKSPACE_NAV, () => setMobileMenuOpen(false))}
+              {renderNavSection('Account & Admin', ACCOUNT_NAV, () => setMobileMenuOpen(false))}
             </nav>
 
-            <div className="border-t border-white/10 p-3">
+            <div className="border-t border-neutral-200 p-3">
               {user && profile ? (
                 <button
                   type="button"
@@ -341,7 +305,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     signOut();
                     setMobileMenuOpen(false);
                   }}
-                  className="glass-btn-secondary flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold"
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   Sign Out ({profile.displayName})
@@ -353,7 +317,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     onNavigate('login');
                     setMobileMenuOpen(false);
                   }}
-                  className="glass-btn-primary flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold"
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700"
                 >
                   <LogIn className="h-3.5 w-3.5" />
                   Sign In
@@ -364,36 +328,36 @@ export const Layout: React.FC<LayoutProps> = ({
         </div>
       )}
 
-      {/* Main Content Viewport */}
+      {/* Main Content Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Sticky Frosted Glass Top Bar */}
-        <header className="glass-topbar sticky top-0 z-30 flex h-15 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-5 lg:px-7">
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+        {/* Sticky Top Header */}
+        <header className="sticky top-0 z-30 flex h-15 items-center justify-between gap-3 glass-topbar px-4 lg:px-7">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-white/15 bg-white/[0.05] text-slate-200 hover:bg-white/10 lg:hidden"
+              className="rounded-lg border border-neutral-200 p-2 text-neutral-600 hover:bg-neutral-50 lg:hidden"
               aria-label="Open menu"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="min-w-0">
-              <p className="truncate font-display text-sm font-bold tracking-tight text-white sm:text-base">
+              <p className="truncate font-display text-sm font-bold text-neutral-900 sm:text-base">
                 {breadcrumb}
               </p>
             </div>
           </div>
 
-          {/* Search + Single Primary Action */}
-          <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          {/* Search + Actions */}
+          <div className="flex items-center gap-2 sm:gap-3">
             <form onSubmit={handleSearchSubmit} className="relative hidden md:block">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-neutral-400" />
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="Search verified groups…"
-                className="glass-input w-56 rounded-xl py-1.5 pr-3 pl-8 text-xs lg:w-64"
+                className="w-56 rounded-lg border border-neutral-200 bg-neutral-50 py-1.5 pr-3 pl-8 text-xs text-neutral-900 placeholder:text-neutral-400 focus:border-red-600 focus:bg-white focus:outline-none lg:w-64"
               />
             </form>
 
@@ -401,13 +365,13 @@ export const Layout: React.FC<LayoutProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('profile')}
-                className="relative flex min-h-[38px] min-w-[38px] items-center justify-center rounded-xl border border-white/15 bg-white/[0.05] text-slate-200 transition hover:border-cyan-400/40 hover:text-cyan-200"
+                className="relative rounded-lg border border-neutral-200 bg-white p-2 text-neutral-600 hover:border-red-200 hover:text-red-600"
                 title="Notification Center"
                 aria-label="Notifications"
               >
                 <Bell className="h-4 w-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-r from-violet-600 to-cyan-500 px-1 text-[10px] font-bold text-white tabular-nums">
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white tabular-nums">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 )}
@@ -417,23 +381,23 @@ export const Layout: React.FC<LayoutProps> = ({
             <button
               type="button"
               onClick={() => onOpenConnect('group')}
-              className="glass-btn-primary inline-flex min-h-[38px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-red-700"
             >
-              <Plus className="h-3.5 w-3.5 shrink-0" />
+              <Plus className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Connect Telegram</span>
               <span className="sm:hidden">Connect</span>
             </button>
           </div>
         </header>
 
-        {/* Main Workspace Canvas */}
-        <main className="ultra-workspace mx-auto w-full max-w-[1400px] min-w-0 flex-1 px-3 py-5 pb-24 sm:px-5 sm:py-6 lg:px-7 lg:pb-10">
+        {/* Main Workspace */}
+        <main className="mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 pb-24 lg:px-7 lg:pb-10">
           {children}
         </main>
       </div>
 
-      {/* Compact Mobile Bottom Navigation Bar (5 Tabs incl. Menu Drawer for all 15+ pages) */}
-      <nav className="glass-bottom-nav fixed right-0 bottom-0 left-0 z-30 grid h-14 grid-cols-5 items-center px-1 lg:hidden">
+      {/* Mobile Bottom Navigation */}
+      <nav className="fixed right-0 bottom-0 left-0 z-30 flex items-center justify-around glass-bottom-nav px-1 py-1.5 lg:hidden">
         {MOBILE_BOTTOM_NAV.map((item) => {
           const Icon = item.icon;
           const active = isNavActive(item.key);
@@ -442,23 +406,15 @@ export const Layout: React.FC<LayoutProps> = ({
               key={item.key}
               type="button"
               onClick={() => onNavigate(item.key)}
-              className={`flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold transition-colors ${
-                active ? 'text-cyan-300' : 'text-slate-400 hover:text-white'
+              className={`flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px] font-semibold ${
+                active ? 'text-red-600' : 'text-neutral-500'
               }`}
             >
-              <Icon className="h-4 w-4" />
-              <span className="truncate">{item.label}</span>
+              <Icon className="h-4.5 w-4.5" />
+              <span>{item.label}</span>
             </button>
           );
         })}
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen(true)}
-          className="flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[10px] font-semibold text-slate-400 transition-colors hover:text-white"
-        >
-          <Menu className="h-4 w-4" />
-          <span className="truncate">All 15+</span>
-        </button>
       </nav>
     </div>
   );

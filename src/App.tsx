@@ -4,30 +4,25 @@ import { Layout, type RouteKey } from './components/Layout';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { AuthProvider } from './context/AuthContext';
 import { apiRequest } from './lib/api';
-import { ActivityLogsPage } from './pages/ActivityLogsPage';
 import { AdminPage } from './pages/AdminPage';
-import { AiChatPage } from './pages/AiChatPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AuthPage } from './pages/AuthPage';
+import { BotLogsPage } from './pages/BotLogsPage';
 import { BotsPage } from './pages/BotsPage';
 import { BroadcastPage } from './pages/BroadcastPage';
 import { ChannelDetailPage } from './pages/ChannelDetailPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { FirebaseStatusPage } from './pages/FirebaseStatusPage';
 import { GroupDetailPage } from './pages/GroupDetailPage';
 import { HomePage } from './pages/HomePage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
-import { MembersPage } from './pages/MembersPage';
-import { MusicPage } from './pages/MusicPage';
 import { MyChannelsPage } from './pages/MyChannelsPage';
 import { MyGroupsPage } from './pages/MyGroupsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { ReportsPage } from './pages/ReportsPage';
-import { SecurityPage } from './pages/SecurityPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SetupGuidePage } from './pages/SetupGuidePage';
-import { TagCenterPage } from './pages/TagCenterPage';
 import { UpdatesPage } from './pages/UpdatesPage';
+import { MemberRankingsPage } from './pages/MemberRankingsPage';
 import type { DashboardPayload } from './types/api';
 
 function parseLocation(): {
@@ -38,10 +33,7 @@ function parseLocation(): {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   if (path === '/') return { route: 'home', groupId: null, channelId: null };
   if (path === '/dashboard') return { route: 'dashboard', groupId: null, channelId: null };
-  if (path === '/leaderboard' || path === '/rankings') {
-    return { route: 'leaderboard', groupId: null, channelId: null };
-  }
-  if (path === '/members') return { route: 'members', groupId: null, channelId: null };
+  if (path === '/leaderboard') return { route: 'leaderboard', groupId: null, channelId: null };
   if (path === '/top-3') return { route: 'top3', groupId: null, channelId: null };
   if (path === '/top-10') return { route: 'top10', groupId: null, channelId: null };
   if (path === '/top-20') return { route: 'top20', groupId: null, channelId: null };
@@ -49,28 +41,13 @@ function parseLocation(): {
   if (path === '/top-100') return { route: 'top100', groupId: null, channelId: null };
   if (path === '/groups') return { route: 'groups', groupId: null, channelId: null };
   if (path === '/my-groups') return { route: 'my-groups', groupId: null, channelId: null };
-  if (path === '/my-channels' || path === '/channels') {
-    return { route: 'my-channels', groupId: null, channelId: null };
-  }
+  if (path === '/my-channels') return { route: 'my-channels', groupId: null, channelId: null };
+  if (path === '/members') return { route: 'members', groupId: null, channelId: null };
   if (path === '/analytics') return { route: 'analytics', groupId: null, channelId: null };
-  if (path === '/activity-logs') {
-    return { route: 'activity-logs', groupId: null, channelId: null };
-  }
-  if (path === '/firebase-status') {
-    return { route: 'firebase-status', groupId: null, channelId: null };
-  }
-  if (path === '/security') return { route: 'security', groupId: null, channelId: null };
   if (path === '/reports') return { route: 'reports', groupId: null, channelId: null };
   if (path === '/broadcast') return { route: 'broadcast', groupId: null, channelId: null };
-  if (path === '/tag-center' || path === '/tag-all') {
-    return { route: 'tag-center', groupId: null, channelId: null };
-  }
-  if (path === '/ai-chat' || path === '/ai-assistant') {
-    return { route: 'ai-chat', groupId: null, channelId: null };
-  }
-  if (path === '/music') return { route: 'music', groupId: null, channelId: null };
   if (path === '/bots') return { route: 'bots', groupId: null, channelId: null };
-  if (path === '/clone-bots') return { route: 'clone-bots', groupId: null, channelId: null };
+  if (path === '/bot-logs') return { route: 'bot-logs', groupId: null, channelId: null };
   if (path === '/updates') return { route: 'updates', groupId: null, channelId: null };
   if (path === '/profile') return { route: 'profile', groupId: null, channelId: null };
   if (path === '/settings') return { route: 'settings', groupId: null, channelId: null };
@@ -104,8 +81,6 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/dashboard';
     case 'leaderboard':
       return '/leaderboard';
-    case 'members':
-      return '/members';
     case 'top3':
       return '/top-3';
     case 'top10':
@@ -126,28 +101,18 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/my-groups';
     case 'my-channels':
       return '/my-channels';
+    case 'members':
+      return '/members';
     case 'analytics':
       return '/analytics';
-    case 'activity-logs':
-      return '/activity-logs';
-    case 'firebase-status':
-      return '/firebase-status';
-    case 'security':
-      return '/security';
     case 'reports':
       return '/reports';
     case 'broadcast':
       return '/broadcast';
-    case 'tag-center':
-      return '/tag-center';
-    case 'ai-chat':
-      return '/ai-chat';
-    case 'music':
-      return '/music';
     case 'bots':
       return '/bots';
-    case 'clone-bots':
-      return '/clone-bots';
+    case 'bot-logs':
+      return '/bot-logs';
     case 'updates':
       return '/updates';
     case 'profile':
@@ -168,10 +133,9 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
 }
 
 const BREADCRUMBS: Record<RouteKey, string> = {
-  home: 'KRISH GROUP RANKING PRO · Overview',
-  dashboard: 'Command Dashboard',
-  leaderboard: 'Rankings & Leaderboard',
-  members: 'Members Directory',
+  home: 'Home',
+  dashboard: 'User Dashboard',
+  leaderboard: 'Global Leaderboard',
   top3: 'Top 3 Podium',
   top10: 'Top 10 Leaderboard',
   top20: 'Top 20 Leaderboard',
@@ -180,22 +144,17 @@ const BREADCRUMBS: Record<RouteKey, string> = {
   groups: 'All Verified Groups',
   'group-detail': 'Group Details & Management',
   'channel-detail': 'Channel Details',
-  'my-groups': 'Groups',
-  'my-channels': 'Channels',
+  'my-groups': 'My Groups',
+  'my-channels': 'My Channels',
+  members: 'Member Activity & Rankings',
   analytics: 'Analytics',
-  'activity-logs': 'Activity Logs',
-  'firebase-status': 'Firebase & Cloud Status',
-  security: 'Group Security',
   reports: 'Reports & Snapshots',
   broadcast: 'Broadcast Center',
-  'tag-center': 'Tag All · Member Tag Center',
-  'ai-chat': 'KRISH AI Assistant',
-  music: 'Music Studio & Voice Player',
-  bots: 'Bot Manager',
-  'clone-bots': 'Clone Bot Network',
-  updates: 'Roadmap & Releases',
+  bots: 'Multi-Bot Manager',
+  'bot-logs': 'Telegram Bot & Webhook Logs',
+  updates: 'Future Updates & Releases',
   profile: 'User Profile & Notifications',
-  settings: 'Settings',
+  settings: 'Account Settings',
   help: 'Help Center & Bot Setup',
   admin: 'Admin Panel',
   login: 'Sign In',
@@ -287,14 +246,14 @@ const AppShell: React.FC = () => {
     route === 'top3'
       ? 'top3'
       : route === 'top10'
-        ? 'top10'
-        : route === 'top20'
-          ? 'top20'
-          : route === 'top50'
-            ? 'top50'
-            : route === 'top100'
-              ? 'top100'
-              : 'all';
+      ? 'top10'
+      : route === 'top20'
+      ? 'top20'
+      : route === 'top50'
+      ? 'top50'
+      : route === 'top100'
+      ? 'top100'
+      : 'all';
 
   return (
     <>
@@ -339,10 +298,6 @@ const AppShell: React.FC = () => {
           />
         )}
 
-        {route === 'members' && (
-          <MembersPage onSelectGroup={(id) => navigate('group-detail', { groupId: id })} />
-        )}
-
         {route === 'group-detail' && selectedGroupId !== null && (
           <GroupDetailPage
             groupId={selectedGroupId}
@@ -377,21 +332,6 @@ const AppShell: React.FC = () => {
 
         {route === 'analytics' && <AnalyticsPage />}
 
-        {route === 'activity-logs' && (
-          <ActivityLogsPage onNavigateAuth={() => navigate('login')} />
-        )}
-
-        {route === 'firebase-status' && (
-          <FirebaseStatusPage onNavigateAuth={() => navigate('login')} />
-        )}
-
-        {route === 'security' && (
-          <SecurityPage
-            onNavigateAuth={() => navigate('login')}
-            onSelectGroup={(id) => navigate('group-detail', { groupId: id })}
-          />
-        )}
-
         {route === 'reports' && (
           <ReportsPage
             onSelectGroup={(id) => navigate('group-detail', { groupId: id })}
@@ -408,24 +348,16 @@ const AppShell: React.FC = () => {
           />
         )}
 
-        {route === 'tag-center' && (
-          <TagCenterPage
-            onNavigateAuth={() => navigate('login')}
-            onOpenConnect={() => openConnect('group')}
-          />
-        )}
-
-        {route === 'ai-chat' && <AiChatPage onNavigateAuth={() => navigate('login')} />}
-
-        {route === 'music' && <MusicPage onNavigateAuth={() => navigate('login')} />}
-
-        {(route === 'bots' || route === 'clone-bots') && (
+        {route === 'bots' && (
           <BotsPage
-            viewMode={route === 'clone-bots' ? 'clones' : 'manager'}
             onNavigateAuth={() => navigate('login')}
             onSelectGroup={(id) => navigate('group-detail', { groupId: id })}
           />
         )}
+
+        {route === 'bot-logs' && <BotLogsPage />}
+
+        {route === 'members' && <MemberRankingsPage />}
 
         {route === 'updates' && <UpdatesPage onNavigateAuth={() => navigate('login')} />}
 

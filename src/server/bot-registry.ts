@@ -1960,8 +1960,8 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   {
     command: 'tagstatus',
     category: 'group',
-    description: 'View current or most recent tag process status for this group',
-    usage: '/tagstatus',
+    description: 'Show current tag task progress (total, completed & remaining members)',
+    usage: '/tagstatus [task_id]',
     access: 'public',
     showInUserMenu: false,
     showInGroupMenu: true,
@@ -2419,3 +2419,5 @@ export const PLATFORM_ROADMAP = [
   'Granular group moderator roles and scheduled rules reminders.',
   'Public group verification badges and embeddable live ranking widgets.',
 ] as const;
+
+export const BOT_COMMAND_DEFINITIONS = BOT_COMMAND_REGISTRY;
