@@ -63,8 +63,10 @@ export interface TelegramPollerStatus {
 }
 
 const MAX_CONSECUTIVE_UPDATE_FAILURES = 3;
+const WEBHOOK_WATCHDOG_INTERVAL_MS = 30_000;
 
 let pollerTimer: ReturnType<typeof setTimeout> | null = null;
+let webhookWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
 let pollerStarted = false;
 let isPollingNow = false;
 let pollerPausedForWebhook = false;
@@ -98,6 +100,34 @@ function clearScheduledPoll() {
     clearTimeout(pollerTimer);
     pollerTimer = null;
   }
+}
+
+function clearWebhookWatchdog() {
+  if (webhookWatchdogTimer) {
+    clearTimeout(webhookWatchdogTimer);
+    webhookWatchdogTimer = null;
+  }
+}
+
+function scheduleWebhookWatchdog() {
+  clearWebhookWatchdog();
+  if (!pollerStarted || !pollerPausedForWebhook) {
+    return;
+  }
+  webhookWatchdogTimer = setTimeout(() => {
+    webhookWatchdogTimer = null;
+    resumePollerIfNoWebhook()
+      .then((resumed) => {
+        if (!resumed && pollerStarted && pollerPausedForWebhook) {
+          scheduleWebhookWatchdog();
+        }
+      })
+      .catch(() => {
+        if (pollerStarted && pollerPausedForWebhook) {
+          scheduleWebhookWatchdog();
+        }
+      });
+  }, WEBHOOK_WATCHDOG_INTERVAL_MS);
 }
 
 function scheduleNextPoll(delayMs: number) {
@@ -140,12 +170,37 @@ function scheduleNextPoll(delayMs: number) {
 export function pausePollerForWebhook() {
   pollerPausedForWebhook = true;
   clearScheduledPoll();
+  scheduleWebhookWatchdog();
   console.log('[Telegram Poller] Paused because webhook registration is active.');
+}
+
+export async function resumePollerIfNoWebhook(): Promise<boolean> {
+  if (!isBotTokenConfigured() || !pollerStarted) {
+    return false;
+  }
+  try {
+    await clearBrokenPrivateDevPreviewWebhookIfNeeded();
+    const wh = await getLiveWebhookInfo();
+    if (wh && !wh.url) {
+      if (pollerPausedForWebhook || !pollerTimer) {
+        console.log(
+          '[Telegram Poller] No active webhook detected; resuming conflict-safe polling automatically.'
+        );
+        startConflictSafeTelegramPoller();
+      }
+      return true;
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(`[Telegram Poller] Webhook watchdog check failed: ${msg}`);
+  }
+  return false;
 }
 
 export function stopTelegramPoller() {
   pollerStarted = false;
   clearScheduledPoll();
+  clearWebhookWatchdog();
   console.log('[Telegram Poller] Stopped cleanly.');
 }
 
@@ -261,6 +316,7 @@ export async function runSingleConflictSafePollCycle(options?: {
         pollerPausedForWebhook = true;
         lastSkipReason = 'webhook_active';
         clearScheduledPoll();
+        scheduleWebhookWatchdog();
         console.log(`[Telegram Poller] Stopped because webhook is active: ${fetched.error}`);
         return empty({
           ok: false,
@@ -521,6 +577,7 @@ export function startConflictSafeTelegramPoller() {
   consecutiveNetworkErrorCount = 0;
   nextAllowedPollAt = 0;
   clearScheduledPoll();
+  clearWebhookWatchdog();
 
   // Register role-scoped command menus with Telegram once at startup (non-blocking)
   getAllAuthorizedTelegramAdminIds()

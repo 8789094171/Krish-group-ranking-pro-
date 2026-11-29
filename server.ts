@@ -51,6 +51,7 @@ import { ADMIN_COMMAND_NAMES, BOT_COMMAND_REGISTRY } from './src/server/bot-regi
 import {
   getTelegramPollerStatus,
   pausePollerForWebhook,
+  resumePollerIfNoWebhook,
   runSingleConflictSafePollCycle,
   startConflictSafeTelegramPoller,
   stopTelegramPoller,
@@ -1618,6 +1619,7 @@ app.post('/api/admin/telegram/set-webhook', requireAuth, requireAdmin, async (re
     });
 
     if (!result.ok) {
+      await resumePollerIfNoWebhook();
       res.status(400).json({ error: result.error });
       return;
     }
@@ -1625,6 +1627,7 @@ app.post('/api/admin/telegram/set-webhook', requireAuth, requireAdmin, async (re
     const status = await getIntegrationStatus(true);
     res.json({ ok: true, webhookUrl: result.webhookUrl, integration: status });
   } catch (error) {
+    await resumePollerIfNoWebhook();
     console.error('Set webhook failed:', error);
     res.status(500).json({ error: 'Unable to register Telegram webhook.' });
   }
