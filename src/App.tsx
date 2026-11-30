@@ -5,6 +5,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { AuthProvider } from './context/AuthContext';
 import { apiRequest } from './lib/api';
 import { AdminPage } from './pages/AdminPage';
+import { AiBotStudioPage } from './pages/AiBotStudioPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AuthPage } from './pages/AuthPage';
 import { BotLogsPage } from './pages/BotLogsPage';
@@ -13,6 +14,7 @@ import { BroadcastPage } from './pages/BroadcastPage';
 import { ChannelDetailPage } from './pages/ChannelDetailPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { GroupDetailPage } from './pages/GroupDetailPage';
+import { GrowthCenterPage } from './pages/GrowthCenterPage';
 import { HomePage } from './pages/HomePage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
 import { MyChannelsPage } from './pages/MyChannelsPage';
@@ -23,7 +25,21 @@ import { SettingsPage } from './pages/SettingsPage';
 import { SetupGuidePage } from './pages/SetupGuidePage';
 import { UpdatesPage } from './pages/UpdatesPage';
 import { MemberRankingsPage } from './pages/MemberRankingsPage';
+import { ArenaDashboard } from './pages/arena/ArenaDashboard';
+import { ArenaMissionsPage } from './pages/arena/ArenaMissionsPage';
+import { TrophyCasePage } from './pages/arena/TrophyCasePage';
+import { RewardsShopPage } from './pages/arena/RewardsShopPage';
+import { PublicProfilePage } from './pages/arena/PublicProfilePage';
+import { MiniGamesPage } from './pages/arena/MiniGamesPage';
+import { AiRecapPage } from './pages/arena/AiRecapPage';
 import type { DashboardPayload } from './types/api';
+import { XpLevelsPage } from './pages/XpLevelsPage';
+import { AutomationCenterPage } from './pages/AutomationCenterPage';
+import { CommandCenterPage } from './pages/CommandCenterPage';
+import { SecurityCenterPage } from './pages/SecurityCenterPage';
+import { SystemHealthPage } from './pages/SystemHealthPage';
+import { AiAssistantPage } from './pages/AiAssistantPage';
+import { DatabaseHealthPage } from './pages/DatabaseHealthPage';
 
 function parseLocation(): {
   route: RouteKey;
@@ -42,11 +58,30 @@ function parseLocation(): {
   if (path === '/groups') return { route: 'groups', groupId: null, channelId: null };
   if (path === '/my-groups') return { route: 'my-groups', groupId: null, channelId: null };
   if (path === '/my-channels') return { route: 'my-channels', groupId: null, channelId: null };
+  if (path === '/growth-center') return { route: 'growth-center', groupId: null, channelId: null };
+  if (path === '/xp-levels') return { route: 'xp-levels', groupId: null, channelId: null };
+  if (path === '/tournament-center') return { route: 'tournament-center', groupId: null, channelId: null };
+  if (path === '/automation-center') return { route: 'automation-center', groupId: null, channelId: null };
+  if (path === '/command-center') return { route: 'command-center', groupId: null, channelId: null };
+  if (path === '/security-center') return { route: 'security-center', groupId: null, channelId: null };
+  if (path === '/system-health') return { route: 'system-health', groupId: null, channelId: null };
+  if (path === '/ai-assistant') return { route: 'ai-assistant', groupId: null, channelId: null };
+  if (path === '/gaming-center') return { route: 'gaming-center', groupId: null, channelId: null };
+  if (path === '/couple' || path === '/couple-zone') return { route: 'couple-zone', groupId: null, channelId: null };
   if (path === '/members') return { route: 'members', groupId: null, channelId: null };
+  if (path === '/arena') return { route: 'arena', groupId: null, channelId: null };
+  if (path === '/arena/missions') return { route: 'arena-missions', groupId: null, channelId: null };
+  if (path === '/arena/trophies') return { route: 'arena-trophies', groupId: null, channelId: null };
+  if (path === '/arena/shop') return { route: 'arena-shop', groupId: null, channelId: null };
+  if (path === '/arena/public') return { route: 'arena-public', groupId: null, channelId: null };
+  if (path === '/arena/games') return { route: 'arena-games', groupId: null, channelId: null };
+  if (path === '/arena/recap') return { route: 'arena-recap', groupId: null, channelId: null };
   if (path === '/analytics') return { route: 'analytics', groupId: null, channelId: null };
+  if (path === '/admin/database-health') return { route: 'database-health', groupId: null, channelId: null };
   if (path === '/reports') return { route: 'reports', groupId: null, channelId: null };
   if (path === '/broadcast') return { route: 'broadcast', groupId: null, channelId: null };
   if (path === '/bots') return { route: 'bots', groupId: null, channelId: null };
+  if (path === '/ai-studio') return { route: 'ai-studio', groupId: null, channelId: null };
   if (path === '/bot-logs') return { route: 'bot-logs', groupId: null, channelId: null };
   if (path === '/updates') return { route: 'updates', groupId: null, channelId: null };
   if (path === '/profile') return { route: 'profile', groupId: null, channelId: null };
@@ -101,8 +136,42 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/my-groups';
     case 'my-channels':
       return '/my-channels';
+    case 'growth-center':
+      return '/growth-center';
+    case 'xp-levels':
+      return '/xp-levels';
+    case 'tournament-center':
+      return '/tournament-center';
+    case 'automation-center':
+      return '/automation-center';
+    case 'command-center':
+      return '/command-center';
+    case 'security-center':
+      return '/security-center';
+    case 'system-health':
+      return '/system-health';
+    case 'ai-assistant':
+      return '/ai-assistant';
+    case 'gaming-center':
+      return '/gaming-center';
+    case 'couple-zone':
+      return '/couple';
     case 'members':
       return '/members';
+    case 'arena':
+      return '/arena';
+    case 'arena-missions':
+      return '/arena/missions';
+    case 'arena-trophies':
+      return '/arena/trophies';
+    case 'arena-shop':
+      return '/arena/shop';
+    case 'arena-public':
+      return '/arena/public';
+    case 'arena-games':
+      return '/arena/games';
+    case 'arena-recap':
+      return '/arena/recap';
     case 'analytics':
       return '/analytics';
     case 'reports':
@@ -111,6 +180,8 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/broadcast';
     case 'bots':
       return '/bots';
+    case 'ai-studio':
+      return '/ai-studio';
     case 'bot-logs':
       return '/bot-logs';
     case 'updates':
@@ -123,6 +194,8 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/help';
     case 'admin':
       return '/admin';
+    case 'database-health':
+      return '/admin/database-health';
     case 'login':
       return '/login';
     case 'signup':
@@ -146,17 +219,36 @@ const BREADCRUMBS: Record<RouteKey, string> = {
   'channel-detail': 'Channel Details',
   'my-groups': 'My Groups',
   'my-channels': 'My Channels',
+  'growth-center': 'Growth Center & Add to Group',
+  'xp-levels': 'XP & Level Progression',
+  'tournament-center': 'Tournament Center',
+  'automation-center': 'Automation Center',
+  'command-center': 'Universal Command Center',
+  'security-center': 'Security Center',
+  'system-health': 'System Health Center',
+  'ai-assistant': 'AI Assistant & Support',
+  'gaming-center': 'Super Gaming Center (50+ Games)',
+  'couple-zone': 'Couple & Duo Zone Mini App',
   members: 'Member Activity & Rankings',
+  arena: 'Arena Gaming Dashboard',
+  'arena-missions': 'Daily & Weekly Missions',
+  'arena-trophies': 'Trophy Case & Achievements',
+  'arena-shop': 'XP Vault & Rewards Shop',
+  'arena-public': 'Public Competitor Profile',
+  'arena-games': 'Arena Arcade & Mini-Games',
+  'arena-recap': 'Gemini AI Season Recap',
   analytics: 'Analytics',
   reports: 'Reports & Snapshots',
   broadcast: 'Broadcast Center',
   bots: 'Multi-Bot Manager',
+  'ai-studio': 'Krish Bot Studio',
   'bot-logs': 'Telegram Bot & Webhook Logs',
   updates: 'Future Updates & Releases',
   profile: 'User Profile & Notifications',
   settings: 'Account Settings',
   help: 'Help Center & Bot Setup',
   admin: 'Admin Panel',
+  'database-health': 'Database Health & Persistence',
   login: 'Sign In',
   signup: 'Create Account',
   'forgot-password': 'Reset Password',
@@ -330,6 +422,20 @@ const AppShell: React.FC = () => {
           />
         )}
 
+        {route === 'growth-center' && (
+          <GrowthCenterPage onSelectGroup={(id) => navigate('group-detail', { groupId: id })} />
+        )}
+
+        {route === 'xp-levels' && (
+          <XpLevelsPage onSelectGroup={(id) => navigate('group-detail', { groupId: id })} />
+        )}
+
+        {route === 'automation-center' && <AutomationCenterPage />}
+        {route === 'command-center' && <CommandCenterPage />}
+        {route === 'security-center' && <SecurityCenterPage />}
+        {route === 'system-health' && <SystemHealthPage />}
+        {route === 'ai-assistant' && <AiAssistantPage />}
+
         {route === 'analytics' && <AnalyticsPage />}
 
         {route === 'reports' && (
@@ -355,9 +461,18 @@ const AppShell: React.FC = () => {
           />
         )}
 
+        {route === 'ai-studio' && <AiBotStudioPage />}
+
         {route === 'bot-logs' && <BotLogsPage />}
 
         {route === 'members' && <MemberRankingsPage />}
+        {route === 'arena' && <ArenaDashboard />}
+        {route === 'arena-missions' && <ArenaMissionsPage />}
+        {route === 'arena-trophies' && <TrophyCasePage />}
+        {route === 'arena-shop' && <RewardsShopPage />}
+        {route === 'arena-public' && <PublicProfilePage />}
+        {route === 'arena-games' && <MiniGamesPage />}
+        {route === 'arena-recap' && <AiRecapPage />}
 
         {route === 'updates' && <UpdatesPage onNavigateAuth={() => navigate('login')} />}
 
@@ -387,6 +502,8 @@ const AppShell: React.FC = () => {
             onNavigate={(r) => navigate(r)}
           />
         )}
+
+        {route === 'database-health' && <DatabaseHealthPage />}
 
         {(route === 'login' || route === 'signup' || route === 'forgot-password') && (
           <AuthPage

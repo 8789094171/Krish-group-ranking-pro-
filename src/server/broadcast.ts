@@ -2245,7 +2245,7 @@ export async function getBroadcastJobDetail(jobId: number) {
   return { job: jobs[0], recipients, logs };
 }
 
-async function runBroadcastSchedulerTick() {
+export async function runBroadcastSchedulerTick() {
   const pool = createPool();
   let client: PoolClient | null = null;
   let clientBroken = false;

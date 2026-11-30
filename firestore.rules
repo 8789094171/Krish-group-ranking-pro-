@@ -1,0 +1,137 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'sp.nke21@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    // Validation Blueprint for VerifiedGroup (mirrors firebase-blueprint.json)
+    function isValidVerifiedGroup(data) {
+      return data.keys().hasAll([
+          'telegramChatId',
+          'title',
+          'username',
+          'chatType',
+          'memberCount',
+          'botStatus',
+          'isActive',
+          'isVerified',
+          'syncedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'telegramChatId',
+          'title',
+          'username',
+          'chatType',
+          'memberCount',
+          'botStatus',
+          'isActive',
+          'isVerified',
+          'syncedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.telegramChatId is string
+        && data.telegramChatId.size() >= 2
+        && data.telegramChatId.size() <= 32
+        && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 256
+        && data.username is string
+        && data.username.size() <= 64
+        && data.chatType in ['group', 'supergroup']
+        && data.memberCount is int
+        && data.memberCount >= 0
+        && data.memberCount <= 10000000
+        && data.botStatus in ['creator', 'administrator', 'member', 'restricted', 'left', 'kicked']
+        && data.isActive is bool
+        && data.isVerified is bool
+        && data.syncedByUid is string
+        && data.syncedByUid.size() >= 1
+        && data.syncedByUid.size() <= 128
+        && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Connection probe document (read-only health check, zero PII)
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admin lookup table (read own status only, never client-writable)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isBootstrappedAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Verified Telegram groups mirrored from genuine Telegram membership updates
+    // Deterministic doc ID (tg_<digits>) prevents duplicate group records.
+    match /verified_groups/{groupDocId} {
+      allow get: if isValidId(groupDocId) && (existing().isVerified == true || isAdmin());
+      allow list: if resource.data.isVerified == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(groupDocId)
+        && isValidVerifiedGroup(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidVerifiedGroup(incoming())
+        && isValidId(groupDocId)
+        && isAdmin()
+        && incoming().telegramChatId == existing().telegramChatId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'username',
+          'chatType',
+          'memberCount',
+          'botStatus',
+          'isActive',
+          'isVerified',
+          'syncedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(groupDocId) && isAdmin();
+    }
+  }
+}

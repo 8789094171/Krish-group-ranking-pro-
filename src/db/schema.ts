@@ -1379,3 +1379,141 @@ export const botUsersRelations = relations(botUsers, ({ one }) => ({
   }),
 }));
 
+// ============================================================
+// ARENA GAMING & RANKING EXPANSION TABLES (v5.0)
+// ============================================================
+
+export const arenaProfiles = pgTable(
+  'arena_profiles',
+  {
+    id: serial('id').primaryKey(),
+    userUid: text('user_uid')
+      .references(() => profiles.uid, { onDelete: 'cascade' })
+      .notNull()
+      .unique(),
+    arenaTier: text('arena_tier').notNull().default('Bronze'), // 'Bronze' | 'Silver' | 'Gold' | 'Platinum' | 'Diamond' | 'Legend'
+    xp: integer('xp').notNull().default(250),
+    seasonPoints: integer('season_points').notNull().default(120),
+    streak: integer('streak').notNull().default(3),
+    bestStreak: integer('best_streak').notNull().default(7),
+    equippedBadge: text('equipped_badge').notNull().default('🔥 First Spark'),
+    equippedTheme: text('equipped_theme').notNull().default('Dark Obsidian'),
+    lastActiveDate: text('last_active_date'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_arena_profiles_xp').on(table.xp), index('idx_arena_profiles_tier').on(table.arenaTier)]
+);
+
+export const arenaMissions = pgTable(
+  'arena_missions',
+  {
+    id: serial('id').primaryKey(),
+    userUid: text('user_uid')
+      .references(() => profiles.uid, { onDelete: 'cascade' })
+      .notNull(),
+    missionKey: text('mission_key').notNull(), // 'daily_spark' | 'streak_keeper' | 'weekly_grinder' | 'community_explorer' | 'weekly_chest'
+    periodKey: text('period_key').notNull(), // '2026-11-30' or '2026-W48'
+    progress: integer('progress').notNull().default(0),
+    target: integer('target').notNull().default(10),
+    completed: boolean('completed').notNull().default(false),
+    claimed: boolean('claimed').notNull().default(false),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('uq_arena_missions_user_key_period').on(table.userUid, table.missionKey, table.periodKey)]
+);
+
+export const arenaAchievements = pgTable(
+  'arena_achievements',
+  {
+    id: serial('id').primaryKey(),
+    userUid: text('user_uid')
+      .references(() => profiles.uid, { onDelete: 'cascade' })
+      .notNull(),
+    achievementKey: text('achievement_key').notNull(), // 'first_spark', 'chatterbox', 'legend_voice', 'seven_day_flame', 'unstoppable_month', etc.
+    progress: integer('progress').notNull().default(0),
+    target: integer('target').notNull().default(100),
+    unlockedAt: timestamp('unlocked_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('uq_arena_achievements_user_key').on(table.userUid, table.achievementKey)]
+);
+
+export const arenaShopPurchases = pgTable(
+  'arena_shop_purchases',
+  {
+    id: serial('id').primaryKey(),
+    userUid: text('user_uid')
+      .references(() => profiles.uid, { onDelete: 'cascade' })
+      .notNull(),
+    itemKey: text('item_key').notNull(),
+    itemType: text('item_type').notNull().default('badge'), // 'badge' | 'theme'
+    costXp: integer('cost_xp').notNull().default(0),
+    purchasedAt: timestamp('purchased_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('uq_arena_shop_user_item').on(table.userUid, table.itemKey)]
+);
+
+export const arenaXpLedger = pgTable(
+  'arena_xp_ledger',
+  {
+    id: serial('id').primaryKey(),
+    userUid: text('user_uid')
+      .references(() => profiles.uid, { onDelete: 'cascade' })
+      .notNull(),
+    amount: integer('amount').notNull(), // positive for earned, negative for spent
+    source: text('source').notNull(), // 'mission_claim' | 'message_xp' | 'game_reward' | 'shop_purchase' | 'referral_bonus'
+    description: text('description').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_arena_xp_ledger_user').on(table.userUid, table.createdAt)]
+);
+
+export const arenaReferrals = pgTable(
+  'arena_referrals',
+  {
+    id: serial('id').primaryKey(),
+    referrerUid: text('referrer_uid')
+      .references(() => profiles.uid, { onDelete: 'cascade' })
+      .notNull(),
+    refereeUid: text('referee_uid')
+      .references(() => profiles.uid, { onDelete: 'cascade' })
+      .notNull()
+      .unique(),
+    rewardClaimed: boolean('reward_claimed').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_arena_referrals_referrer').on(table.referrerUid)]
+);
+
+export const gameSessions = pgTable(
+  'game_sessions',
+  {
+    id: serial('id').primaryKey(),
+    sessionId: text('session_id').notNull().unique(),
+    chatId: text('chat_id').notNull(),
+    gameTitle: text('game_title').notNull(),
+    creatorId: text('creator_id').notNull(),
+    creatorName: text('creator_name').notNull(),
+    playersJson: text('players_json').notNull().default('[]'),
+    scoresJson: text('scores_json').notNull().default('{}'),
+    status: text('status').notNull().default('waiting'), // 'waiting' | 'active' | 'ended'
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_game_sessions_chat').on(table.chatId, table.status)]
+);
+
+export const minesUserStats = pgTable(
+  'mines_user_stats',
+  {
+    userId: integer('user_id').primaryKey(),
+    played: integer('played').notNull().default(0),
+    won: integer('won').notNull().default(0),
+    bombsHit: integer('bombs_hit').notNull().default(0),
+    bestScore: integer('best_score').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_mines_best_score').on(table.bestScore, table.won)]
+);
+
+

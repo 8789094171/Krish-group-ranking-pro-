@@ -71,11 +71,25 @@ import {
   registerAuthorizedChannel,
   resumeBroadcastJob,
   saveUploadedBroadcastMedia,
+  runBroadcastSchedulerTick,
   startBroadcastScheduler,
   stopBroadcastJob,
   stopBroadcastScheduler,
   syncChannelStatus,
 } from './src/server/broadcast.ts';
+import {
+  startAllActiveCloneRuntimes,
+  stopAllCloneRuntimes,
+} from './src/server/clone-runtime.ts';
+import {
+  claimWebhookUpdateOnce,
+  ensureProductionWebhookHealthy,
+  getDeploymentRuntimeSnapshot,
+  releaseWebhookUpdateClaim,
+  startProductionWebhookWatchdog,
+  stopProductionWebhookWatchdog,
+  verifyInternalCronSecret,
+} from './src/server/webhook-health.ts';
 import {
   createNotification,
   getMaintenanceMode,
@@ -88,6 +102,9 @@ import {
   maintenanceMutationGuard,
   registerPlatformRoutes,
 } from './src/server/platform-routes.ts';
+import { registerAiStudioRoutes } from './src/server/ai-studio-routes.ts';
+import { registerArenaRoutes } from './src/server/arena-routes.ts';
+import { registerGrowthRoutes } from './src/server/growth-module.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -115,7 +132,12 @@ const globalApiLimiter = createRateLimiter({
 });
 
 app.use('/api', (req, res, next) => {
-  if (req.path === '/telegram/webhook' || req.path === '/health') {
+  if (
+    req.path === '/telegram/webhook' ||
+    req.path === '/health' ||
+    req.path === '/ready' ||
+    req.path === '/internal/cron/tick'
+  ) {
     next();
     return;
   }
@@ -152,7 +174,64 @@ function escapeCsvCell(value: unknown): string {
 // ============================================================
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, timestamp: new Date().toISOString() });
+  const deployment = getDeploymentRuntimeSnapshot();
+  res.json({
+    ok: true,
+    status: 'alive',
+    timestamp: new Date().toISOString(),
+    uptimeSeconds: deployment.uptimeSeconds,
+    memoryMb: deployment.memoryMb,
+    deployment,
+  });
+});
+
+app.get('/api/ready', async (_req, res) => {
+  const startedAt = Date.now();
+  try {
+    await db.execute(sql`SELECT 1`);
+    const deployment = getDeploymentRuntimeSnapshot();
+    res.json({
+      ok: true,
+      status: 'ready',
+      dbLatencyMs: Date.now() - startedAt,
+      timestamp: new Date().toISOString(),
+      deployment,
+    });
+  } catch (error) {
+    console.error('[Readiness Probe] Database check failed:', error);
+    res.status(503).json({
+      ok: false,
+      status: 'not_ready',
+      error: 'Database connectivity check failed.',
+      timestamp: new Date().toISOString(),
+    });
+  }
+});
+
+// Managed Background Job Trigger (Google Cloud Scheduler / Cloud Tasks)
+app.post('/api/internal/cron/tick', async (req, res) => {
+  const secretHeader = req.header('X-Cron-Secret');
+  if (!verifyInternalCronSecret(secretHeader)) {
+    res.status(403).json({ ok: false, error: 'Forbidden: invalid cron secret.' });
+    return;
+  }
+
+  try {
+    const [, webhookHealth] = await Promise.all([
+      runBroadcastSchedulerTick(),
+      ensureProductionWebhookHealthy(),
+    ]);
+    res.json({
+      ok: true,
+      checkedAt: new Date().toISOString(),
+      webhookHealth,
+      deployment: getDeploymentRuntimeSnapshot(),
+    });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.error('[Internal Cron Tick] Error:', error);
+    res.status(500).json({ ok: false, error: msg });
+  }
 });
 
 app.get('/api/integration/status', async (req, res) => {
@@ -161,6 +240,15 @@ app.get('/api/integration/status', async (req, res) => {
     const includeMenus = req.query.includeMenus === 'true';
     const status = await getIntegrationStatus(force);
     const poller = getTelegramPollerStatus();
+    const deployment = getDeploymentRuntimeSnapshot();
+
+    const truthfulStatus = { ...status };
+    if (status.botConnected && !status.webhookConnected && poller.pausedForWebhook) {
+      truthfulStatus.reason =
+        'Bot token verified, but no webhook is registered and background polling is currently paused. Auto-recovery watchdog is active.';
+    } else if (status.botConnected && !status.webhookConnected && poller.lastError) {
+      truthfulStatus.reason = `Bot token verified (polling mode), last runtime notice: ${poller.lastError}`;
+    }
 
     if (includeMenus && status.botConnected) {
       const [defaultMenu, privateMenu, groupMenu, groupAdminMenu] = await Promise.all([
@@ -176,8 +264,9 @@ app.get('/api/integration/status', async (req, res) => {
         ...groupAdminMenu.filter((c) => ADMIN_COMMAND_NAMES.has(c.command)),
       ];
       res.json({
-        ...status,
+        ...truthfulStatus,
         poller,
+        deployment,
         totalImplementedCommands: BOT_COMMAND_REGISTRY.length,
         commandMenus: {
           defaultCount: defaultMenu.length,
@@ -193,14 +282,32 @@ app.get('/api/integration/status', async (req, res) => {
     }
 
     res.json({
-      ...status,
+      ...truthfulStatus,
       poller,
+      deployment,
       totalImplementedCommands: BOT_COMMAND_REGISTRY.length,
     });
   } catch (error) {
     console.error('Integration status check failed:', error);
     res.status(500).json({ error: 'Unable to check Telegram integration status.' });
   }
+});
+
+app.get('/api/bot/commands', (_req, res) => {
+  res.json({
+    total: BOT_COMMAND_REGISTRY.length,
+    commands: BOT_COMMAND_REGISTRY.map((c) => ({
+      command: c.command,
+      category: c.category,
+      description: c.description,
+      usage: c.usage || `/${c.command}`,
+      access: c.access,
+      showInUserMenu: c.showInUserMenu,
+      showInGroupMenu: c.showInGroupMenu,
+      showInGroupAdminMenu: c.showInGroupAdminMenu,
+      showInAdminMenu: c.showInAdminMenu,
+    })),
+  });
 });
 
 // Telegram Bot API Webhook Endpoint & Bot Logs API
@@ -258,11 +365,29 @@ app.post('/api/telegram/webhook', async (req, res) => {
     req.body && typeof req.body === 'object' && typeof req.body.update_id === 'number'
       ? req.body.update_id
       : null;
+
+  const claim = claimWebhookUpdateOnce(incomingUpdateId);
+  if (!claim.claimed) {
+    console.log(
+      `[Telegram Webhook] Deduplicated update_id=${incomingUpdateId} (${claim.reason})`
+    );
+    res.status(200).json({ ok: true, deduplicated: true, reason: claim.reason });
+    return;
+  }
+
   console.log(`[Telegram Webhook] Received update_id=${incomingUpdateId ?? 'invalid'}`);
 
+  let succeeded = false;
   try {
-    const result = await processTelegramWebhookUpdate(req.body);
+    const WEBHOOK_TIMEOUT_MS = 25_000;
+    const result = await Promise.race([
+      processTelegramWebhookUpdate(req.body),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Webhook update processing timed out after 25s')), WEBHOOK_TIMEOUT_MS)
+      ),
+    ]);
     const failed = Boolean(result.failed);
+    succeeded = !failed;
     await writeAuditLog({
       action: failed ? 'telegram_webhook_failed' : 'telegram_webhook_processed',
       targetType: 'webhook',
@@ -298,6 +423,8 @@ app.post('/api/telegram/webhook', async (req, res) => {
     });
     console.error(`[Telegram Webhook] Error processing update_id=${incomingUpdateId ?? 'invalid'}:`, error);
     res.status(500).json({ ok: false, error: 'Failed to process Telegram webhook update.' });
+  } finally {
+    releaseWebhookUpdateClaim(incomingUpdateId, succeeded);
   }
 });
 
@@ -2162,6 +2289,9 @@ app.get('/api/admin/broadcast/jobs/:id/export', requireAuth, requireAdmin, async
 // Notifications, Analytics Summary, Admin Controls & Backup)
 // ============================================================
 registerPlatformRoutes(app);
+registerAiStudioRoutes(app);
+registerArenaRoutes(app);
+registerGrowthRoutes(app);
 
 // ============================================================
 // Static Assets / Vite Dev Server Middleware
@@ -2241,18 +2371,47 @@ export class ErrorOverlay extends HTMLElement {}
   }
 
   const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`KRISH GROUP RANKING PRO server running on http://0.0.0.0:${PORT}`);
+    const runtime = getDeploymentRuntimeSnapshot();
+    console.log(
+      `KRISH GROUP RANKING PRO server running on http://0.0.0.0:${PORT} (env=${runtime.nodeEnv}, cloudRun=${runtime.isCloudRun}, preview=${runtime.isPreviewEnvironment})`
+    );
     startConflictSafeTelegramPoller();
+    startProductionWebhookWatchdog();
     startBroadcastScheduler();
+    startAllActiveCloneRuntimes().catch((err) => {
+      console.error('[Clone Runtime] Startup restore error:', err);
+    });
   });
 
-  const handleShutdown = () => {
+  process.on('unhandledRejection', (reason) => {
+    console.error('[Process] Unhandled promise rejection:', reason);
+  });
+
+  process.on('uncaughtException', (err) => {
+    console.error('[Process] Uncaught exception:', err);
+  });
+
+  let shuttingDown = false;
+  const handleShutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[Process] Received ${signal}; draining gracefully...`);
     stopTelegramPoller();
+    stopProductionWebhookWatchdog();
     stopBroadcastScheduler();
-    server.close(() => process.exit(0));
+    stopAllCloneRuntimes();
+    const forceTimer = setTimeout(() => {
+      console.warn('[Process] Forced exit after 10s drain timeout.');
+      process.exit(0);
+    }, 10_000);
+    forceTimer.unref();
+    server.close(() => {
+      clearTimeout(forceTimer);
+      process.exit(0);
+    });
   };
-  process.once('SIGTERM', handleShutdown);
-  process.once('SIGINT', handleShutdown);
+  process.once('SIGTERM', () => handleShutdown('SIGTERM'));
+  process.once('SIGINT', () => handleShutdown('SIGINT'));
 }
 
 startServer().catch((err) => {

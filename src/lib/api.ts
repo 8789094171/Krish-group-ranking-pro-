@@ -37,17 +37,26 @@ export async function apiRequest<T>(
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 
+  const responseText = await response.text();
+  let data: any = {};
+  try {
+    data = responseText ? JSON.parse(responseText) : {};
+  } catch {
+    data = { error: responseText || `Request failed with status ${response.status}` };
+  }
+
   if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
     throw new ApiError(
-      typeof payload.error === 'string'
-        ? payload.error
+      typeof data.error === 'string'
+        ? data.error
+        : typeof data.message === 'string'
+        ? data.message
         : `Request failed with status ${response.status}`,
       response.status
     );
   }
 
-  return (await response.json()) as T;
+  return data as T;
 }
 
 export async function downloadAuthenticatedCsv(path: string, filename: string) {
@@ -59,8 +68,15 @@ export async function downloadAuthenticatedCsv(path: string, filename: string) {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!response.ok) {
-    const payload = await response.json().catch(() => ({}));
-    throw new ApiError(payload.error || 'Unable to export CSV report.', response.status);
+    const errorText = await response.text();
+    let errMsg = 'Unable to export CSV report.';
+    try {
+      const parsed = JSON.parse(errorText);
+      errMsg = parsed.error || parsed.message || errMsg;
+    } catch {
+      errMsg = errorText || errMsg;
+    }
+    throw new ApiError(errMsg, response.status);
   }
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);

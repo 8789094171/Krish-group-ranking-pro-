@@ -14,6 +14,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import { AddToGroupCard } from '../components/AddToGroupCard';
 import { IntegrationBanner } from '../components/IntegrationBanner';
 import type { RouteKey } from '../components/Layout';
 import type { DashboardPayload, LeaderboardEntry } from '../types/api';
@@ -147,6 +148,9 @@ export const HomePage: React.FC<HomePageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Scoped Premium Add-to-Group Invitation Card */}
+      <AddToGroupCard compact onOpenGrowthCenter={() => onNavigate('growth-center')} />
 
       {/* 4 Primary 3D Glass KPI Cards */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

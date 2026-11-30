@@ -11,6 +11,7 @@ spec:
       annotations:
         autoscaling.knative.dev/minScale: "1"
         autoscaling.knative.dev/maxScale: "5"
+        run.googleapis.com/cpu-throttling: "false"
         run.googleapis.com/execution-environment: gen2
         # Uncomment and replace with your existing Cloud SQL connection name to preserve existing database:
         # run.googleapis.com/cloudsql-instances: "PROJECT_ID:REGION:INSTANCE_NAME"
@@ -52,6 +53,11 @@ spec:
                 secretKeyRef:
                   name: krish-telegram-webhook-secret
                   key: latest
+            - name: INTERNAL_CRON_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: krish-internal-cron-secret
+                  key: latest
             - name: MUSIC_WORKER_SECRET
               valueFrom:
                 secretKeyRef:
@@ -69,7 +75,7 @@ spec:
                   key: latest
           startupProbe:
             httpGet:
-              path: /api/health
+              path: /api/ready
               port: 8080
             initialDelaySeconds: 5
             periodSeconds: 10

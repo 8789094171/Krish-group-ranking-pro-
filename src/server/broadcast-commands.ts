@@ -29,6 +29,7 @@ import {
   getPublicWebsiteUrl,
   sendTelegramMessage,
 } from './telegram.ts';
+import { OFFICIAL_BOT_USERNAME, OFFICIAL_INVITE_URL } from './growth-module.ts';
 
 export const BROADCAST_COMMAND_NAMES = new Set([
   'broadcast',
@@ -640,8 +641,23 @@ export async function handleAdminBroadcastCommand(params: {
             ? String(message.chat.id)
             : '');
         if (!identifier) {
-          responseText =
-            '<b>Usage:</b> <code>/addgroup &lt;chat_id_or_@username&gt;</code>\nOr run <code>/addgroup</code> directly inside the Telegram group where the bot is a member.';
+          responseText = [
+            '<b>Usage:</b> <code>/addgroup &lt;chat_id_or_@username&gt;</code>',
+            'Or run <code>/addgroup</code> directly inside the Telegram group where the bot is a member.',
+            '',
+            `<b>Add-to-Group Invitation Link:</b> ${OFFICIAL_INVITE_URL}`,
+            '<i>Tap the button below to add the bot to a Telegram group where you are an administrator.</i>',
+          ].join('\n');
+          replyMarkup = {
+            inline_keyboard: [
+              [
+                {
+                  text: `Add @${OFFICIAL_BOT_USERNAME} to a Group`,
+                  url: OFFICIAL_INVITE_URL,
+                },
+              ],
+            ],
+          };
           break;
         }
         const reg = await registerAuthorizedGroupViaCommand(identifier, authCheck.profileUid);

@@ -277,14 +277,14 @@ export function parseKrishWakeTrigger(rawText: string): {
     return { triggered: false, initialQuestion: '' };
   }
 
-  // Exact wake phrases: "Krish", "krish!", "hi krish", "hey krish", "hello krish", "कृष"
-  if (/^(?:(?:hi|hey|hello|hlo|yo|namaste)\s+)?(?:krish|कृष)[!?.…]*$/i.test(cleaned)) {
+  // Exact wake phrases: "Krish", "krish!", "hi krish", "hey krish", "hello krish", "कृष", "बक्का", "bakka"
+  if (/^(?:(?:hi|hey|hello|hlo|yo|namaste)\s+)?(?:krish|कृष|बक्का|bakka)[!?.…]*$/i.test(cleaned)) {
     return { triggered: true, initialQuestion: '' };
   }
 
-  // Wake phrase with an immediate question: "Krish <question>", "Krish, <question>", "hey krish: <question>"
+  // Wake phrase with an immediate question: "Krish <question>", "बक्का <question>", etc.
   const withQuestion = cleaned.match(
-    /^(?:(?:hi|hey|hello|hlo)\s+)?(?:krish|कृष)(?:[\s,:\-?!]+)(.+)$/i
+    /^(?:(?:hi|hey|hello|hlo)\s+)?(?:krish|कृष|बक्का|bakka)(?:[\s,:\-?!]+)(.+)$/i
   );
   if (withQuestion && withQuestion[1]?.trim()) {
     return { triggered: true, initialQuestion: withQuestion[1].trim() };

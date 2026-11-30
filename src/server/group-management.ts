@@ -73,6 +73,35 @@ export function matchesFilterKeyword(messageText: string, keyword: string): bool
   return pattern.test(normText);
 }
 
+const groupFiltersCache = new Map<
+  number,
+  { filters: Array<typeof groupFilters.$inferSelect>; expiresAt: number }
+>();
+const GROUP_FILTERS_CACHE_TTL_MS = 15_000;
+
+async function getCachedGroupFilters(groupId: number): Promise<Array<typeof groupFilters.$inferSelect>> {
+  const now = Date.now();
+  const cached = groupFiltersCache.get(groupId);
+  if (cached && cached.expiresAt > now) {
+    return cached.filters;
+  }
+  const filters = await db
+    .select()
+    .from(groupFilters)
+    .where(eq(groupFilters.groupId, groupId))
+    .limit(50);
+  groupFiltersCache.set(groupId, { filters, expiresAt: now + GROUP_FILTERS_CACHE_TTL_MS });
+  if (groupFiltersCache.size > 500) {
+    const oldest = groupFiltersCache.keys().next().value;
+    if (oldest !== undefined) groupFiltersCache.delete(oldest);
+  }
+  return filters;
+}
+
+export function invalidateGroupFiltersCache(groupId: number): void {
+  groupFiltersCache.delete(groupId);
+}
+
 export async function enforceGroupIncomingProtections(params: {
   group: typeof groups.$inferSelect;
   chatId: string;
@@ -85,67 +114,43 @@ export async function enforceGroupIncomingProtections(params: {
   hasSticker?: boolean;
   isForwarded?: boolean;
   hasPoll?: boolean;
+  preloadedSettings?: Awaited<ReturnType<typeof getOrCreateGroupSettings>>;
 }): Promise<{ blocked: boolean; reason?: string }> {
   try {
-    const settings = await getOrCreateGroupSettings(params.group.id);
+    const settings = params.preloadedSettings ?? (await getOrCreateGroupSettings(params.group.id));
     const locks = (settings.locks && typeof settings.locks === 'object' ? settings.locks : {}) as Record<
       string,
       boolean
     >;
 
-    const needAdminCheck =
-      settings.antiLinkEnabled ||
-      Boolean(locks.links || locks.media || locks.stickers || locks.forwards || locks.polls || locks.all);
-
-    let senderIsAdmin = false;
-    if (needAdminCheck) {
-      const adminCheck = await isTelegramChatAdministrator(params.chatId, params.fromUserId);
-      senderIsAdmin = adminCheck.isAdmin;
+    // Evaluate lock & anti-link triggers in-memory FIRST so we NEVER make an external
+    // Telegram getChatMember HTTP call on ordinary messages that do not violate any rule.
+    let candidateViolation: string | null = null;
+    if ((settings.antiLinkEnabled || locks.links) && containsBlockedLink(params.text)) {
+      candidateViolation = 'anti_link';
+    } else if (locks.stickers && params.hasSticker) {
+      candidateViolation = 'lock_stickers';
+    } else if (locks.forwards && params.isForwarded) {
+      candidateViolation = 'lock_forwards';
+    } else if (locks.media && params.hasMedia) {
+      candidateViolation = 'lock_media';
+    } else if (locks.polls && params.hasPoll) {
+      candidateViolation = 'lock_polls';
     }
 
-    if (!senderIsAdmin) {
-      // 1. Anti-Link protection
-      if ((settings.antiLinkEnabled || locks.links) && containsBlockedLink(params.text)) {
+    if (candidateViolation) {
+      const adminCheck = await isTelegramChatAdministrator(params.chatId, params.fromUserId);
+      if (!adminCheck.isAdmin) {
         if (params.group.canDeleteMessages && params.messageId) {
           await deleteTelegramMessage({ chatId: params.chatId, messageId: params.messageId });
         }
-        return { blocked: true, reason: 'anti_link' };
-      }
-
-      // 2. Lock enforcement for stickers, forwards, media, polls
-      if (locks.stickers && params.hasSticker) {
-        if (params.group.canDeleteMessages && params.messageId) {
-          await deleteTelegramMessage({ chatId: params.chatId, messageId: params.messageId });
-        }
-        return { blocked: true, reason: 'lock_stickers' };
-      }
-      if (locks.forwards && params.isForwarded) {
-        if (params.group.canDeleteMessages && params.messageId) {
-          await deleteTelegramMessage({ chatId: params.chatId, messageId: params.messageId });
-        }
-        return { blocked: true, reason: 'lock_forwards' };
-      }
-      if (locks.media && params.hasMedia) {
-        if (params.group.canDeleteMessages && params.messageId) {
-          await deleteTelegramMessage({ chatId: params.chatId, messageId: params.messageId });
-        }
-        return { blocked: true, reason: 'lock_media' };
-      }
-      if (locks.polls && params.hasPoll) {
-        if (params.group.canDeleteMessages && params.messageId) {
-          await deleteTelegramMessage({ chatId: params.chatId, messageId: params.messageId });
-        }
-        return { blocked: true, reason: 'lock_polls' };
+        return { blocked: true, reason: candidateViolation };
       }
     }
 
     // 3. Custom Keyword Auto-Reply Filters (/filter)
     if (params.text.trim().length > 0) {
-      const filters = await db
-        .select()
-        .from(groupFilters)
-        .where(eq(groupFilters.groupId, params.group.id))
-        .limit(50);
+      const filters = await getCachedGroupFilters(params.group.id);
 
       for (const f of filters) {
         if (matchesFilterKeyword(params.text, f.keyword)) {
@@ -712,6 +717,7 @@ export async function handleGroupManagementUpgradeCommand(params: {
             .delete(groupFilters)
             .where(and(eq(groupFilters.groupId, group.id), eq(groupFilters.keyword, keyword)))
             .returning({ id: groupFilters.id });
+          invalidateGroupFiltersCache(group.id);
           replyText =
             deleted.length > 0
               ? `🗑️ <b>Filter Deleted</b>\nRemoved auto-reply filter for <code>${escapeHtml(keyword)}</code>.`
@@ -753,6 +759,7 @@ export async function handleGroupManagementUpgradeCommand(params: {
               updatedAt: now,
             },
           });
+        invalidateGroupFiltersCache(group.id);
 
         replyText = `✅ <b>Filter Saved</b>\nKeyword: <code>${escapeHtml(keyword)}</code>\nReply: ${escapeHtml(responseText.slice(0, 200))}`;
         break;

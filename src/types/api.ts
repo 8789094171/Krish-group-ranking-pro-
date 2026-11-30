@@ -42,6 +42,22 @@ export interface IntegrationStatus {
     hasLeaderboardInGroups: boolean;
     publicAdminCommandLeaks: number;
   };
+  deployment?: {
+    nodeEnv: string;
+    isCloudRun: boolean;
+    kService: string | null;
+    kRevision: string | null;
+    isPreviewEnvironment: boolean;
+    publicWebhookEligible: boolean;
+    expectedWebhookUrl: string | null;
+    uptimeSeconds: number;
+    memoryMb: number;
+    duplicateUpdatesBlocked: number;
+    lastWebhookCheckAt: string | null;
+    lastWebhookRecoveryAt: string | null;
+    lastWebhookRecoveryError: string | null;
+    alwaysOnVerified: boolean;
+  };
   reason: string;
   checkedAt: string;
 }
@@ -545,7 +561,7 @@ export interface BroadcastInlineButton {
 export interface BroadcastJobRecord {
   id: number;
   title: string;
-  targetType: 'group' | 'channel';
+  targetType: 'group' | 'channel' | 'user';
   selectionMode: 'all' | 'selected';
   messageType: 'text' | 'photo' | 'video' | 'document';
   textContent: string;
@@ -582,7 +598,7 @@ export interface BroadcastJobRecord {
 export interface BroadcastRecipientRecord {
   id: number;
   jobId: number;
-  destinationType: 'group' | 'channel';
+  destinationType: 'group' | 'channel' | 'user';
   destinationId: number;
   telegramChatId: string;
   destinationTitle: string;
@@ -646,7 +662,57 @@ export interface BroadcastOverviewResponse {
   stats: BroadcastStatsPayload;
   groups: RegisteredGroupDestination[];
   channels: RegisteredChannelDestination[];
+  usersCount?: number;
   jobs: BroadcastJobRecord[];
+}
+
+export interface BotCommandInfo {
+  command: string;
+  category: string;
+  description: string;
+  usage: string;
+  access: string;
+  showInUserMenu: boolean;
+  showInGroupMenu: boolean;
+  showInGroupAdminMenu: boolean;
+  showInAdminMenu: boolean;
+}
+
+export interface TagTaskDashboardRecord {
+  id: number;
+  groupId: number;
+  groupTitle: string | null;
+  telegramChatId: string;
+  botId: number | null;
+  tagType: string;
+  status: string;
+  source: string;
+  startedByTelegramId: string;
+  startedByName: string;
+  reasonMessage: string;
+  totalTargets: number;
+  taggedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  cursorIndex: number;
+  batchSize: number;
+  batchDelayMs: number;
+  lastError: string | null;
+  startedAt: string;
+  pausedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface TagTasksResponse {
+  activeCount: number;
+  tasks: TagTaskDashboardRecord[];
+  groups: Array<{
+    id: number;
+    title: string;
+    username: string | null;
+    telegramChatId: string;
+    memberCount: number;
+  }>;
 }
 
 export interface CloneEnabledModulesConfig {

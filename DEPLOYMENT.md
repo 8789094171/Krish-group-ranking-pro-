@@ -126,12 +126,23 @@ CLOUDSQL_INSTANCE=<project:region:instance> \
 bash deploy/deploy-cloudrun.sh
 ```
 
-### Persistent Worker Cost Estimate
-- **Cloud Run Always-On (`min-instances=1`, `--no-cpu-throttling`, `1 vCPU / 1 GiB`)**: ~$50–$65/month (₹4,200–₹5,500/mo). Required on Cloud Run because scale-to-zero or request-throttled CPU disconnects active Telegram voice chats.
-- **Lower-Cost GCP Alternative (`Compute Engine e2-small` Docker VM)**: ~$7–$14/month (₹600–₹1,200/mo) with full native UDP/WebRTC support. Point `MUSIC_WORKER_URL` on Cloud Run to your VM's HTTPS reverse-proxy URL.
+### 24/7 Production Uptime Architecture & Estimated Monthly Hosting Costs
+- **Main Web + Telegram Bot Backend (`krish-group-ranking-pro` on Cloud Run)**:
+  - Configured with `min-instances=1`, `max-instances=5`, `--no-cpu-throttling` (CPU always allocated), `/api/ready` PostgreSQL startup probe, `/api/health` liveness probe, and automatic webhook self-healing + duplicate `update_id` protection.
+  - **Estimated Cost (always-on 1 vCPU / 1 GiB)**: ~$45–$60/month. *(Optional lower-cost webhook-only mode: `min-instances=1` with request-only CPU billing is ~$12–$18/month when relying on Cloud Scheduler for background jobs instead of in-memory clone pollers.)*
+- **Managed Scheduled Jobs (Google Cloud Scheduler)**:
+  - `deploy/deploy-cloudrun.sh` creates `krish-rank-pro-cron-tick` (`* * * * *`) calling `POST /api/internal/cron/tick` with `X-Cron-Secret` to trigger due scheduled broadcasts and verify/self-heal the production Telegram webhook independently of AI Studio Preview.
+  - **Estimated Cost**: $0/month (Google Cloud Free Tier includes 3 Cloud Scheduler jobs).
+- **Persistent Music Voice Worker (`krish-music-worker`)**:
+  - Deployed as a **separate** always-on service (`min-instances=1`, `max-instances=1`, `--no-cpu-throttling`). Cloud Run HTTP requests alone cannot keep Telegram PyTgCalls/WebRTC voice-chat sessions alive.
+  - **Cloud Run Always-On Cost (`1 vCPU / 1 GiB`)**: ~$50–$65/month (₹4,200–₹5,500/mo).
+  - **Lower-Cost GCP Alternative (`Compute Engine e2-small` Docker VM)**: ~$7–$14/month (₹600–₹1,200/mo) with native UDP/WebRTC support. Point `MUSIC_WORKER_URL` on Cloud Run to your VM's HTTPS URL.
+- **Required GCP IAM Permissions for `deploy/deploy-cloudrun.sh`**:
+  - `roles/run.admin`, `roles/cloudbuild.builds.editor`, `roles/artifactregistry.admin`, `roles/secretmanager.secretAccessor`, `roles/cloudscheduler.admin`, `roles/iam.serviceAccountUser`, and `roles/cloudsql.client` (on the Cloud Run runtime service account).
 
 ### Post-Deploy Verification
-- `GET <WEB_URL>/api/health` -> `{"ok": true}`
+- `GET <WEB_URL>/api/ready` -> `{"ok": true, "status": "ready", "dbLatencyMs": ...}`
+- `GET <WEB_URL>/api/integration/status?refresh=true` -> reports `"status": "CONNECTED"`, `"webhookConnected": true`, `"deployment": { "alwaysOnVerified": true }`.
 - `GET <WEB_URL>/api/music/voice/health` -> reports `"assistantAuthorized": true` and `"ready": true` **only** once your Telegram Assistant session is verified live by `pyro_client.get_me()`.
-- Never treat playback as Connected while `assistantAuthorized` is `false`.
+- Never treat 24/7 uptime or voice playback as active until those live endpoints confirm it.
 

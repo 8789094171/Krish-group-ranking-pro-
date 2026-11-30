@@ -1,9 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
+  Award,
   BarChart3,
   Bell,
   Bot,
+  Cpu,
+  Database,
   FileSpreadsheet,
+  Gamepad2,
+  Heart,
   HelpCircle,
   Home,
   LayoutDashboard,
@@ -11,15 +17,22 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  MessageSquare,
   Plus,
   Radio,
   Search,
   Settings,
+  Share2,
   Shield,
+  ShieldCheck,
+  ShoppingBag,
   Sparkles,
+  Star,
+  Target,
   Terminal,
   Trophy,
   User as UserIcon,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -44,14 +57,33 @@ export type RouteKey =
   | 'broadcast'
   | 'bots'
   | 'bot-logs'
+  | 'ai-studio'
   | 'my-groups'
   | 'my-channels'
+  | 'growth-center'
   | 'members'
+  | 'arena'
+  | 'arena-missions'
+  | 'arena-trophies'
+  | 'arena-shop'
+  | 'arena-public'
+  | 'arena-games'
+  | 'arena-recap'
+  | 'gaming-center'
+  | 'couple-zone'
   | 'updates'
+  | 'xp-levels'
+  | 'tournament-center'
+  | 'automation-center'
+  | 'command-center'
+  | 'security-center'
+  | 'system-health'
+  | 'ai-assistant'
   | 'profile'
   | 'settings'
   | 'help'
   | 'admin'
+  | 'database-health'
   | 'login'
   | 'signup'
   | 'forgot-password';
@@ -79,9 +111,30 @@ const OVERVIEW_NAV: NavItem[] = [
   { key: 'members', label: 'Member Rankings', icon: Users },
 ];
 
+const ARENA_NAV: NavItem[] = [
+  { key: 'arena', label: 'Arena Dashboard', icon: Trophy },
+  { key: 'gaming-center', label: 'Gaming Center (50+ Games)', icon: Gamepad2 },
+  { key: 'couple-zone', label: 'Couple & Duo Zone', icon: Heart },
+  { key: 'arena-missions', label: 'Daily & Weekly Missions', icon: Target },
+  { key: 'arena-trophies', label: 'Trophy Case', icon: Award },
+  { key: 'arena-shop', label: 'XP Vault & Shop', icon: ShoppingBag },
+  { key: 'arena-public', label: 'Public Profile', icon: Share2 },
+  { key: 'arena-games', label: 'Arena Arcade', icon: Gamepad2 },
+  { key: 'arena-recap', label: 'Gemini AI Recap', icon: Sparkles },
+];
+
 const WORKSPACE_NAV: NavItem[] = [
+  { key: 'growth-center', label: 'Growth Center', icon: UserPlus },
   { key: 'broadcast', label: 'Broadcast Center', icon: Megaphone },
   { key: 'bots', label: 'Bot Manager', icon: Bot },
+  { key: 'ai-studio', label: 'AI Bot Studio', icon: Sparkles },
+  { key: 'ai-assistant', label: 'AI Assistant', icon: MessageSquare },
+  { key: 'xp-levels', label: 'XP & Levels', icon: Star },
+  { key: 'tournament-center', label: 'Tournament Center', icon: Trophy },
+  { key: 'automation-center', label: 'Automation Center', icon: Cpu },
+  { key: 'command-center', label: 'Command Center', icon: Terminal },
+  { key: 'security-center', label: 'Security Center', icon: ShieldCheck },
+  { key: 'system-health', label: 'System Health', icon: Activity },
   { key: 'bot-logs', label: 'Bot Logs', icon: Terminal },
   { key: 'my-groups', label: 'My Groups', icon: Users },
   { key: 'my-channels', label: 'My Channels', icon: Radio },
@@ -95,6 +148,7 @@ const ACCOUNT_NAV: NavItem[] = [
   { key: 'help', label: 'Help Center', icon: HelpCircle },
   { key: 'updates', label: 'Future Updates', icon: Sparkles },
   { key: 'admin', label: 'Admin Panel', icon: Shield, adminOnly: true },
+  { key: 'database-health', label: 'Database Health', icon: Database, adminOnly: true },
 ];
 
 const MOBILE_BOTTOM_NAV: Array<{
@@ -204,22 +258,23 @@ export const Layout: React.FC<LayoutProps> = ({
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className="flex items-center gap-3 border-b border-neutral-200 px-5 py-4 text-left"
+          className="flex items-center gap-3 border-b border-white/10 px-5 py-4 text-left bg-[#080912]"
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white shadow-xs">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/35 bg-gradient-to-br from-[#14172b] to-[#0D1021] text-amber-400 shadow-[0_0_16px_rgba(234,179,8,0.2)]">
             <Trophy className="h-4.5 w-4.5" />
           </div>
           <div className="min-w-0">
-            <p className="font-display truncate text-sm font-bold tracking-tight text-neutral-900">
-              KRISH RANK PRO
+            <p className="font-display truncate text-xs font-bold tracking-tight text-white">
+              KRISH GROUP RANKING PRO
             </p>
-            <p className="text-[11px] font-medium text-red-600">v3.0 · Red + White</p>
+            <p className="font-mono text-[10px] font-semibold text-amber-400">PROD v3.2 · 24/7</p>
           </div>
         </button>
 
         {/* Nav Groups */}
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
           {renderNavSection('Overview', OVERVIEW_NAV)}
+          {renderNavSection('Arena Gaming', ARENA_NAV)}
           {renderNavSection('Platform Modules', WORKSPACE_NAV)}
           {renderNavSection('Account & Admin', ACCOUNT_NAV)}
         </nav>
@@ -272,20 +327,20 @@ export const Layout: React.FC<LayoutProps> = ({
             className="fixed inset-0 bg-neutral-950/50 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative z-10 flex h-full w-72 flex-col bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-neutral-200 px-4 py-3.5">
+          <div className="relative z-10 flex h-full w-72 flex-col bg-[#080912] text-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3.5">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-600 text-white">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-amber-400/35 bg-gradient-to-br from-[#14172b] to-[#0D1021] text-amber-400">
                   <Trophy className="h-4 w-4" />
                 </div>
-                <span className="font-display text-sm font-bold text-neutral-900">
-                  KRISH RANK PRO
+                <span className="font-display text-xs font-bold text-white">
+                  KRISH GROUP RANKING PRO
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="rounded-lg p-1.5 text-neutral-500 hover:bg-neutral-100"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>

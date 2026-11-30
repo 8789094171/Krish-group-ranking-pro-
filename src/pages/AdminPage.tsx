@@ -174,14 +174,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 rounded-3xl border border-amber-400/25 bg-[#080912] p-6 text-white shadow-[0_24px_60px_-28px_rgba(139,92,246,0.35)] sm:p-8">
         <div>
-          <p className="text-xs font-bold tracking-wider text-red-600 uppercase">
-            Platform Administration
+          <p className="font-mono text-[11px] font-bold tracking-[0.2em] text-amber-400 uppercase">
+            KRISH GROUP RANKING PRO · SUPER ADMIN CONTROL CENTER
           </p>
-          <h1 className="font-display text-2xl font-bold text-neutral-900">Admin Panel</h1>
-          <p className="text-xs text-neutral-500">
-            Manage users, broadcast permissions, scoring rules, moderation reports, webhooks, maintenance mode, and database backups.
+          <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
+            Super Admin Control Center
+          </h1>
+          <p className="mt-2 max-w-2xl text-xs leading-relaxed text-slate-300">
+            Platform governance console for KRISH GROUP RANKING PRO. Manage users, broadcast permissions, scoring rules, moderation reports, webhooks, maintenance mode, and database backups.
           </p>
         </div>
 

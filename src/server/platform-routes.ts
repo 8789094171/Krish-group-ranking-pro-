@@ -1,4 +1,6 @@
 import express from 'express';
+import fs from 'fs';
+import path from 'path';
 import { and, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/index.ts';
@@ -19,6 +21,7 @@ import {
   tagTasks,
   telegramUsers,
   userPermissions,
+  gameSessions,
 } from '../db/schema.ts';
 import { writeAuditLog } from '../db/users.ts';
 import { optionalAuth, requireAdmin, requireAuth, type AuthRequest } from '../middleware/auth.ts';
@@ -95,7 +98,13 @@ import {
 } from './updates.ts';
 import { getTelegramPollerStatus } from './telegram-poller.ts';
 import { BOT_COMMAND_REGISTRY, PLATFORM_VERSION } from './bot-registry.ts';
-import { listTagTasksForDashboard, stopTagTaskById } from './tag-system.ts';
+import {
+  listTagTasksForDashboard,
+  pauseTagTaskById,
+  resumeTagTaskById,
+  startTagTaskFromWeb,
+  stopTagTaskById,
+} from './tag-system.ts';
 import { checkVoiceWorkerHealth, listActiveVoiceSessionsWithGroups } from './music-voice-bridge.ts';
 
 function escapeCsvCell(value: unknown): string {
@@ -162,6 +171,8 @@ export const maintenanceMutationGuard = async (
   if (
     req.path === '/api/telegram/webhook' ||
     req.path === '/telegram/webhook' ||
+    req.path === '/api/internal/cron/tick' ||
+    req.path === '/internal/cron/tick' ||
     req.path.startsWith('/api/telegram/clone-webhook/') ||
     req.path.startsWith('/telegram/clone-webhook/') ||
     req.path.startsWith('/api/admin/') ||
@@ -222,7 +233,7 @@ const connectChannelSchema = z.object({
 
 const userBroadcastJobSchema = z.object({
   title: z.string().trim().max(160).optional(),
-  targetType: z.enum(['group', 'channel']),
+  targetType: z.enum(['group', 'channel', 'user']),
   selectionMode: z.enum(['all', 'selected']).default('all'),
   destinationIds: z.array(z.number().int().positive()).optional(),
   messageType: z.enum(['text', 'photo', 'video', 'document']).default('text'),
@@ -896,12 +907,18 @@ export function registerPlatformRoutes(app: express.Express) {
     try {
       const isAdmin = req.profile!.role === 'admin';
       const ownerScope = isAdmin ? undefined : req.profile!.uid;
-      const [stats, destinations, jobs, permissions, usedToday] = await Promise.all([
+      const [stats, destinations, jobs, permissions, usedToday, usersCountRows] = await Promise.all([
         getBroadcastStats(ownerScope),
         listRegisteredDestinations(ownerScope),
         listBroadcastJobs(50, ownerScope),
         getOrCreateUserPermissions(req.profile!.uid),
         countUserBroadcastJobsToday(req.profile!.uid),
+        isAdmin
+          ? db
+              .select({ count: sql<number>`count(*)::int` })
+              .from(telegramUsers)
+              .where(eq(telegramUsers.isBlocked, false))
+          : Promise.resolve([{ count: 0 }]),
       ]);
 
       res.json({
@@ -911,6 +928,7 @@ export function registerPlatformRoutes(app: express.Express) {
         stats,
         groups: destinations.groups,
         channels: destinations.channels,
+        usersCount: usersCountRows[0]?.count ?? 0,
         jobs,
       });
     } catch (err) {
@@ -962,6 +980,10 @@ export function registerPlatformRoutes(app: express.Express) {
       }
 
       const isAdmin = req.profile!.role === 'admin';
+      if (parsed.data.targetType === 'user' && !isAdmin) {
+        res.status(403).json({ error: 'Only platform administrators can create User Broadcasts.' });
+        return;
+      }
       const scheduledFor = parsed.data.scheduledFor ? new Date(parsed.data.scheduledFor) : null;
       if (scheduledFor && Number.isNaN(scheduledFor.getTime())) {
         res.status(400).json({ error: 'Invalid scheduledFor date.' });
@@ -2509,4 +2531,215 @@ export function registerPlatformRoutes(app: express.Express) {
       res.json({ ok: true, task: stopped.task });
     }
   );
+
+  app.get('/api/tag-tasks', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const isAdmin = req.profile!.role === 'admin';
+      const [allTasks, eligibleGroups] = await Promise.all([
+        listTagTasksForDashboard(30),
+        isAdmin
+          ? db
+              .select({
+                id: groups.id,
+                title: groups.title,
+                username: groups.username,
+                telegramChatId: groups.telegramChatId,
+                memberCount: groups.memberCount,
+              })
+              .from(groups)
+              .where(eq(groups.isActive, true))
+              .orderBy(desc(groups.allTimeScore))
+              .limit(100)
+          : db
+              .select({
+                id: groups.id,
+                title: groups.title,
+                username: groups.username,
+                telegramChatId: groups.telegramChatId,
+                memberCount: groups.memberCount,
+              })
+              .from(groups)
+              .where(and(eq(groups.isActive, true), eq(groups.registeredByUid, req.profile!.uid)))
+              .orderBy(desc(groups.allTimeScore))
+              .limit(100),
+      ]);
+
+      const allowedGroupIds = new Set(eligibleGroups.map((g) => g.id));
+      const scopedTasks = isAdmin
+        ? allTasks.items
+        : allTasks.items.filter((t) => allowedGroupIds.has(t.groupId));
+
+      res.json({
+        activeCount: scopedTasks.filter((t) => t.status === 'running' || t.status === 'paused').length,
+        tasks: scopedTasks,
+        groups: eligibleGroups,
+      });
+    } catch (err) {
+      console.error('[Tag Tasks List Error]', err);
+      res.status(500).json({ error: 'Unable to load Member Tag tasks.' });
+    }
+  });
+
+  const startTagTaskSchema = z.object({
+    groupId: z.number().int().positive(),
+    tagType: z.enum(['all', 'admins', 'owner', 'online']).default('all'),
+    message: z.string().trim().max(400).optional(),
+  });
+
+  app.post('/api/tag-tasks/start', requireAuth, mutationLimiter, async (req: AuthRequest, res) => {
+    const parsed = startTagTaskSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid tag task payload.' });
+      return;
+    }
+
+    if (req.profile!.role !== 'admin') {
+      const [grp] = await db
+        .select({ registeredByUid: groups.registeredByUid })
+        .from(groups)
+        .where(eq(groups.id, parsed.data.groupId))
+        .limit(1);
+      if (!grp || grp.registeredByUid !== req.profile!.uid) {
+        res.status(403).json({
+          error: 'Only platform administrators or the registered group owner can start tagging for this group.',
+        });
+        return;
+      }
+    }
+
+    const result = await startTagTaskFromWeb({
+      groupId: parsed.data.groupId,
+      tagType: parsed.data.tagType,
+      message: parsed.data.message,
+      actorUid: req.profile!.uid,
+      actorName: req.profile!.displayName || req.profile!.email || 'Dashboard Admin',
+      actorEmail: req.profile!.email,
+    });
+
+    if (!result.ok) {
+      res.status(400).json({
+        error: result.error || 'Unable to start Member Tag task.',
+        cooldownRemainingSeconds: result.cooldownRemainingSeconds,
+      });
+      return;
+    }
+
+    res.status(201).json({ ok: true, task: result.task });
+  });
+
+  app.post('/api/tag-tasks/:id/pause', requireAuth, mutationLimiter, async (req: AuthRequest, res) => {
+    const taskId = Number(req.params.id);
+    if (!Number.isInteger(taskId) || taskId <= 0) {
+      res.status(400).json({ error: 'Invalid tag task ID.' });
+      return;
+    }
+    if (req.profile!.role !== 'admin') {
+      const [task] = await db
+        .select({ groupId: tagTasks.groupId })
+        .from(tagTasks)
+        .where(eq(tagTasks.id, taskId))
+        .limit(1);
+      if (!task) {
+        res.status(404).json({ error: 'Tag task not found.' });
+        return;
+      }
+      const [grp] = await db
+        .select({ registeredByUid: groups.registeredByUid })
+        .from(groups)
+        .where(eq(groups.id, task.groupId))
+        .limit(1);
+      if (!grp || grp.registeredByUid !== req.profile!.uid) {
+        res.status(403).json({ error: 'Unauthorized to pause this tag task.' });
+        return;
+      }
+    }
+
+    const paused = await pauseTagTaskById({
+      taskId,
+      actorUid: req.profile!.uid,
+      actorEmail: req.profile!.email,
+    });
+    if (!paused.ok) {
+      res.status(400).json({ error: paused.error || 'Unable to pause tag task.' });
+      return;
+    }
+    res.json({ ok: true, task: paused.task });
+  });
+
+  app.post('/api/tag-tasks/:id/resume', requireAuth, mutationLimiter, async (req: AuthRequest, res) => {
+    const taskId = Number(req.params.id);
+    if (!Number.isInteger(taskId) || taskId <= 0) {
+      res.status(400).json({ error: 'Invalid tag task ID.' });
+      return;
+    }
+    if (req.profile!.role !== 'admin') {
+      const [task] = await db
+        .select({ groupId: tagTasks.groupId })
+        .from(tagTasks)
+        .where(eq(tagTasks.id, taskId))
+        .limit(1);
+      if (!task) {
+        res.status(404).json({ error: 'Tag task not found.' });
+        return;
+      }
+      const [grp] = await db
+        .select({ registeredByUid: groups.registeredByUid })
+        .from(groups)
+        .where(eq(groups.id, task.groupId))
+        .limit(1);
+      if (!grp || grp.registeredByUid !== req.profile!.uid) {
+        res.status(403).json({ error: 'Unauthorized to resume this tag task.' });
+        return;
+      }
+    }
+
+    const resumed = await resumeTagTaskById({
+      taskId,
+      actorUid: req.profile!.uid,
+      actorEmail: req.profile!.email,
+    });
+    if (!resumed.ok) {
+      res.status(400).json({ error: resumed.error || 'Unable to resume tag task.' });
+      return;
+    }
+    res.json({ ok: true, task: resumed.task });
+  });
+
+  app.get('/api/admin/database-health', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+    try {
+      const dbPath = path.resolve(process.cwd(), 'mines_stats.db');
+      const exists = fs.existsSync(dbPath);
+      let fileSize = 0;
+      if (exists) {
+        try {
+          const stats = fs.statSync(dbPath);
+          fileSize = stats.size;
+        } catch {}
+      }
+
+      const [userCountRow] = await db
+        .select({ count: sql<number>`COUNT(*)::int` })
+        .from(profiles);
+      const registeredUsers = userCountRow?.count || 0;
+
+      const [gamesCountRow] = await db
+        .select({ count: sql<number>`COUNT(*)::int` })
+        .from(gameSessions);
+      const totalGamesPlayed = gamesCountRow?.count || 0;
+
+      res.json({
+        ok: true,
+        dbFileName: 'mines_stats.db',
+        exists,
+        filePath: dbPath,
+        fileSize,
+        registeredUsers,
+        totalGamesPlayed,
+        databaseStatus: 'Healthy (Cloud SQL PostgreSQL + SQLite Telemetry)',
+      });
+    } catch (err) {
+      console.error('Database health check failed:', err);
+      res.status(500).json({ error: 'Unable to check database health.' });
+    }
+  });
 }

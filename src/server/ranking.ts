@@ -477,67 +477,69 @@ export async function recomputePeriodRanks(periods: {
   scoreWeek: string;
   scoreMonth: string;
 }) {
-  // Rank daily scores for scoreDate
-  const dRows = await db
-    .select({ id: dailyScores.id })
-    .from(dailyScores)
-    .innerJoin(groups, eq(dailyScores.groupId, groups.id))
-    .where(and(eq(dailyScores.scoreDate, periods.scoreDate), eq(groups.isActive, true)))
-    .orderBy(desc(dailyScores.totalScore), desc(dailyScores.activeParticipants), dailyScores.id);
-
-  for (let i = 0; i < dRows.length; i++) {
-    await db.update(dailyScores).set({ rank: i + 1 }).where(eq(dailyScores.id, dRows[i].id));
-  }
-
-  // Rank weekly scores for scoreWeek
-  const wRows = await db
-    .select({ id: weeklyScores.id })
-    .from(weeklyScores)
-    .innerJoin(groups, eq(weeklyScores.groupId, groups.id))
-    .where(and(eq(weeklyScores.scoreWeek, periods.scoreWeek), eq(groups.isActive, true)))
-    .orderBy(desc(weeklyScores.totalScore), desc(weeklyScores.activeParticipants), weeklyScores.id);
-
-  for (let i = 0; i < wRows.length; i++) {
-    await db.update(weeklyScores).set({ rank: i + 1 }).where(eq(weeklyScores.id, wRows[i].id));
-  }
-
-  // Rank monthly scores for scoreMonth
-  const mRows = await db
-    .select({ id: monthlyScores.id })
-    .from(monthlyScores)
-    .innerJoin(groups, eq(monthlyScores.groupId, groups.id))
-    .where(and(eq(monthlyScores.scoreMonth, periods.scoreMonth), eq(groups.isActive, true)))
-    .orderBy(
-      desc(monthlyScores.totalScore),
-      desc(monthlyScores.activeParticipants),
-      monthlyScores.id
-    );
-
-  for (let i = 0; i < mRows.length; i++) {
-    await db.update(monthlyScores).set({ rank: i + 1 }).where(eq(monthlyScores.id, mRows[i].id));
-  }
-
-  // Rank all-time active groups
-  const gRows = await db
-    .select({
-      id: groups.id,
-      allTimeRank: groups.allTimeRank,
-    })
-    .from(groups)
-    .where(eq(groups.isActive, true))
-    .orderBy(desc(groups.allTimeScore), desc(groups.memberCount), groups.id);
-
-  for (let i = 0; i < gRows.length; i++) {
-    const nextRank = i + 1;
-    const prevRank = gRows[i].allTimeRank;
-    await db
-      .update(groups)
-      .set({
-        previousAllTimeRank: prevRank !== null && prevRank !== nextRank ? prevRank : gRows[i].allTimeRank,
-        allTimeRank: nextRank,
-      })
-      .where(eq(groups.id, gRows[i].id));
-  }
+  // Single-statement SQL window-function rank updates (replaces 300+ sequential N+1 UPDATE queries per poll batch)
+  await Promise.all([
+    db.execute(sql`
+      UPDATE daily_scores ds
+      SET rank = ranked.new_rank
+      FROM (
+        SELECT ds2.id,
+               ROW_NUMBER() OVER (
+                 ORDER BY ds2.total_score DESC, ds2.active_participants DESC, ds2.id ASC
+               )::int AS new_rank
+        FROM daily_scores ds2
+        INNER JOIN groups g ON g.id = ds2.group_id
+        WHERE ds2.score_date = ${periods.scoreDate} AND g.is_active = true
+      ) ranked
+      WHERE ds.id = ranked.id AND ds.rank IS DISTINCT FROM ranked.new_rank
+    `),
+    db.execute(sql`
+      UPDATE weekly_scores ws
+      SET rank = ranked.new_rank
+      FROM (
+        SELECT ws2.id,
+               ROW_NUMBER() OVER (
+                 ORDER BY ws2.total_score DESC, ws2.active_participants DESC, ws2.id ASC
+               )::int AS new_rank
+        FROM weekly_scores ws2
+        INNER JOIN groups g ON g.id = ws2.group_id
+        WHERE ws2.score_week = ${periods.scoreWeek} AND g.is_active = true
+      ) ranked
+      WHERE ws.id = ranked.id AND ws.rank IS DISTINCT FROM ranked.new_rank
+    `),
+    db.execute(sql`
+      UPDATE monthly_scores ms
+      SET rank = ranked.new_rank
+      FROM (
+        SELECT ms2.id,
+               ROW_NUMBER() OVER (
+                 ORDER BY ms2.total_score DESC, ms2.active_participants DESC, ms2.id ASC
+               )::int AS new_rank
+        FROM monthly_scores ms2
+        INNER JOIN groups g ON g.id = ms2.group_id
+        WHERE ms2.score_month = ${periods.scoreMonth} AND g.is_active = true
+      ) ranked
+      WHERE ms.id = ranked.id AND ms.rank IS DISTINCT FROM ranked.new_rank
+    `),
+    db.execute(sql`
+      UPDATE groups g
+      SET previous_all_time_rank = CASE
+            WHEN g.all_time_rank IS NOT NULL AND g.all_time_rank <> ranked.new_rank
+              THEN g.all_time_rank
+            ELSE g.all_time_rank
+          END,
+          all_time_rank = ranked.new_rank
+      FROM (
+        SELECT id,
+               ROW_NUMBER() OVER (
+                 ORDER BY all_time_score DESC, member_count DESC, id ASC
+               )::int AS new_rank
+        FROM groups
+        WHERE is_active = true
+      ) ranked
+      WHERE g.id = ranked.id AND g.all_time_rank IS DISTINCT FROM ranked.new_rank
+    `),
+  ]);
 }
 
 export async function captureRankingSnapshot(
@@ -790,10 +792,16 @@ export interface TelegramWebhookUpdate {
     date: number;
     from?: { id: number; is_bot?: boolean; first_name?: string; username?: string };
     chat: { id: number; type: string; title?: string; username?: string };
+    old_chat_member?: {
+      status: string;
+      user?: { id: number; is_bot?: boolean; first_name?: string; username?: string };
+    };
     new_chat_member: {
       status: string;
       can_post_messages?: boolean;
       can_pin_messages?: boolean;
+      can_delete_messages?: boolean;
+      can_restrict_members?: boolean;
       user: { id: number; is_bot?: boolean; first_name?: string; username?: string };
     };
   };
@@ -1129,9 +1137,13 @@ export async function processTelegramWebhookUpdate(
     }
 
     const chatId = String(chat.id);
+    const oldStatus = update.my_chat_member.old_chat_member?.status || null;
     const newStatus = member.status;
     const isActive = newStatus === 'administrator' || newStatus === 'member' || newStatus === 'creator';
     const activeCtx = getActiveBotContext();
+    const actorTelegramId = update.my_chat_member.from?.id
+      ? String(update.my_chat_member.from.id)
+      : null;
 
     const existingGroup = await db
       .select()
@@ -1178,18 +1190,73 @@ export async function processTelegramWebhookUpdate(
         return { handled: true, reason: `clone_group_status_updated:${newStatus}` };
       }
 
+      const wasActive = existingGroup[0].isActive;
+      const now = new Date();
+      let verifiedMemberCount = existingGroup[0].memberCount;
+      let verifiedTitle = chat.title || existingGroup[0].title;
+      let verifiedUsername = chat.username ?? existingGroup[0].username;
+      let canPin =
+        newStatus === 'creator' ||
+        (newStatus === 'administrator' && member.can_pin_messages === true);
+      let canDelete =
+        newStatus === 'creator' ||
+        (newStatus === 'administrator' && member.can_delete_messages === true);
+      let canRestrict =
+        newStatus === 'creator' ||
+        (newStatus === 'administrator' && member.can_restrict_members === true);
+
+      // Re-verify live metadata & member count when an inactive group re-adds the bot
+      if (isActive && !wasActive) {
+        const recheck = await verifyAndFetchTelegramGroup(chatId).catch(() => null);
+        if (recheck && recheck.ok) {
+          verifiedMemberCount = recheck.group.memberCount;
+          verifiedTitle = recheck.group.title;
+          verifiedUsername = recheck.group.username;
+          canPin = recheck.group.canPinMessages;
+          canDelete = recheck.group.canDeleteMessages;
+          canRestrict = recheck.group.canRestrictMembers;
+        }
+      }
+
       await db
         .update(groups)
         .set({
           botStatus: newStatus,
           isActive,
-          title: chat.title || existingGroup[0].title,
-          username: chat.username ?? existingGroup[0].username,
-          updatedAt: new Date(),
+          isVerified: isActive ? true : existingGroup[0].isVerified,
+          title: verifiedTitle,
+          username: verifiedUsername,
+          memberCount: verifiedMemberCount,
+          canPinMessages: canPin,
+          canDeleteMessages: canDelete,
+          canRestrictMembers: canRestrict,
+          lastSyncedAt: now,
+          updatedAt: now,
         })
         .where(eq(groups.id, existingGroup[0].id));
 
-      await recomputePeriodRanks(getPeriodKeys(new Date()));
+      const membershipAction = !isActive
+        ? 'telegram_group_removed'
+        : !wasActive
+          ? 'telegram_group_added'
+          : 'telegram_group_status_changed';
+
+      await writeAuditLog({
+        action: membershipAction,
+        targetType: 'group',
+        targetId: String(existingGroup[0].id),
+        status: 'success',
+        details: {
+          telegramChatId: chatId,
+          title: verifiedTitle,
+          oldStatus: oldStatus || existingGroup[0].botStatus,
+          newStatus,
+          actorTelegramId,
+          memberCount: verifiedMemberCount,
+        },
+      });
+
+      await recomputePeriodRanks(getPeriodKeys(now));
       await syncGroupXpAndAchievements(existingGroup[0].id);
       return { handled: true, reason: `bot_status_updated:${newStatus}` };
     }
@@ -1197,6 +1264,21 @@ export async function processTelegramWebhookUpdate(
     if (isActive) {
       const registered = await ensureVerifiedGroupRegistered(chatId);
       if (registered) {
+        await writeAuditLog({
+          action: 'telegram_group_added',
+          targetType: 'group',
+          targetId: String(registered.id),
+          status: 'success',
+          details: {
+            telegramChatId: chatId,
+            title: registered.title,
+            oldStatus: oldStatus || 'left',
+            newStatus,
+            actorTelegramId,
+            memberCount: registered.memberCount,
+          },
+        });
+
         if (activeCtx?.isClone && activeCtx.botId) {
           await db
             .insert(botGroups)
@@ -1498,6 +1580,7 @@ export async function processTelegramWebhookUpdate(
       hasSticker: Boolean(msg.sticker),
       isForwarded: Boolean(msg.forward_from || msg.forward_from_chat || msg.forward_origin),
       hasPoll: Boolean(msg.poll),
+      preloadedSettings: settings,
     });
 
     let isAccepted = true;

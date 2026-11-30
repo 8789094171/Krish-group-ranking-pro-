@@ -73,6 +73,13 @@ import {
   handleGroupManagementUpgradeCommand,
 } from './group-management.ts';
 import {
+  GROWTH_COMMAND_NAMES,
+  getBotInviteUrl,
+  handleGrowthBotCommand,
+  resolveSafeBotUsername,
+} from './growth-module.ts';
+
+import {
   BROADCAST_COMMAND_NAMES,
   handleAdminBroadcastCommand,
   handleBroadcastCallbackQuery,
@@ -170,14 +177,13 @@ function buildWebsiteKeyboard(botUsername: string | null, includeQuickNav = fals
   if (webUrl) {
     rows.push([{ text: 'Open KRISH GROUP RANKING PRO', url: webUrl }]);
   }
-  if (botUsername && /^[a-zA-Z0-9_]{3,64}$/.test(botUsername)) {
-    rows.push([
-      {
-        text: `Add @${botUsername} to a Group`,
-        url: `https://t.me/${botUsername}?startgroup=true`,
-      },
-    ]);
-  }
+  const safeUsername = resolveSafeBotUsername(botUsername);
+  rows.push([
+    {
+      text: `Add @${safeUsername} to a Group`,
+      url: getBotInviteUrl(safeUsername),
+    },
+  ]);
 
   return rows.length > 0 ? { inline_keyboard: rows } : undefined;
 }
@@ -534,7 +540,7 @@ function buildHelpCategoryText(category: string, isAdmin: boolean, botUsername: 
   const lines = [
     '<b>KRISH GROUP RANKING PRO — Command Guide</b>',
     '',
-    '<b>Basic:</b> <code>/start</code> · <code>/help</code> · <code>/menu</code> · <code>/profile</code> · <code>/settings</code>',
+    '<b>Basic:</b> <code>/start</code> · <code>/help</code> · <code>/invite</code> · <code>/menu</code> · <code>/profile</code> · <code>/settings</code>',
     '<b>Krish AI Chat (Hindi &amp; English):</b> Type <code>Krish</code> · <code>/ai</code> · <code>/reset</code> · <code>/stop</code> · <code>/clearai</code>',
     '<b>Ranking:</b> <code>/leaderboard</code> · <code>/top</code> · <code>/top10</code>..<code>/top100</code> · <code>/rank</code> · <code>/myrank</code> · <code>/grouprank</code> · <code>/points</code> · <code>/score</code> · <code>/rankhistory</code> · <code>/dailytop</code> · <code>/weeklytop</code> · <code>/monthlytop</code> · <code>/countrytop</code> · <code>/compare</code> · <code>/refreshrank</code>',
     '<b>Tag System:</b> <code>/tagall</code> · <code>/tagadmins</code> · <code>/tagowner</code> · <code>/tagonline</code> · <code>/tagstop</code> · <code>/cancel</code> · <code>/tagstatus</code> · <code>/taghelp</code>',
@@ -549,7 +555,7 @@ function buildHelpCategoryText(category: string, isAdmin: boolean, botUsername: 
 
   if (isAdmin) {
     lines.push(
-      '<b>Admin:</b> <code>/admin</code> · <code>/users</code> · <code>/addadmin</code> · <code>/removeadmin</code> · <code>/maintenance</code> · <code>/backup</code> · <code>/logs</code> · <code>/system</code> · <code>/webhook</code>'
+      '<b>Admin:</b> <code>/admin</code> · <code>/users</code> · <code>/growthstats</code> · <code>/addadmin</code> · <code>/removeadmin</code> · <code>/maintenance</code> · <code>/backup</code> · <code>/logs</code> · <code>/system</code> · <code>/webhook</code>'
     );
   }
 
@@ -560,7 +566,8 @@ function buildHelpCategoryText(category: string, isAdmin: boolean, botUsername: 
   return lines.join('\n');
 }
 
-function buildHelpKeyboard() {
+function buildHelpKeyboard(botUsername?: string | null) {
+  const safeUsername = resolveSafeBotUsername(botUsername);
   return {
     inline_keyboard: [
       [
@@ -577,6 +584,12 @@ function buildHelpKeyboard() {
         { text: 'Reports', callback_data: 'menu:help:reports' },
         { text: 'Open Leaderboard', callback_data: 'lb:a:10:1:' },
         { text: 'Main Menu', callback_data: 'menu:open' },
+      ],
+      [
+        {
+          text: `Add @${safeUsername} to a Group`,
+          url: getBotInviteUrl(safeUsername),
+        },
       ],
     ],
   };
@@ -1056,6 +1069,24 @@ export async function handleTelegramCommandUpdate(params: {
     };
   }
 
+  // 3b-growth. Route Add-to-Group & Growth Center commands (/invite, /growthstats)
+  if (GROWTH_COMMAND_NAMES.has(parsed.command)) {
+    const res = await handleGrowthBotCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      args: parsed.args,
+      message: params.message,
+    });
+    return {
+      isCommand: true,
+      handled: res.handled,
+      failed: res.failed,
+      reason: res.reason,
+      command: res.command,
+      replyMessageId: res.replyMessageId,
+    };
+  }
+
   // 3c. Route Upgraded Admin & Group Management commands (15: /admins, /promote, /demote, /adminhelp, /kick, /ban, /unban, /resetwarn, /purge, /pin, /unpin, /antilink, /filter, /filters, /info)
   if (GROUP_MGMT_UPGRADE_COMMAND_NAMES.has(parsed.command)) {
     const res = await handleGroupManagementUpgradeCommand({
@@ -1095,6 +1126,8 @@ export async function handleTelegramCommandUpdate(params: {
       replyMessageId: res.replyMessageId,
     };
   }
+
+
 
   // 4. Handle all remaining 49 Basic, Ranking, Group Mgmt, Channel Mgmt, Rewards, Reports & Updates commands
   const chat = params.message.chat;
@@ -1187,7 +1220,7 @@ export async function handleTelegramCommandUpdate(params: {
         );
         const category = args[0] || 'all';
         replyText = buildHelpCategoryText(category, actor.isAdmin, botUsername);
-        replyMarkup = buildHelpKeyboard();
+        replyMarkup = buildHelpKeyboard(botUsername);
         break;
       }
 
@@ -3177,6 +3210,8 @@ export async function handleTelegramCallbackQuery(
     return await handleMusicCallbackQuery(callback);
   }
 
+
+
   const chatId = callback.message?.chat.id;
   const messageId = callback.message?.message_id;
 
@@ -3318,7 +3353,7 @@ export async function handleTelegramCallbackQuery(
         messageId,
         parseMode: 'HTML',
         text: buildHelpCategoryText(sub, actor.isAdmin, botInfo?.username || null),
-        replyMarkup: buildHelpKeyboard(),
+        replyMarkup: buildHelpKeyboard(botInfo?.username || null),
       });
       await answerTelegramCallbackQuery(callback.id, `Help: ${sub}`);
       return { handled: true, reason: `menu_help:${sub}` };

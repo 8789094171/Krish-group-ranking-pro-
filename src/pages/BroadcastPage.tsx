@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertOctagon,
+  AlertTriangle,
   CheckCircle2,
   Download,
   Eye,
@@ -17,6 +18,7 @@ import {
   Square,
   Trash2,
   Upload,
+  UserCheck,
   Users,
   XCircle,
 } from 'lucide-react';
@@ -53,7 +55,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
   onOpenConnect,
 }) => {
   const { user, profile, getIdToken } = useAuth();
-  const [targetType, setTargetType] = useState<'group' | 'channel'>('group');
+  const [targetType, setTargetType] = useState<'group' | 'channel' | 'user'>('group');
   const [overview, setOverview] = useState<BroadcastOverviewResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -179,11 +181,19 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
         .filter((b) => b.text.trim() && b.url.trim())
         .map((b) => [{ text: b.text.trim(), url: b.url.trim() }]);
 
+      const effectiveSelectionMode = targetType === 'user' ? 'all' : selectionMode;
+      const defaultTitle =
+        targetType === 'group'
+          ? 'Group Broadcast'
+          : targetType === 'channel'
+            ? 'Channel Broadcast'
+            : 'User Broadcast';
+
       const payload: Record<string, unknown> = {
-        title: title.trim() || `${targetType === 'group' ? 'Group' : 'Channel'} Broadcast`,
+        title: title.trim() || defaultTitle,
         targetType,
-        selectionMode,
-        destinationIds: selectionMode === 'selected' ? selectedIds : undefined,
+        selectionMode: effectiveSelectionMode,
+        destinationIds: effectiveSelectionMode === 'selected' ? selectedIds : undefined,
         messageType,
         textContent: textContent.trim(),
         mediaSource: messageType === 'text' ? null : mediaSource || (mediaRef ? 'file_id' : null),
@@ -191,7 +201,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
         mediaFilename,
         mediaMimeType,
         inlineButtons: validButtons.length > 0 ? validButtons : undefined,
-        pinMessage,
+        pinMessage: targetType === 'user' ? false : pinMessage,
         dryRun,
         scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : null,
       };
@@ -259,6 +269,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
   const handleEmergencyStop = async () => {
     if (!user || profile?.role !== 'admin') return;
     setActionBusy('emergency');
+    setError(null);
     try {
       const token = await getIdToken();
       await apiRequest('/api/admin/broadcast/emergency-stop', { method: 'POST', token });
@@ -276,18 +287,20 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
     return (
       <div className="space-y-6">
         <IntegrationBanner integration={integration} maintenanceMode={maintenanceMode} />
-        <div className="mx-auto max-w-lg rounded-2xl border border-neutral-200 bg-white p-8 text-center">
-          <Megaphone className="mx-auto h-10 w-10 text-red-600" />
-          <h1 className="mt-3 font-display text-lg font-bold text-neutral-900">
+        <div className="mx-auto max-w-lg rounded-2xl border border-white/10 bg-[#09090c] p-8 text-center text-white shadow-xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-red-500/40 bg-red-600/15 text-red-500">
+            <Megaphone className="h-6 w-6" />
+          </div>
+          <h1 className="mt-4 font-display text-lg font-bold text-white">
             Authorized Telegram Broadcast Center
           </h1>
-          <p className="mt-1 text-xs leading-relaxed text-neutral-600">
-            Sign in to broadcast text, media, and inline buttons strictly to your own connected Telegram groups and channels with live dry-run, scheduling, delivery reports, and retry support.
+          <p className="mt-1.5 text-xs leading-relaxed text-neutral-300">
+            Sign in to broadcast text, media, and inline buttons strictly to your own connected Telegram groups, channels, and authorized bot users with dry-run validation, scheduling, delivery reports, and retry support.
           </p>
           <button
             type="button"
             onClick={onNavigateAuth}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-red-700"
+            className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-red-700"
           >
             <LogIn className="h-3.5 w-3.5" />
             Sign In to Open Broadcast Center
@@ -297,45 +310,69 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
     );
   }
 
+  const isAdmin = profile?.role === 'admin';
   const activeDestinations =
     targetType === 'group' ? overview?.groups || [] : overview?.channels || [];
+  const eligibleTargetCount =
+    targetType === 'user' ? (overview?.usersCount ?? 0) : activeDestinations.length;
   const filteredJobs = (overview?.jobs || []).filter((j) => j.targetType === targetType);
-  const isAdmin = profile?.role === 'admin';
+
+  const userJobsStats = {
+    totalJobs: (overview?.jobs || []).filter((j) => j.targetType === 'user').length,
+    sentDeliveries: (overview?.jobs || [])
+      .filter((j) => j.targetType === 'user' && !j.dryRun)
+      .reduce((acc, j) => acc + j.sentCount, 0),
+    failedDeliveries: (overview?.jobs || [])
+      .filter((j) => j.targetType === 'user')
+      .reduce((acc, j) => acc + j.failedCount, 0),
+    dryRunValidated: (overview?.jobs || [])
+      .filter((j) => j.targetType === 'user' && j.dryRun)
+      .reduce((acc, j) => acc + j.sentCount, 0),
+  };
+
+  const currentStats =
+    targetType === 'group'
+      ? overview?.stats.groups
+      : targetType === 'channel'
+        ? overview?.stats.channels
+        : userJobsStats;
 
   return (
     <div className="space-y-6">
       <IntegrationBanner integration={integration} maintenanceMode={maintenanceMode} />
 
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-white/10 bg-[#09090c] p-5 text-white shadow-xl">
         <div>
-          <p className="text-xs font-bold tracking-wider text-red-600 uppercase">
+          <p className="font-mono text-xs font-bold tracking-wider text-red-500 uppercase">
             {isAdmin ? 'Platform Admin Broadcast Engine' : 'Authorized Owner Broadcast Center'}
           </p>
-          <h1 className="font-display text-2xl font-bold text-neutral-900">
+          <h1 className="mt-1 font-display text-2xl font-bold text-white">
             Real Telegram Broadcast Center
           </h1>
-          <p className="text-xs text-neutral-500">
+          <p className="mt-1 text-xs text-neutral-400">
             {isAdmin
-              ? 'Full access to all verified groups and channels.'
+              ? 'Real Telegram API delivery across verified groups, channels, and active bot users with rate-limit backoff.'
               : `Scoped strictly to your connected groups & channels · Daily quota: ${overview?.usedToday ?? 0}/${overview?.permissions?.dailyBroadcastLimit ?? 10}.`}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onOpenConnect(targetType)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add {targetType === 'group' ? 'Group' : 'Channel'}
-          </button>
+          {targetType !== 'user' && (
+            <button
+              type="button"
+              onClick={() => onOpenConnect(targetType)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/45 bg-red-600/15 px-3 py-2 text-xs font-semibold text-red-200 transition hover:bg-red-600/30"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add {targetType === 'group' ? 'Group' : 'Channel'}
+            </button>
+          )}
           <button
             type="button"
             onClick={loadOverview}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/15"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -345,7 +382,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
               type="button"
               onClick={handleEmergencyStop}
               disabled={actionBusy === 'emergency'}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-neutral-900 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
             >
               <AlertOctagon className="h-3.5 w-3.5" />
               Emergency Stop
@@ -354,8 +391,12 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
         </div>
       </div>
 
-      {/* Separate Group Broadcast vs Channel Broadcast Switcher */}
-      <div className="grid grid-cols-2 gap-3 rounded-xl border border-neutral-200 bg-white p-1.5">
+      {/* Group / Channel / Admin User Broadcast Switcher */}
+      <div
+        className={`grid gap-2 rounded-xl border border-white/10 bg-[#09090c] p-1.5 ${
+          isAdmin ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2'
+        }`}
+      >
         <button
           type="button"
           onClick={() => {
@@ -364,8 +405,8 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
           }}
           className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold transition-colors ${
             targetType === 'group'
-              ? 'bg-red-600 text-white shadow-xs'
-              : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900'
+              ? 'bg-red-600 text-white shadow-sm'
+              : 'text-neutral-300 hover:bg-white/5 hover:text-white'
           }`}
         >
           <Users className="h-4 w-4" />
@@ -379,63 +420,79 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
           }}
           className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold transition-colors ${
             targetType === 'channel'
-              ? 'bg-red-600 text-white shadow-xs'
-              : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900'
+              ? 'bg-red-600 text-white shadow-sm'
+              : 'text-neutral-300 hover:bg-white/5 hover:text-white'
           }`}
         >
           <Radio className="h-4 w-4" />
           Channel Broadcast ({overview?.channels.length ?? 0} verified)
         </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => {
+              setTargetType('user');
+              setSelectedIds([]);
+              setSelectionMode('all');
+            }}
+            className={`flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-bold transition-colors ${
+              targetType === 'user'
+                ? 'bg-red-600 text-white shadow-sm'
+                : 'text-neutral-300 hover:bg-white/5 hover:text-white'
+            }`}
+          >
+            <UserCheck className="h-4 w-4" />
+            User Broadcast ({overview?.usersCount ?? 0} active)
+          </button>
+        )}
       </div>
 
       {/* Delivery KPIs */}
-      {overview && (
-        <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <div className="rounded-xl border border-neutral-200 bg-white p-4">
-            <p className="text-[11px] font-semibold text-neutral-500">
-              {targetType === 'group' ? 'Group Jobs' : 'Channel Jobs'}
-            </p>
-            <p className="mt-1 font-display text-2xl font-bold text-neutral-900 tabular-nums">
+      {overview && currentStats && (
+        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-xl border border-white/10 bg-[#09090c] p-4 text-white">
+            <p className="text-[11px] font-semibold text-neutral-400">
               {targetType === 'group'
-                ? overview.stats.groups.totalJobs
-                : overview.stats.channels.totalJobs}
+                ? 'Group Jobs'
+                : targetType === 'channel'
+                  ? 'Channel Jobs'
+                  : 'User Jobs'}
             </p>
-          </div>
-          <div className="rounded-xl border border-neutral-200 bg-white p-4">
-            <p className="text-[11px] font-semibold text-neutral-500">Delivered</p>
-            <p className="mt-1 font-display text-2xl font-bold text-emerald-700 tabular-nums">
-              {targetType === 'group'
-                ? overview.stats.groups.sentDeliveries
-                : overview.stats.channels.sentDeliveries}
+            <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
+              {currentStats.totalJobs}
             </p>
           </div>
-          <div className="rounded-xl border border-neutral-200 bg-white p-4">
-            <p className="text-[11px] font-semibold text-neutral-500">Failed Deliveries</p>
-            <p className="mt-1 font-display text-2xl font-bold text-red-600 tabular-nums">
-              {targetType === 'group'
-                ? overview.stats.groups.failedDeliveries
-                : overview.stats.channels.failedDeliveries}
+          <div className="rounded-xl border border-white/10 bg-[#09090c] p-4 text-white">
+            <p className="text-[11px] font-semibold text-neutral-400">Delivered</p>
+            <p className="mt-1 font-display text-2xl font-bold text-emerald-400 tabular-nums">
+              {currentStats.sentDeliveries}
             </p>
           </div>
-          <div className="rounded-xl border border-neutral-200 bg-white p-4">
-            <p className="text-[11px] font-semibold text-neutral-500">Dry-Run Validated</p>
-            <p className="mt-1 font-display text-2xl font-bold text-neutral-900 tabular-nums">
-              {targetType === 'group'
-                ? overview.stats.groups.dryRunValidated
-                : overview.stats.channels.dryRunValidated}
+          <div className="rounded-xl border border-white/10 bg-[#09090c] p-4 text-white">
+            <p className="text-[11px] font-semibold text-neutral-400">Failed Deliveries</p>
+            <p className="mt-1 font-display text-2xl font-bold text-red-500 tabular-nums">
+              {currentStats.failedDeliveries}
+            </p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-[#09090c] p-4 text-white">
+            <p className="text-[11px] font-semibold text-neutral-400">Dry-Run Validated</p>
+            <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
+              {currentStats.dryRunValidated}
             </p>
           </div>
         </section>
       )}
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
-          {error}
+        <div className="flex items-start gap-2 rounded-xl border border-red-500/45 bg-[#190a0c] px-4 py-3 text-xs text-red-200">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
+          <span>{error}</span>
         </div>
       )}
       {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
-          {notice}
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-[#081711] px-4 py-3 text-xs text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span>{notice}</span>
         </div>
       )}
 
@@ -443,26 +500,34 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <form
           onSubmit={handleCreateJob}
-          className="space-y-4 rounded-xl border border-neutral-200 bg-white p-6 lg:col-span-2"
+          className="space-y-4 rounded-2xl border border-white/10 bg-[#09090c] p-5 text-white lg:col-span-2"
         >
-          <h2 className="font-display text-base font-bold text-neutral-900">
-            {targetType === 'group' ? 'Compose Group Broadcast' : 'Compose Channel Broadcast'}
+          <h2 className="font-display text-base font-bold text-white">
+            {targetType === 'group'
+              ? 'Compose Group Broadcast'
+              : targetType === 'channel'
+                ? 'Compose Channel Broadcast'
+                : 'Compose User Broadcast (Bot DM)'}
           </h2>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-neutral-700">Campaign Title</label>
+              <label className="mb-1 block text-xs font-semibold text-neutral-300">
+                Campaign Title
+              </label>
               <input
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Weekly Announcement"
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs focus:border-red-600 focus:outline-none"
+                className="w-full rounded-lg border border-white/15 bg-[#111116] px-3 py-2 text-xs text-white placeholder:text-neutral-500 focus:border-red-500 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-neutral-700">Message Type</label>
+              <label className="mb-1 block text-xs font-semibold text-neutral-300">
+                Message Type
+              </label>
               <select
                 value={messageType}
                 onChange={(e) => {
@@ -471,7 +536,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                   setMediaRef('');
                   setMediaFilename(null);
                 }}
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-medium"
+                className="w-full rounded-lg border border-white/15 bg-[#111116] px-3 py-2 text-xs font-medium text-white focus:border-red-500 focus:outline-none"
               >
                 <option value="text">Text Message</option>
                 <option value="photo">Photo + Caption</option>
@@ -482,35 +547,44 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
           </div>
 
           {/* Destination Selection */}
-          <div className="rounded-lg border border-neutral-200 p-4 space-y-2.5">
+          <div className="space-y-2.5 rounded-xl border border-white/10 bg-[#111116] p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-bold text-neutral-800">
-                Target {targetType === 'group' ? 'Groups' : 'Channels'} ({activeDestinations.length} available)
+              <span className="text-xs font-bold text-white">
+                {targetType === 'user'
+                  ? `Active Bot Users (${overview?.usersCount ?? 0} reachable via DM)`
+                  : `Target ${targetType === 'group' ? 'Groups' : 'Channels'} (${activeDestinations.length} available)`}
               </span>
-              <div className="flex gap-2 text-xs">
-                <label className="flex items-center gap-1.5 font-medium">
-                  <input
-                    type="radio"
-                    checked={selectionMode === 'all'}
-                    onChange={() => setSelectionMode('all')}
-                    className="accent-red-600"
-                  />
-                  All Verified
-                </label>
-                <label className="flex items-center gap-1.5 font-medium">
-                  <input
-                    type="radio"
-                    checked={selectionMode === 'selected'}
-                    onChange={() => setSelectionMode('selected')}
-                    className="accent-red-600"
-                  />
-                  Selected Only
-                </label>
-              </div>
+              {targetType !== 'user' && (
+                <div className="flex gap-3 text-xs text-neutral-300">
+                  <label className="flex items-center gap-1.5 font-medium">
+                    <input
+                      type="radio"
+                      checked={selectionMode === 'all'}
+                      onChange={() => setSelectionMode('all')}
+                      className="accent-red-600"
+                    />
+                    All Verified
+                  </label>
+                  <label className="flex items-center gap-1.5 font-medium">
+                    <input
+                      type="radio"
+                      checked={selectionMode === 'selected'}
+                      onChange={() => setSelectionMode('selected')}
+                      className="accent-red-600"
+                    />
+                    Selected Only
+                  </label>
+                </div>
+              )}
             </div>
 
-            {activeDestinations.length === 0 ? (
-              <p className="text-xs text-red-700">
+            {targetType === 'user' ? (
+              <p className="text-xs text-neutral-400">
+                Sends directly to non-blocked Telegram users who have started the bot with{' '}
+                <code className="font-mono text-red-400">/start</code>. Blocked users are automatically marked and skipped.
+              </p>
+            ) : activeDestinations.length === 0 ? (
+              <p className="text-xs text-red-400">
                 No verified {targetType === 'group' ? 'groups' : 'channels'} connected to your account yet. Click Add{' '}
                 {targetType === 'group' ? 'Group' : 'Channel'} above first.
               </p>
@@ -523,7 +597,9 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                       <label
                         key={d.id}
                         className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs ${
-                          checked ? 'border-red-400 bg-red-50/60' : 'border-neutral-200'
+                          checked
+                            ? 'border-red-500/60 bg-red-600/15 text-white'
+                            : 'border-white/10 bg-[#09090c] text-neutral-300'
                         }`}
                       >
                         <input
@@ -536,7 +612,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                           }
                           className="accent-red-600"
                         />
-                        <span className="truncate font-medium text-neutral-800">{d.title}</span>
+                        <span className="truncate font-medium">{d.title}</span>
                       </label>
                     );
                   })}
@@ -547,12 +623,12 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
 
           {/* Media Upload / File ID */}
           {messageType !== 'text' && (
-            <div className="rounded-lg border border-neutral-200 bg-neutral-50/70 p-4 space-y-3">
+            <div className="space-y-3 rounded-xl border border-white/10 bg-[#111116] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-bold text-neutral-800 uppercase">
+                <span className="text-xs font-bold text-white uppercase">
                   Attach {messageType}
                 </span>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-red-500/45 bg-red-600/15 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-600/30">
                   <Upload className="h-3.5 w-3.5" />
                   {uploading ? 'Uploading…' : 'Upload File'}
                   <input
@@ -573,10 +649,10 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                   if (!mediaSource) setMediaSource('file_id');
                 }}
                 placeholder="Or paste a Telegram file_id or HTTPS media URL"
-                className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 font-mono text-xs focus:border-red-600 focus:outline-none"
+                className="w-full rounded-lg border border-white/15 bg-[#09090c] px-3 py-2 font-mono text-xs text-white placeholder:text-neutral-500 focus:border-red-500 focus:outline-none"
               />
               {mediaFilename && (
-                <p className="text-[11px] font-semibold text-emerald-700">
+                <p className="text-[11px] font-semibold text-emerald-400">
                   Uploaded: {mediaFilename}
                 </p>
               )}
@@ -585,7 +661,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
 
           {/* Message Body */}
           <div>
-            <label className="mb-1 block text-xs font-semibold text-neutral-700">
+            <label className="mb-1 block text-xs font-semibold text-neutral-300">
               {messageType === 'text' ? 'Message Text' : 'Media Caption'}
             </label>
             <textarea
@@ -594,18 +670,18 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
               value={textContent}
               onChange={(e) => setTextContent(e.target.value)}
               placeholder="Write your announcement clearly…"
-              className="w-full rounded-lg border border-neutral-300 p-3 text-xs leading-relaxed focus:border-red-600 focus:outline-none"
+              className="w-full rounded-lg border border-white/15 bg-[#111116] p-3 text-xs leading-relaxed text-white placeholder:text-neutral-500 focus:border-red-500 focus:outline-none"
             />
           </div>
 
           {/* Inline URL Buttons */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-neutral-700">Inline URL Buttons</span>
+              <span className="text-xs font-semibold text-neutral-300">Inline URL Buttons</span>
               <button
                 type="button"
                 onClick={() => setButtons((prev) => [...prev, { text: '', url: 'https://' }])}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-red-400 hover:text-red-300"
               >
                 <Plus className="h-3.5 w-3.5" /> Add Button
               </button>
@@ -621,7 +697,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                       prev.map((item, idx) => (idx === i ? { ...item, text: e.target.value } : item))
                     )
                   }
-                  className="rounded-lg border border-neutral-300 px-3 py-1.5 text-xs sm:col-span-2"
+                  className="rounded-lg border border-white/15 bg-[#111116] px-3 py-1.5 text-xs text-white sm:col-span-2"
                 />
                 <input
                   type="url"
@@ -632,12 +708,12 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                       prev.map((item, idx) => (idx === i ? { ...item, url: e.target.value } : item))
                     )
                   }
-                  className="rounded-lg border border-neutral-300 px-3 py-1.5 font-mono text-xs sm:col-span-2"
+                  className="rounded-lg border border-white/15 bg-[#111116] px-3 py-1.5 font-mono text-xs text-white sm:col-span-2"
                 />
                 <button
                   type="button"
                   onClick={() => setButtons((prev) => prev.filter((_, idx) => idx !== i))}
-                  className="inline-flex items-center justify-center rounded-lg border border-neutral-200 text-neutral-500 hover:bg-red-50 hover:text-red-600"
+                  className="inline-flex items-center justify-center rounded-lg border border-white/15 bg-white/5 text-neutral-400 hover:border-red-500/50 hover:text-red-400"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -646,32 +722,36 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
           </div>
 
           {/* Delivery Options */}
-          <div className="grid grid-cols-1 gap-3 border-t border-neutral-100 pt-3 sm:grid-cols-3">
-            <label className="flex items-center gap-2 text-xs font-medium text-neutral-700">
+          <div className="grid grid-cols-1 gap-3 border-t border-white/10 pt-3 sm:grid-cols-3">
+            <label className="flex items-center gap-2 text-xs font-medium text-neutral-300">
               <input
                 type="checkbox"
                 checked={dryRun}
                 onChange={(e) => setDryRun(e.target.checked)}
                 className="h-4 w-4 accent-red-600"
               />
-              Dry Run (Validate permissions only)
+              Dry Run (Validate first)
             </label>
-            <label className="flex items-center gap-2 text-xs font-medium text-neutral-700">
-              <input
-                type="checkbox"
-                checked={pinMessage}
-                onChange={(e) => setPinMessage(e.target.checked)}
-                className="h-4 w-4 accent-red-600"
-              />
-              Pin where permitted
-            </label>
+            {targetType !== 'user' ? (
+              <label className="flex items-center gap-2 text-xs font-medium text-neutral-300">
+                <input
+                  type="checkbox"
+                  checked={pinMessage}
+                  onChange={(e) => setPinMessage(e.target.checked)}
+                  className="h-4 w-4 accent-red-600"
+                />
+                Pin where permitted
+              </label>
+            ) : (
+              <div className="text-[11px] text-neutral-500">Pinning disabled for DMs</div>
+            )}
             <div>
               <input
                 type="datetime-local"
                 value={scheduledFor}
                 onChange={(e) => setScheduledFor(e.target.value)}
                 aria-label="Schedule broadcast time"
-                className="w-full rounded-lg border border-neutral-300 px-2.5 py-1.5 text-xs"
+                className="w-full rounded-lg border border-white/15 bg-[#111116] px-2.5 py-1.5 text-xs text-white"
               />
             </div>
           </div>
@@ -679,8 +759,8 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
           <div className="flex justify-end pt-1">
             <button
               type="submit"
-              disabled={creating || activeDestinations.length === 0}
-              className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              disabled={creating || eligibleTargetCount === 0}
+              className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
               {creating ? 'Preparing…' : 'Create & Preview Broadcast'}
@@ -689,23 +769,28 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
         </form>
 
         {/* Live Message Preview */}
-        <div className="rounded-xl border border-neutral-200 bg-white p-5">
+        <div className="rounded-2xl border border-white/10 bg-[#09090c] p-5 text-white">
           <div className="mb-3 flex items-center gap-2">
-            <Eye className="h-4 w-4 text-red-600" />
-            <h2 className="font-display text-base font-bold text-neutral-900">Telegram Preview</h2>
+            <Eye className="h-4 w-4 text-red-500" />
+            <h2 className="font-display text-base font-bold text-white">Telegram Preview</h2>
           </div>
 
-          <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
-            <p className="text-[11px] font-bold text-red-600 uppercase">
-              {targetType === 'group' ? 'Group Message' : 'Channel Post'} · {messageType}
+          <div className="rounded-xl border border-white/10 bg-[#111116] p-4">
+            <p className="font-mono text-[11px] font-bold text-red-400 uppercase">
+              {targetType === 'group'
+                ? 'Group Message'
+                : targetType === 'channel'
+                  ? 'Channel Post'
+                  : 'Direct User Message'}{' '}
+              · {messageType}
               {dryRun ? ' · DRY RUN' : ' · LIVE'}
             </p>
             {messageType !== 'text' && (
-              <div className="mt-2 rounded-lg border border-dashed border-neutral-300 bg-white px-3 py-4 text-center font-mono text-[11px] text-neutral-500">
+              <div className="mt-2 rounded-lg border border-dashed border-white/20 bg-[#09090c] px-3 py-4 text-center font-mono text-[11px] text-neutral-400">
                 [{messageType.toUpperCase()}: {mediaFilename || mediaRef || 'No media attached'}]
               </div>
             )}
-            <p className="mt-2.5 whitespace-pre-wrap text-xs leading-relaxed text-neutral-900">
+            <p className="mt-2.5 whitespace-pre-wrap text-xs leading-relaxed text-neutral-100">
               {textContent || 'Your broadcast message preview appears here…'}
             </p>
             {buttons.filter((b) => b.text.trim()).length > 0 && (
@@ -715,7 +800,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                   .map((b, idx) => (
                     <div
                       key={idx}
-                      className="rounded-lg border border-red-200 bg-white py-1.5 text-center text-xs font-semibold text-red-700"
+                      className="rounded-lg border border-red-500/45 bg-red-600/15 py-1.5 text-center text-xs font-semibold text-red-200"
                     >
                       {b.text} ↗
                     </div>
@@ -728,33 +813,39 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
 
       {/* Job History + Selected Job Controls & Failed Retry */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-display text-base font-bold text-neutral-900">
-            {targetType === 'group' ? 'Group Broadcast History' : 'Channel Broadcast History'}
+        <div className="rounded-2xl border border-white/10 bg-[#09090c] p-5 text-white">
+          <h2 className="mb-3 font-display text-base font-bold text-white">
+            {targetType === 'group'
+              ? 'Group Broadcast History'
+              : targetType === 'channel'
+                ? 'Channel Broadcast History'
+                : 'User Broadcast History'}
           </h2>
           {filteredJobs.length === 0 ? (
-            <p className="text-xs text-neutral-500">No {targetType} broadcast jobs yet.</p>
+            <p className="text-xs text-neutral-400">No {targetType} broadcast jobs yet.</p>
           ) : (
-            <div className="divide-y divide-neutral-100">
+            <div className="divide-y divide-white/10">
               {filteredJobs.map((job) => (
                 <button
                   key={job.id}
                   type="button"
                   onClick={() => setSelectedJobId(job.id)}
-                  className={`flex w-full items-center justify-between gap-3 py-3 text-left ${
-                    selectedJobId === job.id ? 'bg-red-50/60 px-2 rounded-lg' : 'hover:bg-neutral-50'
+                  className={`flex w-full items-center justify-between gap-3 py-3 text-left transition ${
+                    selectedJobId === job.id
+                      ? 'rounded-lg bg-red-600/15 px-2.5'
+                      : 'hover:bg-white/[0.03] px-1'
                   }`}
                 >
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-bold text-neutral-900">
+                    <p className="truncate text-xs font-bold text-white">
                       #{job.id} · {job.title}
                     </p>
-                    <p className="mt-0.5 font-mono text-[11px] text-neutral-500 tabular-nums">
+                    <p className="mt-0.5 font-mono text-[11px] text-neutral-400 tabular-nums">
                       {job.sentCount}/{job.totalRecipients} sent · {job.failedCount} failed
                       {job.dryRun ? ' · DRY-RUN' : ''}
                     </p>
                   </div>
-                  <span className="shrink-0 font-mono text-[11px] font-bold text-red-700 uppercase">
+                  <span className="shrink-0 font-mono text-[11px] font-bold text-red-400 uppercase">
                     {job.status}
                   </span>
                 </button>
@@ -764,30 +855,35 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
         </div>
 
         {/* Selected Job Inspector */}
-        <div className="rounded-xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-display text-base font-bold text-neutral-900">
-            Delivery Inspector & Controls
+        <div className="rounded-2xl border border-white/10 bg-[#09090c] p-5 text-white">
+          <h2 className="mb-3 font-display text-base font-bold text-white">
+            Delivery Inspector &amp; Controls
           </h2>
 
           {!jobDetail ? (
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-neutral-400">
               Select a broadcast job from the history list to confirm delivery, pause/resume/stop, retry failed deliveries, or export CSV.
             </p>
           ) : (
             <div className="space-y-4">
-              <div className="rounded-lg border border-neutral-200 bg-neutral-50 p-3.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-neutral-900">
+              <div className="rounded-xl border border-white/10 bg-[#111116] p-3.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-white">
                     Job #{jobDetail.job.id} · {jobDetail.job.title}
                   </span>
-                  <span className="font-mono font-bold text-red-600 uppercase">
+                  <span className="font-mono font-bold text-red-400 uppercase">
                     {jobDetail.job.status}
                   </span>
                 </div>
-                <p className="mt-1 text-neutral-600 tabular-nums">
+                <p className="mt-1 text-neutral-300 tabular-nums">
                   {jobDetail.job.sentCount} sent · {jobDetail.job.failedCount} failed ·{' '}
                   {jobDetail.job.totalRecipients} total
                 </p>
+                {jobDetail.job.lastError && (
+                  <p className="mt-1 font-mono text-[11px] text-red-400">
+                    {jobDetail.job.lastError}
+                  </p>
+                )}
               </div>
 
               {/* Action Controls */}
@@ -798,7 +894,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                       type="button"
                       disabled={Boolean(actionBusy)}
                       onClick={() => runJobAction(jobDetail.job.id, 'confirm', { dryRun: false })}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                     >
                       <Send className="h-3.5 w-3.5" /> Confirm Live Send
                     </button>
@@ -806,9 +902,9 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                       type="button"
                       disabled={Boolean(actionBusy)}
                       onClick={() => runJobAction(jobDetail.job.id, 'confirm', { dryRun: true })}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15 disabled:opacity-50"
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Run Dry-Run
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Run Dry-Run
                     </button>
                   </>
                 )}
@@ -817,7 +913,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                   <button
                     type="button"
                     onClick={() => runJobAction(jobDetail.job.id, 'pause')}
-                    className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800"
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15"
                   >
                     <Pause className="h-3.5 w-3.5" /> Pause
                   </button>
@@ -827,7 +923,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                   <button
                     type="button"
                     onClick={() => runJobAction(jobDetail.job.id, 'resume')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
+                    className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
                   >
                     <Play className="h-3.5 w-3.5" /> Resume
                   </button>
@@ -837,7 +933,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                   <button
                     type="button"
                     onClick={() => runJobAction(jobDetail.job.id, 'stop')}
-                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700"
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/45 bg-red-600/20 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-600/35"
                   >
                     <Square className="h-3.5 w-3.5" /> Stop
                   </button>
@@ -847,7 +943,7 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                   <button
                     type="button"
                     onClick={() => runJobAction(jobDetail.job.id, 'cancel')}
-                    className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700"
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/45 bg-red-600/20 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-600/35"
                   >
                     <XCircle className="h-3.5 w-3.5" /> Cancel
                   </button>
@@ -859,49 +955,54 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                       type="button"
                       disabled={Boolean(actionBusy)}
                       onClick={() => runJobAction(jobDetail.job.id, 'retry')}
-                      className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
+                      className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                     >
                       <RotateCcw className="h-3.5 w-3.5" /> Retry Failed ({jobDetail.job.failedCount})
                     </button>
                   )}
 
-                {jobDetail.job.sentCount > 0 && !jobDetail.job.dryRun && (
-                  <button
-                    type="button"
-                    onClick={() => runJobAction(jobDetail.job.id, 'pin')}
-                    className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800"
-                  >
-                    <Pin className="h-3.5 w-3.5" /> Pin Sent
-                  </button>
-                )}
+                {jobDetail.job.sentCount > 0 &&
+                  !jobDetail.job.dryRun &&
+                  jobDetail.job.targetType !== 'user' && (
+                    <button
+                      type="button"
+                      onClick={() => runJobAction(jobDetail.job.id, 'pin')}
+                      className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15"
+                    >
+                      <Pin className="h-3.5 w-3.5" /> Pin Sent
+                    </button>
+                  )}
 
                 <button
                   type="button"
                   onClick={() => handleExportJobCsv(jobDetail.job.id)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800"
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15"
                 >
                   <Download className="h-3.5 w-3.5" /> Export CSV
                 </button>
               </div>
 
               {/* Recipient Breakdown */}
-              <div className="max-h-60 overflow-y-auto divide-y divide-neutral-100 rounded-lg border border-neutral-200">
+              <div className="max-h-60 divide-y divide-white/10 overflow-y-auto rounded-xl border border-white/10 bg-[#111116]">
                 {jobDetail.recipients.map((r) => (
-                  <div key={r.id} className="flex items-start justify-between gap-2 px-3 py-2 text-xs">
+                  <div
+                    key={r.id}
+                    className="flex items-start justify-between gap-2 px-3 py-2.5 text-xs"
+                  >
                     <div className="min-w-0">
-                      <p className="truncate font-semibold text-neutral-900">{r.destinationTitle}</p>
-                      <p className="font-mono text-[10px] text-neutral-500">{r.telegramChatId}</p>
+                      <p className="truncate font-semibold text-white">{r.destinationTitle}</p>
+                      <p className="font-mono text-[10px] text-neutral-400">{r.telegramChatId}</p>
                       {r.errorMessage && (
-                        <p className="mt-0.5 text-[11px] text-red-600">{r.errorMessage}</p>
+                        <p className="mt-0.5 text-[11px] text-red-400">{r.errorMessage}</p>
                       )}
                     </div>
                     <span
                       className={`shrink-0 font-mono text-[10px] font-bold uppercase ${
                         r.status === 'sent' || r.status === 'dry_run_ok'
-                          ? 'text-emerald-700'
+                          ? 'text-emerald-400'
                           : r.status === 'failed'
-                          ? 'text-red-600'
-                          : 'text-neutral-500'
+                            ? 'text-red-400'
+                            : 'text-neutral-400'
                       }`}
                     >
                       {r.status}

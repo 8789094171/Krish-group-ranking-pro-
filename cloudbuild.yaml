@@ -91,10 +91,13 @@ steps:
           --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_WEB_SERVICE}:$SHORT_SHA \
           --region=${_REGION} \
           --platform=managed \
+          --execution-environment=gen2 \
           --allow-unauthenticated \
           --cpu=1 \
           --memory=1Gi \
           --min-instances=1 \
+          --max-instances=5 \
+          --no-cpu-throttling \
           --port=8080 \
           $${EXTRA_SQL_ARGS} \
           --update-env-vars="NODE_ENV=production,MUSIC_WORKER_URL=$${WORKER_URL}" \

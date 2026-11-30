@@ -28,6 +28,7 @@ import {
   Wrench,
   XCircle,
 } from 'lucide-react';
+import { BotCommandAndTagPanel } from '../components/BotCommandAndTagPanel';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/api';
 import type {
@@ -224,23 +225,26 @@ export const BotsPage: React.FC<BotsPageProps> = ({
 
   if (!user) {
     return (
-      <div className="mx-auto max-w-xl rounded-2xl border border-neutral-200 bg-white p-8 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-red-50 text-red-600">
-          <Bot className="h-6 w-6" />
+      <div className="space-y-6">
+        <BotCommandAndTagPanel />
+        <div className="mx-auto max-w-xl rounded-2xl border border-white/10 bg-[#09090c] p-8 text-center text-white shadow-xl">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-red-500/40 bg-red-600/15 text-red-500">
+            <Bot className="h-6 w-6" />
+          </div>
+          <h1 className="mt-4 font-display text-xl font-bold text-white">
+            Real Auto Clone Network
+          </h1>
+          <p className="mt-2 text-xs leading-relaxed text-neutral-300">
+            Sign in to manage Member Tag tasks, register and auto-activate your own @BotFather Telegram bots on the shared KRISH GROUP RANKING PRO Central Bot Engine with isolated data, automatic command syncing, and live Telegram verification.
+          </p>
+          <button
+            type="button"
+            onClick={onNavigateAuth}
+            className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-red-700"
+          >
+            <LogIn className="h-3.5 w-3.5" /> Sign In to Bot &amp; Clone Manager
+          </button>
         </div>
-        <h1 className="mt-4 font-display text-xl font-bold text-neutral-900">
-          Real Auto Clone Network
-        </h1>
-        <p className="mt-2 text-xs leading-relaxed text-neutral-600">
-          Sign in to register and auto-activate your own @BotFather Telegram bots on the shared KRISH GROUP RANKING PRO Central Bot Engine with isolated data, automatic command syncing, live runtime controls, and real connection verification.
-        </p>
-        <button
-          type="button"
-          onClick={onNavigateAuth}
-          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-red-700"
-        >
-          <LogIn className="h-3.5 w-3.5" /> Sign In to Clone Manager
-        </button>
       </div>
     );
   }
@@ -606,20 +610,23 @@ export const BotsPage: React.FC<BotsPageProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Main Telegram Bot Live Health, Command Registry & Member Tag Controls */}
+      <BotCommandAndTagPanel />
+
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-white/10 bg-[#09090c] p-5 text-white shadow-lg">
         <div>
-          <p className="font-mono text-xs font-bold tracking-wider text-cyan-300 uppercase">
+          <p className="font-mono text-xs font-bold tracking-wider text-red-500 uppercase">
             {viewMode === 'clones'
               ? 'Real Auto Clone Network · Isolated Clones'
               : 'Multi-Bot Manager · Central Bot Engine'}
           </p>
-          <h1 className="font-display text-2xl font-bold text-neutral-900">
-            {viewMode === 'clones' ? 'Clone Bot Network' : 'Bot Manager'}
+          <h1 className="mt-1 font-display text-2xl font-bold text-white">
+            {viewMode === 'clones' ? 'Clone Bot Network' : 'Bot & Clone Manager'}
           </h1>
-          <p className="text-xs text-neutral-500">
+          <p className="mt-1 text-xs text-neutral-400">
             {viewMode === 'clones'
-              ? 'Deploy, start, stop, monitor, and configure independent Telegram Clone Bots with full 208-command parity and isolated per-clone logs.'
+              ? 'Deploy, start, stop, monitor, and configure independent Telegram Clone Bots with full command parity and isolated per-clone logs.'
               : 'Register @BotFather bots to automatically inherit the full KRISH GROUP RANKING PRO engine with real polling/webhook runtimes, isolated data, and live Telegram verification.'}
           </p>
         </div>
@@ -628,7 +635,7 @@ export const BotsPage: React.FC<BotsPageProps> = ({
             type="button"
             onClick={handleSyncAllClones}
             disabled={busy === 'sync-all' || bots.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
           >
             <Layers className={`h-3.5 w-3.5 ${busy === 'sync-all' ? 'animate-spin' : ''}`} />
             Sync All Clones
@@ -637,7 +644,7 @@ export const BotsPage: React.FC<BotsPageProps> = ({
             type="button"
             onClick={loadBots}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/15"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -646,14 +653,14 @@ export const BotsPage: React.FC<BotsPageProps> = ({
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
+        <div className="flex items-start gap-2 rounded-xl border border-red-500/45 bg-[#190a0c] px-4 py-3 text-xs text-red-200">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-500" />
           <span>{error}</span>
         </div>
       )}
       {notice && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-[#081711] px-4 py-3 text-xs text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{notice}</span>
         </div>
       )}

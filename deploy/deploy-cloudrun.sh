@@ -98,7 +98,7 @@ if [[ -n "${CLOUDSQL_INSTANCE}" ]]; then
   EXTRA_SQL_FLAGS+=("--add-cloudsql-instances=${CLOUDSQL_INSTANCE}")
 fi
 
-echo "==> Deploying main KRISH GROUP RANKING PRO backend wired to real MUSIC_WORKER_URL..."
+echo "==> Deploying main KRISH GROUP RANKING PRO backend (24/7 min-instances=1, always-on CPU)..."
 gcloud run deploy "${WEB_SERVICE}" \
   --project="${PROJECT_ID}" \
   --region="${REGION}" \
@@ -107,6 +107,8 @@ gcloud run deploy "${WEB_SERVICE}" \
   --execution-environment=gen2 \
   --allow-unauthenticated \
   --min-instances=1 \
+  --max-instances=5 \
+  --no-cpu-throttling \
   --cpu=1 \
   --memory=1Gi \
   --port=8080 \
@@ -128,9 +130,34 @@ gcloud run services update "${WORKER_SERVICE}" \
   --region="${REGION}" \
   --update-env-vars="BACKEND_CALLBACK_URL=${REAL_WEB_URL}"
 
+echo "==> Configuring Google Cloud Scheduler (1-minute managed background tick + webhook self-heal)..."
+gcloud services enable cloudscheduler.googleapis.com --project="${PROJECT_ID}"
+CRON_SECRET="$(gcloud secrets versions access latest --secret=krish-telegram-webhook-secret --project="${PROJECT_ID}")"
+if gcloud scheduler jobs describe krish-rank-pro-cron-tick --location="${REGION}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
+  gcloud scheduler jobs update http krish-rank-pro-cron-tick \
+    --location="${REGION}" \
+    --project="${PROJECT_ID}" \
+    --schedule="* * * * *" \
+    --uri="${REAL_WEB_URL}/api/internal/cron/tick" \
+    --http-method=POST \
+    --update-headers="X-Cron-Secret=${CRON_SECRET}"
+else
+  gcloud scheduler jobs create http krish-rank-pro-cron-tick \
+    --location="${REGION}" \
+    --project="${PROJECT_ID}" \
+    --schedule="* * * * *" \
+    --uri="${REAL_WEB_URL}/api/internal/cron/tick" \
+    --http-method=POST \
+    --headers="X-Cron-Secret=${CRON_SECRET}"
+fi
+
 echo "==> Final Live Verification:"
-echo "1. Web Health:       ${REAL_WEB_URL}/api/health"
-curl -sS "${REAL_WEB_URL}/api/health"; echo ""
-echo "2. Music VC Health:  ${REAL_WEB_URL}/api/music/voice/health"
+echo "1. Web Readiness:    ${REAL_WEB_URL}/api/ready"
+curl -sS "${REAL_WEB_URL}/api/ready"; echo ""
+echo "2. Webhook Self-Heal & Cron Tick:"
+curl -sS -X POST -H "X-Cron-Secret: ${CRON_SECRET}" "${REAL_WEB_URL}/api/internal/cron/tick"; echo ""
+echo "3. Integration Status:"
+curl -sS "${REAL_WEB_URL}/api/integration/status?refresh=true"; echo ""
+echo "4. Music VC Health:  ${REAL_WEB_URL}/api/music/voice/health"
 curl -sS "${REAL_WEB_URL}/api/music/voice/health"; echo ""
-echo "Deployment complete. Register your Telegram webhook in Admin Panel or via /api/telegram/webhook."
+echo "Deployment complete. Production Telegram webhook and 1-minute Cloud Scheduler cron tick are active."

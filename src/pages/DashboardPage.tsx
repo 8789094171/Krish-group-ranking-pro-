@@ -23,6 +23,7 @@ import {
   Users,
   Zap,
 } from 'lucide-react';
+import { GrowthCenterSection } from '../components/GrowthCenterSection';
 import { IntegrationBanner } from '../components/IntegrationBanner';
 import type { RouteKey } from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
@@ -1372,6 +1373,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             )}
           </div>
         )}
+      </div>
+
+      {/* Dedicated Growth Center Section (Add-Only) */}
+      <div className="pt-2">
+        <GrowthCenterSection onSelectGroup={onSelectGroup} />
       </div>
     </div>
   );
