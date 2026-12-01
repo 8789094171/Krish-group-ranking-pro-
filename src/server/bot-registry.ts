@@ -69,25 +69,87 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   {
     command: 'profile',
     category: 'basic',
-    description: 'View your linked account, groups & quota',
+    description: 'View your stats',
     access: 'public',
     showInUserMenu: true,
-    showInGroupMenu: false,
+    showInGroupMenu: true,
+    showInGroupAdminMenu: true,
+    showInAdminMenu: true,
+  },
+  {
+    command: 'mygifts',
+    category: 'rewards',
+    description: 'View your gifts',
+    access: 'public',
+    showInUserMenu: true,
+    showInGroupMenu: true,
+    showInGroupAdminMenu: true,
+    showInAdminMenu: true,
+  },
+  {
+    command: 'mytop',
+    category: 'ranking',
+    description: 'View your group rankings',
+    access: 'public',
+    showInUserMenu: true,
+    showInGroupMenu: true,
     showInGroupAdminMenu: true,
     showInAdminMenu: true,
   },
   {
     command: 'settings',
-    category: 'basic',
-    description: 'View account or current group settings',
-    access: 'public',
+    category: 'group',
+    description: 'Open the group settings',
+    access: 'group_admin',
     showInUserMenu: true,
     showInGroupMenu: false,
     showInGroupAdminMenu: true,
     showInAdminMenu: true,
   },
 
-  // 2. RANKING COMMANDS (18)
+  // 2. RANKING COMMANDS (22)
+  {
+    command: 'rankings',
+    category: 'ranking',
+    description: 'View the group leaderboard',
+    usage: '/rankings [group]',
+    access: 'public',
+    showInUserMenu: true,
+    showInGroupMenu: true,
+    showInGroupAdminMenu: true,
+    showInAdminMenu: true,
+  },
+  {
+    command: 'topgame',
+    category: 'ranking',
+    description: 'View the group points leaderboard',
+    usage: '/topgame [group]',
+    access: 'public',
+    showInUserMenu: true,
+    showInGroupMenu: true,
+    showInGroupAdminMenu: true,
+    showInAdminMenu: true,
+  },
+  {
+    command: 'topusers',
+    category: 'ranking',
+    description: 'View the global users leaderboard',
+    access: 'public',
+    showInUserMenu: true,
+    showInGroupMenu: true,
+    showInGroupAdminMenu: true,
+    showInAdminMenu: true,
+  },
+  {
+    command: 'topgroups',
+    category: 'ranking',
+    description: 'View the global groups leaderboard',
+    access: 'public',
+    showInUserMenu: true,
+    showInGroupMenu: true,
+    showInGroupAdminMenu: true,
+    showInAdminMenu: true,
+  },
   {
     command: 'rank',
     category: 'ranking',
@@ -307,11 +369,31 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   {
     command: 'groupstats',
     category: 'group',
-    description: 'Show detailed verified stats for a group',
+    description: 'View the group stats',
     usage: '/groupstats [group]',
-    access: 'public',
-    showInUserMenu: true,
-    showInGroupMenu: true,
+    access: 'group_admin',
+    showInUserMenu: false,
+    showInGroupMenu: false,
+    showInGroupAdminMenu: true,
+    showInAdminMenu: true,
+  },
+  {
+    command: 'hangman',
+    category: 'group',
+    description: 'Start the hangman game',
+    access: 'group_admin',
+    showInUserMenu: false,
+    showInGroupMenu: false,
+    showInGroupAdminMenu: true,
+    showInAdminMenu: true,
+  },
+  {
+    command: 'stophangman',
+    category: 'group',
+    description: 'Stop the hangman game',
+    access: 'group_admin',
+    showInUserMenu: false,
+    showInGroupMenu: false,
     showInGroupAdminMenu: true,
     showInAdminMenu: true,
   },
@@ -2359,71 +2441,6 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
     showInGroupAdminMenu: false,
     showInAdminMenu: true,
   },
-  {
-    command: 'games',
-    category: 'rewards',
-    description: 'Open Krish Gaming Center (50+ games)',
-    access: 'public',
-    showInUserMenu: true,
-    showInGroupMenu: true,
-    showInGroupAdminMenu: true,
-    showInAdminMenu: true,
-  },
-  {
-    command: 'game',
-    category: 'rewards',
-    description: 'Open Krish Gaming Center',
-    access: 'public',
-    showInUserMenu: false,
-    showInGroupMenu: true,
-    showInGroupAdminMenu: false,
-    showInAdminMenu: false,
-  },
-  {
-    command: 'gaming',
-    category: 'rewards',
-    description: 'Open Krish Gaming Center',
-    access: 'public',
-    showInUserMenu: false,
-    showInGroupMenu: true,
-    showInGroupAdminMenu: false,
-    showInAdminMenu: false,
-  },
-  {
-    command: 'gamehelp',
-    category: 'rewards',
-    description: 'View all 50 game commands guide',
-    access: 'public',
-    showInUserMenu: true,
-    showInGroupMenu: true,
-    showInGroupAdminMenu: true,
-    showInAdminMenu: true,
-  },
-  {
-    command: 'couple',
-    category: 'rewards',
-    description: 'Open Couple & Duo Zone Mini App',
-    access: 'public',
-    showInUserMenu: true,
-    showInGroupMenu: true,
-    showInGroupAdminMenu: true,
-    showInAdminMenu: true,
-  },
-  ...[
-    'couplequiz', 'compatibility', 'thisorthat', 'wouldyourather', 'emojistory', 'guessfavorite', 'couplebingo', 'finishsentence', 'memorymatch', 'duoquizrace', 'whoknowswhobetter', 'couplepersonality', 'samechoice', 'guessmyanswer', 'wholaughsfirst', 'couplewordbattle', 'couplepictionary', 'couplepuzzlerace', 'buildastory', 'ultimateduochamp',
-    'sudoku', 'wordscramble', 'numberguess', 'patternmemory', 'oddone', 'mastermind', 'codebreaker', 'tangram', 'spotthedifference', 'lighton', 'game2048', 'minesweeper', 'slidingpuzzle', 'wordsearch', 'crossword',
-    'snake', 'breakout', 'flappy', 'reaction', 'towerbuilder', 'mazerunner', 'colormatch', 'trafficescape', 'rocketlanding', 'basketball',
-    'gkquiz', 'geographyquiz', 'computerquiz', 'cricketquiz', 'teamquiz'
-  ].map((cmd) => ({
-    command: cmd,
-    category: 'rewards' as const,
-    description: `Play mini-game /${cmd} and earn XP rewards`,
-    access: 'public' as const,
-    showInUserMenu: false,
-    showInGroupMenu: true,
-    showInGroupAdminMenu: false,
-    showInAdminMenu: false,
-  })),
 ] as const;
 
 export const ALL_BOT_COMMAND_NAMES: ReadonlySet<string> = new Set(
@@ -2433,6 +2450,20 @@ export const ALL_BOT_COMMAND_NAMES: ReadonlySet<string> = new Set(
 export const ADMIN_COMMAND_NAMES: ReadonlySet<string> = new Set(
   BOT_COMMAND_REGISTRY.filter((c) => c.access === 'admin').map((c) => c.command)
 );
+
+const PRIORITY_MENU_COMMANDS: ReadonlySet<string> = new Set([
+  'rankings',
+  'topgame',
+  'topusers',
+  'topgroups',
+  'profile',
+  'mygifts',
+  'mytop',
+  'groupstats',
+  'hangman',
+  'stophangman',
+  'settings',
+]);
 
 export function getTelegramMenuCommandsForScope(
   scope: 'user' | 'group' | 'group_admin' | 'admin'
@@ -2444,14 +2475,25 @@ export function getTelegramMenuCommandsForScope(
     return spec.showInAdminMenu;
   });
 
-  // Ensure ALL admin commands appear inside Telegram's 100-command cap for admin private menus
+  // Deduplicate by command name just in case and prioritize core commands so Telegram's 100-command cap never drops them
+  const seen = new Set<string>();
+  const unique = filtered.filter((spec) => {
+    if (seen.has(spec.command)) return false;
+    seen.add(spec.command);
+    return true;
+  });
+
   const ordered =
     scope === 'admin'
       ? [
-          ...filtered.filter((s) => s.access === 'admin'),
-          ...filtered.filter((s) => s.access !== 'admin'),
+          ...unique.filter((s) => PRIORITY_MENU_COMMANDS.has(s.command)),
+          ...unique.filter((s) => !PRIORITY_MENU_COMMANDS.has(s.command) && s.access === 'admin'),
+          ...unique.filter((s) => !PRIORITY_MENU_COMMANDS.has(s.command) && s.access !== 'admin'),
         ]
-      : filtered;
+      : [
+          ...unique.filter((s) => PRIORITY_MENU_COMMANDS.has(s.command)),
+          ...unique.filter((s) => !PRIORITY_MENU_COMMANDS.has(s.command)),
+        ];
 
   return ordered.slice(0, 100).map((spec) => ({
     command: spec.command,

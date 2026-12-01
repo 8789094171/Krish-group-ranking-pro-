@@ -340,14 +340,40 @@ export async function countUserBroadcastJobsToday(userUid: string): Promise<numb
 // Group Management Settings & Real Health Checker
 // ============================================================
 
+const GROUP_SETTINGS_CACHE_TTL_MS = 30_000;
+const groupSettingsCache = new Map<
+  number,
+  { row: typeof groupSettings.$inferSelect; expiresAt: number }
+>();
+
+export function invalidateGroupSettingsCache(groupId?: number) {
+  if (typeof groupId === 'number') {
+    groupSettingsCache.delete(groupId);
+  } else {
+    groupSettingsCache.clear();
+  }
+}
+
 export async function getOrCreateGroupSettings(groupId: number) {
+  const now = Date.now();
+  const cached = groupSettingsCache.get(groupId);
+  if (cached && now < cached.expiresAt) {
+    return cached.row;
+  }
+
   const existing = await db
     .select()
     .from(groupSettings)
     .where(eq(groupSettings.groupId, groupId))
     .limit(1);
 
-  if (existing.length > 0) return existing[0];
+  if (existing.length > 0) {
+    groupSettingsCache.set(groupId, {
+      row: existing[0],
+      expiresAt: now + GROUP_SETTINGS_CACHE_TTL_MS,
+    });
+    return existing[0];
+  }
 
   const inserted = await db
     .insert(groupSettings)
@@ -355,12 +381,24 @@ export async function getOrCreateGroupSettings(groupId: number) {
     .onConflictDoNothing({ target: groupSettings.groupId })
     .returning();
 
-  if (inserted.length > 0) return inserted[0];
+  if (inserted.length > 0) {
+    groupSettingsCache.set(groupId, {
+      row: inserted[0],
+      expiresAt: Date.now() + GROUP_SETTINGS_CACHE_TTL_MS,
+    });
+    return inserted[0];
+  }
   const retry = await db
     .select()
     .from(groupSettings)
     .where(eq(groupSettings.groupId, groupId))
     .limit(1);
+  if (retry[0]) {
+    groupSettingsCache.set(groupId, {
+      row: retry[0],
+      expiresAt: Date.now() + GROUP_SETTINGS_CACHE_TTL_MS,
+    });
+  }
   return retry[0];
 }
 
@@ -378,6 +416,11 @@ export async function updateGroupSettings(
     deleteFloodMessages?: boolean;
     rulesText?: string;
     moderationLogEnabled?: boolean;
+    rankingEnabled?: boolean;
+    gamesEnabled?: boolean;
+    pointsPerMessage?: number;
+    gameRewardPoints?: number;
+    adminOnlyGames?: boolean;
   },
   updatedByUid?: string | null
 ) {
@@ -413,11 +456,34 @@ export async function updateGroupSettings(
       ...(typeof updates.moderationLogEnabled === 'boolean'
         ? { moderationLogEnabled: updates.moderationLogEnabled }
         : {}),
+      ...(typeof updates.rankingEnabled === 'boolean'
+        ? { rankingEnabled: updates.rankingEnabled }
+        : {}),
+      ...(typeof updates.gamesEnabled === 'boolean'
+        ? { gamesEnabled: updates.gamesEnabled }
+        : {}),
+      ...(typeof updates.pointsPerMessage === 'number'
+        ? { pointsPerMessage: Math.max(1, Math.min(20, Math.round(updates.pointsPerMessage))) }
+        : {}),
+      ...(typeof updates.gameRewardPoints === 'number'
+        ? { gameRewardPoints: Math.max(5, Math.min(500, Math.round(updates.gameRewardPoints))) }
+        : {}),
+      ...(typeof updates.adminOnlyGames === 'boolean'
+        ? { adminOnlyGames: updates.adminOnlyGames }
+        : {}),
       updatedByUid: safeUpdatedByUid,
       updatedAt: new Date(),
     })
     .where(eq(groupSettings.groupId, groupId))
     .returning();
+  if (updated) {
+    groupSettingsCache.set(groupId, {
+      row: updated,
+      expiresAt: Date.now() + GROUP_SETTINGS_CACHE_TTL_MS,
+    });
+  } else {
+    groupSettingsCache.delete(groupId);
+  }
   return updated;
 }
 

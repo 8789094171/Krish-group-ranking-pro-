@@ -495,7 +495,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               { id: 'operations' as const, label: 'Live Operations & Ranking' },
               {
                 id: 'tags_logs' as const,
-                label: `Tag Tasks & Logs (${overview?.errorLogs.length ?? 0} errors)`,
+                label: `Tag Tasks & Logs (${overview?.errorLogs?.length ?? 0} errors)`,
               },
               { id: 'assets' as const, label: 'My Assets & Quota' },
             ].map((tab) => {
@@ -552,7 +552,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </button>
                 </div>
 
-                {!ultra || ultra.liveRanking.length === 0 ? (
+                {!ultra || (ultra?.liveRanking ?? []).length === 0 ? (
                   <div className="rounded-xl border border-dashed border-white/15 p-6 text-center text-xs text-slate-400">
                     No active ranked groups yet. Add @cchatfightbot to a Telegram group and click + Add Group.
                   </div>
@@ -627,7 +627,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </div>
                 </div>
 
-                {!bStats || bStats.recentJobs.length === 0 ? (
+                {!bStats || (bStats?.recentJobs ?? []).length === 0 ? (
                   <p className="text-xs text-slate-400">
                     No broadcast jobs executed yet. Launch text/media casts via Broadcast Center or /broadcast, /gcast, /ucast, /ccast, /acast.
                   </p>
@@ -685,7 +685,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </button>
                   </div>
 
-                  {overview.tagTasks.items.length === 0 ? (
+                  {(overview?.tagTasks?.items ?? []).length === 0 ? (
                     <p className="text-xs text-slate-400">
                       No tag tasks recorded yet. Use <code className="text-cyan-300">/tagall</code>{' '}
                       or open Tag All in the sidebar.
@@ -779,7 +779,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   </button>
                 </div>
 
-                {!ultra || ultra.recentActivities.length === 0 ? (
+                {!ultra || (ultra?.recentActivities ?? []).length === 0 ? (
                   <p className="text-xs text-slate-400">
                     Waiting for incoming verified Telegram messages and joins.
                   </p>
@@ -824,7 +824,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     Manage <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                {!overview || overview.clones.items.length === 0 ? (
+                {!overview || (overview?.clones?.items ?? []).length === 0 ? (
                   <p className="text-xs text-slate-400">
                     {kpis?.totalCloneBots ?? 0} clone bot(s) registered. Open Clone Bots to deploy or inspect independent Telegram bots.
                   </p>
@@ -940,7 +940,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <div className="flex items-center gap-2">
                       <AtSign className="h-4 w-4 text-cyan-400" />
                       <h2 className="font-display text-sm font-bold tracking-wide text-white uppercase">
-                        All Tag Tasks ({overview?.tagTasks.items.length ?? 0})
+                        All Tag Tasks ({overview?.tagTasks?.items?.length ?? 0})
                       </h2>
                     </div>
                     <span className="font-mono text-xs text-slate-400 tabular-nums">
@@ -948,7 +948,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </span>
                   </div>
 
-                  {!overview || overview.tagTasks.items.length === 0 ? (
+                  {!overview || (overview?.tagTasks?.items ?? []).length === 0 ? (
                     <p className="text-xs text-slate-400">
                       No tag tasks executed yet. Run <code className="text-cyan-300">/tagall</code>{' '}
                       or <code className="text-cyan-300">/tagadmins</code> inside a verified Telegram group.
@@ -1042,7 +1042,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             : 'glass-btn-secondary'
                         }`}
                       >
-                        All Logs ({overview?.recentLogs.length ?? 0})
+                        All Logs ({overview?.recentLogs?.length ?? 0})
                       </button>
                       <button
                         type="button"
@@ -1053,12 +1053,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             : 'glass-btn-secondary'
                         }`}
                       >
-                        Errors Only ({overview?.errorLogs.length ?? 0})
+                        Errors Only ({overview?.errorLogs?.length ?? 0})
                       </button>
                     </div>
                   </div>
 
-                  {displayedLogs.length === 0 ? (
+                  {(displayedLogs ?? []).length === 0 ? (
                     <p className="text-xs text-slate-400">No matching log records found.</p>
                   ) : (
                     <div className="divide-y divide-white/8 rounded-xl border border-white/10">
@@ -1188,11 +1188,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           Manage All <ArrowRight className="h-3.5 w-3.5" />
                         </button>
                       </div>
-                      {!data || data.groups.length === 0 ? (
+                      {!data || (data.groups ?? []).length === 0 ? (
                         <p className="text-xs text-slate-400">No groups connected yet.</p>
                       ) : (
                         <div className="divide-y divide-white/8">
-                          {data.groups.slice(0, 6).map((g) => (
+                          {(data.groups ?? []).slice(0, 6).map((g) => (
                             <button
                               key={g.id}
                               type="button"
@@ -1230,11 +1230,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           Manage All <ArrowRight className="h-3.5 w-3.5" />
                         </button>
                       </div>
-                      {!data || data.channels.length === 0 ? (
+                      {!data || (data.channels ?? []).length === 0 ? (
                         <p className="text-xs text-slate-400">No channels connected yet.</p>
                       ) : (
                         <div className="divide-y divide-white/8">
-                          {data.channels.slice(0, 6).map((c) => (
+                          {(data.channels ?? []).slice(0, 6).map((c) => (
                             <button
                               key={c.id}
                               type="button"
@@ -1349,11 +1349,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         ))}
                       </div>
                     )}
-                    {overview && overview.errorLogs.length > 0 && (
+                    {overview && (overview.errorLogs?.length ?? 0) > 0 && (
                       <div className="mt-5 rounded-xl border border-rose-400/30 bg-rose-500/10 p-3">
                         <div className="flex items-center gap-1.5 font-mono text-[11px] font-bold text-rose-300 uppercase">
                           <AlertTriangle className="h-3.5 w-3.5" />
-                          {overview.errorLogs.length} Recent System Errors
+                          {overview.errorLogs?.length ?? 0} Recent System Errors
                         </div>
                         <button
                           type="button"

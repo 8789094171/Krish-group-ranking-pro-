@@ -402,6 +402,11 @@ export const groupSettings = pgTable(
     tagDefaultMessage: text('tag_default_message').notNull().default(''),
     rulesText: text('rules_text').notNull().default(''),
     moderationLogEnabled: boolean('moderation_log_enabled').notNull().default(true),
+    rankingEnabled: boolean('ranking_enabled').notNull().default(true),
+    gamesEnabled: boolean('games_enabled').notNull().default(true),
+    pointsPerMessage: integer('points_per_message').notNull().default(1),
+    gameRewardPoints: integer('game_reward_points').notNull().default(25),
+    adminOnlyGames: boolean('admin_only_games').notNull().default(true),
     updatedByUid: text('updated_by_uid').references(() => profiles.uid, {
       onDelete: 'set null',
     }),
@@ -1515,5 +1520,133 @@ export const minesUserStats = pgTable(
   },
   (table) => [index('idx_mines_best_score').on(table.bestScore, table.won)]
 );
+
+export const blockedGroups = pgTable(
+  'blocked_groups',
+  {
+    id: serial('id').primaryKey(),
+    telegramChatId: text('telegram_chat_id').notNull().unique(),
+    groupTitle: text('group_title'),
+    reason: text('reason'),
+    blockedByUserId: text('blocked_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_blocked_groups_chat').on(table.telegramChatId)]
+);
+
+export const groupRemovalAudits = pgTable(
+  'group_removal_audits',
+  {
+    id: serial('id').primaryKey(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    groupTitle: text('group_title'),
+    boardMessageId: integer('board_message_id'),
+    action: text('action').notNull(), // 'removed' | 'blocked' | 'unblocked' | 'restored' | 'detected_removal'
+    actorId: text('actor_id'),
+    actorName: text('actor_name'),
+    notes: text('notes'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_group_removal_audits_chat').on(table.telegramChatId, table.createdAt)]
+);
+
+// ============================================================
+// PRO TELEGRAM COMMANDS TABLES (User Rankings, Game Points, Gifts, Hangman)
+// ============================================================
+
+export const groupUserStats = pgTable(
+  'group_user_stats',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    telegramUserId: text('telegram_user_id').notNull(),
+    username: text('username'),
+    firstName: text('first_name').notNull().default('Member'),
+    lastName: text('last_name'),
+    rankingPoints: integer('ranking_points').notNull().default(0),
+    gamePoints: integer('game_points').notNull().default(0),
+    gamesPlayed: integer('games_played').notNull().default(0),
+    gamesWon: integer('games_won').notNull().default(0),
+    gamesLost: integer('games_lost').notNull().default(0),
+    messagesCount: integer('messages_count').notNull().default(0),
+    lastActiveAt: timestamp('last_active_at', { withTimezone: true }).defaultNow().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_group_user_stats_group_user').on(table.groupId, table.telegramUserId),
+    index('idx_group_user_stats_group_rank').on(table.groupId, table.rankingPoints),
+    index('idx_group_user_stats_group_game').on(table.groupId, table.gamePoints),
+    index('idx_group_user_stats_tg_user').on(table.telegramUserId),
+  ]
+);
+
+export const userGifts = pgTable(
+  'user_gifts',
+  {
+    id: serial('id').primaryKey(),
+    telegramUserId: text('telegram_user_id').notNull(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    giftKey: text('gift_key').notNull(),
+    giftName: text('gift_name').notNull(),
+    giftEmoji: text('gift_emoji').notNull().default('🎁'),
+    quantity: integer('quantity').notNull().default(1),
+    source: text('source').notNull().default('milestone'),
+    awardedAt: timestamp('awarded_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_user_gifts_user_key').on(table.telegramUserId, table.giftKey),
+    index('idx_user_gifts_user').on(table.telegramUserId),
+  ]
+);
+
+export const hangmanSessions = pgTable(
+  'hangman_sessions',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    word: text('word').notNull(),
+    category: text('category').notNull().default('General'),
+    hint: text('hint').notNull().default(''),
+    guessedLetters: jsonb('guessed_letters').$type<string[]>().notNull().default([]),
+    wrongGuesses: integer('wrong_guesses').notNull().default(0),
+    maxWrong: integer('max_wrong').notNull().default(6),
+    status: text('status').notNull().default('active'), // 'active' | 'won' | 'lost' | 'stopped'
+    startedByTelegramId: text('started_by_telegram_id').notNull(),
+    startedByName: text('started_by_name').notNull().default('Admin'),
+    winnerTelegramId: text('winner_telegram_id'),
+    winnerName: text('winner_name'),
+    rewardPoints: integer('reward_points').notNull().default(25),
+    rewardGranted: boolean('reward_granted').notNull().default(false),
+    boardMessageId: integer('board_message_id'),
+    participantsJson: jsonb('participants_json')
+      .$type<
+        Array<{
+          userId: string;
+          name: string;
+          username?: string | null;
+          correctGuesses: number;
+          wrongGuesses: number;
+        }>
+      >()
+      .notNull()
+      .default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('idx_hangman_sessions_chat_status').on(table.telegramChatId, table.status),
+    index('idx_hangman_sessions_group_status').on(table.groupId, table.status),
+  ]
+);
+
 
 

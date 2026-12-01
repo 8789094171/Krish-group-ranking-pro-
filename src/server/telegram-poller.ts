@@ -20,12 +20,15 @@ import { getAllAuthorizedTelegramAdminIds } from './broadcast.ts';
 
 // Cluster-wide PostgreSQL advisory lock key so only ONE server instance polls getUpdates at a time
 const TELEGRAM_POLLER_ADVISORY_LOCK_KEY = 889123451;
-const NORMAL_POLL_INTERVAL_MS = 3000;
-const BACKLOG_CATCHUP_INTERVAL_MS = 500;
+const NORMAL_POLL_INTERVAL_MS = 1000;
+const BACKLOG_CATCHUP_INTERVAL_MS = 100;
 const INITIAL_CONFLICT_BACKOFF_MS = 30000;
 const MAX_CONFLICT_BACKOFF_MS = 300000;
 const INITIAL_NETWORK_BACKOFF_MS = 10000;
 const MAX_NETWORK_BACKOFF_MS = 60000;
+const MAX_CONCURRENT_CHAT_WORKERS = 8;
+const STALE_BACKLOG_MIN_BATCH = 20;
+const STALE_GROUP_MESSAGE_AGE_SEC = 180;
 
 export interface PollUpdateOutcome {
   updateId: number;
@@ -60,6 +63,7 @@ export interface TelegramPollerStatus {
   consecutiveConflictCount: number;
   consecutiveNetworkErrorCount: number;
   deadLetteredCount: number;
+  skippedStaleBacklogCount: number;
 }
 
 const MAX_CONSECUTIVE_UPDATE_FAILURES = 3;
@@ -78,6 +82,7 @@ let lastPollAt: string | null = null;
 let lastSkipReason: string | null = null;
 let lastError: string | null = null;
 let deadLetteredCount = 0;
+let skippedStaleBacklogCount = 0;
 const consecutiveUpdateFailures = new Map<number, number>();
 
 export function getTelegramPollerStatus(): TelegramPollerStatus {
@@ -92,6 +97,7 @@ export function getTelegramPollerStatus(): TelegramPollerStatus {
     consecutiveConflictCount,
     consecutiveNetworkErrorCount,
     deadLetteredCount,
+    skippedStaleBacklogCount,
   };
 }
 
@@ -389,16 +395,137 @@ export async function runSingleConflictSafePollCycle(options?: {
 
     console.log(`[Telegram Poller] Received ${fetched.updates.length} pending update(s).`);
 
-    const results: PollUpdateOutcome[] = [];
-    const deferredRecomputes: DeferredRankingTarget[] = [];
-    let handledCount = 0;
-    let failedCount = 0;
-    let contiguousSuccessMaxId = 0;
-
+    const isBacklogDrainBatch = fetched.updates.length >= STALE_BACKLOG_MIN_BATCH;
+    const nowEpochSec = Math.floor(Date.now() / 1000);
+    const validUpdates: TelegramWebhookUpdate[] = [];
     for (const raw of fetched.updates) {
-      const update = raw as unknown as TelegramWebhookUpdate;
-      if (typeof update.update_id !== 'number') continue;
+      const u = raw as unknown as TelegramWebhookUpdate;
+      if (typeof u?.update_id === 'number') {
+        validUpdates.push(u);
+      }
+    }
 
+    // Track per-update final status by update_id so we advance Telegram's offset
+    // strictly up to the highest contiguous non-retryable update_id.
+    interface ProcessedSlot {
+      updateId: number;
+      retryNeeded: boolean;
+      outcome: PollUpdateOutcome;
+    }
+    const slotByUpdateId = new Map<number, ProcessedSlot>();
+    const deferredRecomputes: DeferredRankingTarget[] = [];
+    const updatesToRun: TelegramWebhookUpdate[] = [];
+    let batchSkippedStale = 0;
+
+    for (const update of validUpdates) {
+      // NEVER skip commands (/start, /help, /rankings, etc.), callbacks, private messages,
+      // membership changes, or recent group messages (<= 3 min old).
+      const isCallback = Boolean(update.callback_query);
+      const isMembership = Boolean(update.my_chat_member || update.chat_member);
+      const msg = update.message;
+      const isPrivateMsg = Boolean(msg && msg.chat?.type === 'private');
+      const cmdText = (msg?.text ?? msg?.caption ?? '').trim();
+      const isCommand = cmdText.startsWith('/');
+      const isGroupService = Boolean(msg?.new_chat_members?.length || msg?.left_chat_member);
+      const isEditedOnly = Boolean(update.edited_message && !msg && !isCallback && !isMembership);
+
+      if (isEditedOnly) {
+        slotByUpdateId.set(update.update_id, {
+          updateId: update.update_id,
+          retryNeeded: false,
+          outcome: {
+            updateId: update.update_id,
+            handled: false,
+            reason: 'edited_message_ignored',
+          },
+        });
+        continue;
+      }
+
+      const isStaleGroupChatter =
+        isBacklogDrainBatch &&
+        !isCallback &&
+        !isMembership &&
+        !isPrivateMsg &&
+        !isCommand &&
+        !isGroupService &&
+        Boolean(msg && (msg.chat?.type === 'group' || msg.chat?.type === 'supergroup')) &&
+        typeof msg?.date === 'number' &&
+        msg.date > 0 &&
+        nowEpochSec - msg.date > STALE_GROUP_MESSAGE_AGE_SEC;
+
+      if (isStaleGroupChatter) {
+        batchSkippedStale += 1;
+        skippedStaleBacklogCount += 1;
+        slotByUpdateId.set(update.update_id, {
+          updateId: update.update_id,
+          retryNeeded: false,
+          outcome: {
+            updateId: update.update_id,
+            handled: false,
+            reason: 'stale_backlog_chatter_fast_skipped',
+          },
+        });
+        continue;
+      }
+
+      updatesToRun.push(update);
+    }
+
+    if (batchSkippedStale > 0) {
+      console.log(
+        `[Telegram Poller] Fast-skipped ${batchSkippedStale} stale non-command group message(s) (>3m old) during backlog catch-up so live commands reply immediately.`
+      );
+    }
+
+    // Prioritize commands (/start, etc.), callback queries, and private messages FIRST
+    // so interactive replies never wait behind plain group chatter in the same batch.
+    const isPriorityUpdate = (u: TelegramWebhookUpdate): boolean => {
+      if (u.callback_query) return true;
+      if (u.message?.chat?.type === 'private') return true;
+      const text = (u.message?.text ?? u.message?.caption ?? '').trim();
+      return text.startsWith('/');
+    };
+
+    const priorityUpdates: TelegramWebhookUpdate[] = [];
+    const standardUpdates: TelegramWebhookUpdate[] = [];
+    for (const u of updatesToRun) {
+      if (isPriorityUpdate(u)) {
+        priorityUpdates.push(u);
+      } else {
+        standardUpdates.push(u);
+      }
+    }
+
+    // Group updates by chat key so messages in the SAME chat stay strictly in order,
+    // while up to MAX_CONCURRENT_CHAT_WORKERS distinct chats execute in parallel.
+    const buildChatQueues = (items: TelegramWebhookUpdate[]): TelegramWebhookUpdate[][] => {
+      const queues = new Map<string, TelegramWebhookUpdate[]>();
+      for (const update of items) {
+        const chatKey =
+          update.callback_query?.message?.chat?.id !== undefined
+            ? `chat:${update.callback_query.message.chat.id}`
+            : update.message?.chat?.id !== undefined
+            ? `chat:${update.message.chat.id}`
+            : update.my_chat_member?.chat?.id !== undefined
+            ? `chat:${update.my_chat_member.chat.id}`
+            : update.chat_member?.chat?.id !== undefined
+            ? `chat:${update.chat_member.chat.id}`
+            : `global:${update.update_id}`;
+        const list = queues.get(chatKey);
+        if (list) {
+          list.push(update);
+        } else {
+          queues.set(chatKey, [update]);
+        }
+      }
+      return Array.from(queues.values());
+    };
+
+    const priorityQueues = buildChatQueues(priorityUpdates);
+    const standardQueues = buildChatQueues(standardUpdates);
+
+    const processSingleUpdate = async (update: TelegramWebhookUpdate): Promise<void> => {
       try {
         const outcome = await processTelegramWebhookUpdate(update, {
           deferAggregateRecompute: true,
@@ -406,21 +533,12 @@ export async function runSingleConflictSafePollCycle(options?: {
         if (outcome.deferredRecompute) {
           deferredRecomputes.push(outcome.deferredRecompute);
         }
-        const logLine = `[Telegram Poller] update_id=${update.update_id} status=${outcome.failed ? 'retry' : 'ok'} handled=${outcome.handled} reason=${outcome.reason}${outcome.replyMessageId ? ` reply_message_id=${outcome.replyMessageId}` : ''}`;
+        const logLine = `[Telegram Poller] update_id=${update.update_id} status=${outcome.failed ? 'retry' : 'ok'} handled=${outcome.handled} reason=${outcome.reason}${outcome.command ? ` command=/${outcome.command}` : ''}${outcome.replyMessageId ? ` reply_message_id=${outcome.replyMessageId}` : ''}`;
         if (outcome.failed) {
           console.error(logLine);
         } else {
           console.log(logLine);
         }
-
-        results.push({
-          updateId: update.update_id,
-          handled: outcome.handled,
-          failed: outcome.failed,
-          reason: outcome.reason,
-          command: outcome.command,
-          replyMessageId: outcome.replyMessageId,
-        });
 
         if (outcome.failed) {
           const attempts = (consecutiveUpdateFailures.get(update.update_id) ?? 0) + 1;
@@ -438,23 +556,52 @@ export async function runSingleConflictSafePollCycle(options?: {
               status: 'error',
               details: { attempts, reason: outcome.reason, command: outcome.command },
             }).catch(() => {});
-            contiguousSuccessMaxId = Math.max(contiguousSuccessMaxId, update.update_id);
-            continue;
+            slotByUpdateId.set(update.update_id, {
+              updateId: update.update_id,
+              retryNeeded: false,
+              outcome: {
+                updateId: update.update_id,
+                handled: outcome.handled,
+                failed: true,
+                reason: outcome.reason,
+                command: outcome.command,
+                replyMessageId: outcome.replyMessageId,
+              },
+            });
+            return;
           }
 
-          failedCount += 1;
-          // Do NOT acknowledge this update or any subsequent update while retrying
           console.error(
-            `[Telegram Poller] Halting offset acknowledgment before failed update_id=${update.update_id} (attempt ${attempts}/${MAX_CONSECUTIVE_UPDATE_FAILURES}).`
+            `[Telegram Poller] Retryable failure for update_id=${update.update_id} (attempt ${attempts}/${MAX_CONSECUTIVE_UPDATE_FAILURES}).`
           );
-          break;
+          slotByUpdateId.set(update.update_id, {
+            updateId: update.update_id,
+            retryNeeded: true,
+            outcome: {
+              updateId: update.update_id,
+              handled: outcome.handled,
+              failed: true,
+              reason: outcome.reason,
+              command: outcome.command,
+              replyMessageId: outcome.replyMessageId,
+            },
+          });
+          return;
         }
 
         consecutiveUpdateFailures.delete(update.update_id);
-        if (outcome.handled) {
-          handledCount += 1;
-        }
-        contiguousSuccessMaxId = Math.max(contiguousSuccessMaxId, update.update_id);
+        slotByUpdateId.set(update.update_id, {
+          updateId: update.update_id,
+          retryNeeded: false,
+          outcome: {
+            updateId: update.update_id,
+            handled: outcome.handled,
+            failed: false,
+            reason: outcome.reason,
+            command: outcome.command,
+            replyMessageId: outcome.replyMessageId,
+          },
+        });
       } catch (err) {
         const attempts = (consecutiveUpdateFailures.get(update.update_id) ?? 0) + 1;
         consecutiveUpdateFailures.set(update.update_id, attempts);
@@ -472,29 +619,86 @@ export async function runSingleConflictSafePollCycle(options?: {
             status: 'error',
             details: { attempts, reason: 'processing_exception', error: errMsg },
           }).catch(() => {});
-          results.push({
+          slotByUpdateId.set(update.update_id, {
+            updateId: update.update_id,
+            retryNeeded: false,
+            outcome: {
+              updateId: update.update_id,
+              handled: false,
+              failed: true,
+              reason: 'dead_lettered_exception',
+            },
+          });
+          return;
+        }
+
+        lastError = errMsg;
+        console.error(
+          `[Telegram Poller] Unhandled error processing update_id=${update.update_id} (attempt ${attempts}/${MAX_CONSECUTIVE_UPDATE_FAILURES}):`,
+          err
+        );
+        await writeAuditLog({
+          action: 'telegram_poller_update_exception',
+          targetType: 'telegram_update',
+          targetId: String(update.update_id),
+          status: 'error',
+          details: { attempts, error: errMsg },
+        }).catch(() => {});
+        slotByUpdateId.set(update.update_id, {
+          updateId: update.update_id,
+          retryNeeded: true,
+          outcome: {
             updateId: update.update_id,
             handled: false,
             failed: true,
-            reason: 'dead_lettered_exception',
-          });
-          contiguousSuccessMaxId = Math.max(contiguousSuccessMaxId, update.update_id);
-          continue;
-        }
-
-        failedCount += 1;
-        lastError = errMsg;
-        console.error(
-          `[Telegram Poller] Unhandled error processing update_id=${update.update_id} (attempt ${attempts}/${MAX_CONSECUTIVE_UPDATE_FAILURES}); halting acknowledgment:`,
-          err
-        );
-        results.push({
-          updateId: update.update_id,
-          handled: false,
-          failed: true,
-          reason: 'processing_exception',
+            reason: 'processing_exception',
+          },
         });
-        break;
+      }
+    };
+
+    const runChatQueues = async (queues: TelegramWebhookUpdate[][]) => {
+      if (queues.length === 0) return;
+      let cursor = 0;
+      const workerCount = Math.min(MAX_CONCURRENT_CHAT_WORKERS, queues.length);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (true) {
+            const idx = cursor;
+            if (idx >= queues.length) break;
+            cursor += 1;
+            const chatQueue = queues[idx];
+            for (const update of chatQueue) {
+              await processSingleUpdate(update);
+            }
+          }
+        })
+      );
+    };
+
+    await runChatQueues(priorityQueues);
+    await runChatQueues(standardQueues);
+
+    const results: PollUpdateOutcome[] = [];
+    let handledCount = 0;
+    let failedCount = 0;
+    let contiguousSuccessMaxId = 0;
+    let haltedOffset = false;
+
+    for (const update of validUpdates) {
+      const slot = slotByUpdateId.get(update.update_id);
+      if (!slot) continue;
+      results.push(slot.outcome);
+      if (slot.retryNeeded) {
+        failedCount += 1;
+        haltedOffset = true;
+      } else {
+        if (slot.outcome.handled) {
+          handledCount += 1;
+        }
+        if (!haltedOffset) {
+          contiguousSuccessMaxId = Math.max(contiguousSuccessMaxId, update.update_id);
+        }
       }
     }
 

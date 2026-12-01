@@ -37,6 +37,10 @@ import {
 import { recordObservedGroupMember } from './tag-system.ts';
 import { enforceGroupIncomingProtections } from './group-management.ts';
 import { handleIncomingAiChatMessage } from './ai-chatbot.ts';
+import {
+  handleIncomingHangmanGuess,
+  recordUserActivityPoints,
+} from './bot-pro-commands.ts';
 
 // Sliding-window flood tracker: Map<`${groupId}:${actorHash}`, number[]>
 const recentActorMessageTimestamps = new Map<string, number[]>();
@@ -756,6 +760,7 @@ export async function recalculateAllGroupScores() {
 export interface TelegramWebhookUpdate {
   update_id: number;
   callback_query?: TelegramCallbackQuery;
+  edited_message?: TelegramWebhookUpdate['message'];
   message?: {
     message_id: number;
     date: number;
@@ -807,7 +812,27 @@ export interface TelegramWebhookUpdate {
   };
 }
 
+const VERIFIED_GROUP_CACHE_TTL_MS = 30_000;
+const verifiedGroupCache = new Map<
+  string,
+  { group: typeof groups.$inferSelect | null; expiresAt: number }
+>();
+
+export function invalidateVerifiedGroupCache(chatId?: string) {
+  if (chatId) {
+    verifiedGroupCache.delete(String(chatId));
+  } else {
+    verifiedGroupCache.clear();
+  }
+}
+
 async function ensureVerifiedGroupRegistered(chatId: string) {
+  const nowMs = Date.now();
+  const cached = verifiedGroupCache.get(chatId);
+  if (cached && nowMs < cached.expiresAt) {
+    return cached.group;
+  }
+
   const existing = await db
     .select()
     .from(groups)
@@ -815,11 +840,20 @@ async function ensureVerifiedGroupRegistered(chatId: string) {
     .limit(1);
 
   if (existing.length > 0) {
-    return existing[0].isActive ? existing[0] : null;
+    const activeGroup = existing[0].isActive ? existing[0] : null;
+    verifiedGroupCache.set(chatId, {
+      group: activeGroup,
+      expiresAt: nowMs + VERIFIED_GROUP_CACHE_TTL_MS,
+    });
+    return activeGroup;
   }
 
   const verification = await verifyAndFetchTelegramGroup(chatId);
   if (!verification.ok) {
+    verifiedGroupCache.set(chatId, {
+      group: null,
+      expiresAt: nowMs + 10_000,
+    });
     return null;
   }
 
@@ -878,6 +912,11 @@ async function ensureVerifiedGroupRegistered(chatId: string) {
       memberCount: g.memberCount,
       botStatus: g.botStatus,
     },
+  });
+
+  verifiedGroupCache.set(chatId, {
+    group: upserted[0],
+    expiresAt: Date.now() + VERIFIED_GROUP_CACHE_TTL_MS,
   });
 
   return upserted[0];
@@ -1028,6 +1067,11 @@ export async function processTelegramWebhookUpdate(
         replyMessageId: cmdOutcome.replyMessageId,
       };
     }
+  }
+
+  // Cleanly ignore edited messages without unnecessary database round-trips
+  if (update.edited_message && !update.message && !update.my_chat_member && !update.chat_member) {
+    return { handled: false, reason: 'edited_message_ignored' };
   }
 
   // Deduplication check for group activity events
@@ -1688,11 +1732,20 @@ export async function processTelegramWebhookUpdate(
           updatedAt: new Date(),
         })
         .where(eq(groups.id, group.id));
+      invalidateVerifiedGroupCache(chatId);
     }
 
     // Only recompute rankings & XP when message was accepted (rejected spam/short messages award 0 points)
     let deferredRecompute: DeferredRankingTarget | undefined;
     if (isAccepted) {
+      await recordUserActivityPoints({
+        groupId: group.id,
+        telegramChatId: chatId,
+        user: msg.from,
+        rankingEnabled: settings.rankingEnabled,
+        pointsPerMessage: settings.pointsPerMessage,
+      });
+
       if (options?.deferAggregateRecompute) {
         deferredRecompute = { groupId: group.id, periods };
       } else {
@@ -1702,12 +1755,22 @@ export async function processTelegramWebhookUpdate(
       }
     }
 
-    // Optional AI reply in groups ONLY when a member directly replies to the bot or @mentions it
+    // Check active per-group Hangman game letter/word guess before AI mention fallback
     if (msg.text && !msg.text.trim().startsWith('/')) {
+      let hangmanHandled = false;
       try {
-        await handleIncomingAiChatMessage(msg);
-      } catch (aiErr) {
-        console.warn('[AI Chatbot] Group mention/reply handler skipped:', aiErr);
+        hangmanHandled = await handleIncomingHangmanGuess(msg);
+      } catch (hmErr) {
+        console.warn('[Hangman] Group text guess handler skipped:', hmErr);
+      }
+
+      if (!hangmanHandled) {
+        // Optional AI reply in groups ONLY when a member directly replies to the bot or @mentions it
+        try {
+          await handleIncomingAiChatMessage(msg);
+        } catch (aiErr) {
+          console.warn('[AI Chatbot] Group mention/reply handler skipped:', aiErr);
+        }
       }
     }
 

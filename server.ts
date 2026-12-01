@@ -173,6 +173,14 @@ function escapeCsvCell(value: unknown): string {
 // Health & Real Telegram Integration Diagnostics
 // ============================================================
 
+app.get('/healthz', (_req, res) => {
+  res.status(200).json({
+    ok: true,
+    status: 'alive',
+    timestamp: new Date().toISOString(),
+  });
+});
+
 app.get('/api/health', (_req, res) => {
   const deployment = getDeploymentRuntimeSnapshot();
   res.json({
@@ -347,6 +355,34 @@ app.get('/api/telegram/logs', requireAuth, async (req: AuthRequest, res) => {
   }
 });
 
+app.get('/api/telegram/webhook', async (_req, res) => {
+  try {
+    const status = await getIntegrationStatus(false);
+    const poller = getTelegramPollerStatus();
+    const deployment = getDeploymentRuntimeSnapshot();
+    res.status(200).json({
+      ok: true,
+      endpoint: '/api/telegram/webhook',
+      mode: status.webhookConnected ? 'webhook' : 'polling',
+      botConnected: status.botConnected,
+      botUsername: status.bot?.username || null,
+      webhookConnected: status.webhookConnected,
+      webhookUrl: status.webhook?.url || null,
+      expectedWebhookUrl: deployment.expectedWebhookUrl,
+      pendingUpdateCount: status.webhook?.pendingUpdateCount ?? 0,
+      lastErrorMessage: status.webhook?.lastErrorMessage || null,
+      poller,
+    });
+  } catch (error) {
+    console.error('[Telegram Webhook GET] Diagnostic error:', error);
+    res.status(200).json({
+      ok: false,
+      endpoint: '/api/telegram/webhook',
+      error: 'Unable to query Telegram webhook status.',
+    });
+  }
+});
+
 app.post('/api/telegram/webhook', async (req, res) => {
   const secretHeader = req.header('X-Telegram-Bot-Api-Secret-Token');
   if (!verifyWebhookSecretHeader(secretHeader)) {
@@ -356,7 +392,7 @@ app.post('/api/telegram/webhook', async (req, res) => {
       status: 'rejected',
       details: { reason: 'invalid_or_missing_secret_token' },
       ipAddress: getClientIp(req),
-    });
+    }).catch(() => {});
     res.status(403).json({ error: 'Forbidden: invalid webhook secret token.' });
     return;
   }
@@ -375,7 +411,13 @@ app.post('/api/telegram/webhook', async (req, res) => {
     return;
   }
 
-  console.log(`[Telegram Webhook] Received update_id=${incomingUpdateId ?? 'invalid'}`);
+  const updateTypes =
+    req.body && typeof req.body === 'object'
+      ? Object.keys(req.body).filter((k) => k !== 'update_id').join(',')
+      : 'invalid';
+  console.log(
+    `[Telegram Webhook] Received update_id=${incomingUpdateId ?? 'invalid'} types=${updateTypes}`
+  );
 
   let succeeded = false;
   try {
@@ -400,18 +442,18 @@ app.post('/api/telegram/webhook', async (req, res) => {
         replyMessageId: result.replyMessageId || null,
       },
       ipAddress: getClientIp(req),
-    });
+    }).catch(() => {});
 
-    const webhookLog = `[Telegram Webhook] Processed update_id=${incomingUpdateId ?? 'invalid'} status=${failed ? 'retry' : 'ok'} handled=${result.handled} reason=${result.reason}${result.command ? ` command=${result.command}` : ''}${result.replyMessageId ? ` reply_message_id=${result.replyMessageId}` : ''}`;
+    const webhookLog = `[Telegram Webhook] Processed update_id=${incomingUpdateId ?? 'invalid'} status=${failed ? 'error' : 'ok'} handled=${result.handled} reason=${result.reason}${result.command ? ` command=/${result.command}` : ''}${result.replyMessageId ? ` reply_message_id=${result.replyMessageId}` : ''}`;
     if (failed) {
       console.error(webhookLog);
-      res.status(500).json({ ok: false, ...result });
-      return;
     } else {
       console.log(webhookLog);
     }
 
-    res.status(200).json({ ok: true, ...result });
+    // Always acknowledge HTTP 200 to Telegram after recording errors so Telegram
+    // does not freeze the webhook queue with exponential retry storms.
+    res.status(200).json({ ok: !failed, ...result });
   } catch (error) {
     const errMsg = error instanceof Error ? error.message : String(error);
     await writeAuditLog({
@@ -420,9 +462,9 @@ app.post('/api/telegram/webhook', async (req, res) => {
       status: 'error',
       details: { updateId: incomingUpdateId, error: errMsg },
       ipAddress: getClientIp(req),
-    });
+    }).catch(() => {});
     console.error(`[Telegram Webhook] Error processing update_id=${incomingUpdateId ?? 'invalid'}:`, error);
-    res.status(500).json({ ok: false, error: 'Failed to process Telegram webhook update.' });
+    res.status(200).json({ ok: false, handled: false, error: 'Failed to process Telegram webhook update.' });
   } finally {
     releaseWebhookUpdateClaim(incomingUpdateId, succeeded);
   }
@@ -2375,8 +2417,27 @@ export class ErrorOverlay extends HTMLElement {}
     console.log(
       `KRISH GROUP RANKING PRO server running on http://0.0.0.0:${PORT} (env=${runtime.nodeEnv}, cloudRun=${runtime.isCloudRun}, preview=${runtime.isPreviewEnvironment})`
     );
-    startConflictSafeTelegramPoller();
-    startProductionWebhookWatchdog();
+    if (runtime.publicWebhookEligible && !runtime.isPreviewEnvironment) {
+      // Production Cloud Run with valid public HTTPS webhook host: register/verify webhook first
+      // so we never trigger a spurious getUpdates 409 conflict during startup.
+      startProductionWebhookWatchdog();
+      ensureProductionWebhookHealthy()
+        .then((wh) => {
+          if (!wh.ok || wh.mode !== 'webhook') {
+            console.warn(
+              `[Telegram Startup] Webhook not active (${wh.reason}); falling back to conflict-safe polling.`
+            );
+            startConflictSafeTelegramPoller();
+          }
+        })
+        .catch((err) => {
+          console.error('[Telegram Startup] Webhook check failed; falling back to poller:', err);
+          startConflictSafeTelegramPoller();
+        });
+    } else {
+      startConflictSafeTelegramPoller();
+      startProductionWebhookWatchdog();
+    }
     startBroadcastScheduler();
     startAllActiveCloneRuntimes().catch((err) => {
       console.error('[Clone Runtime] Startup restore error:', err);

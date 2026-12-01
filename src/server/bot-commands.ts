@@ -79,6 +79,14 @@ import {
   resolveSafeBotUsername,
 } from './growth-module.ts';
 
+import { handleOwnerRemovalCommand, handleOwnerCallbackQuery } from './group-removal-system.ts';
+import {
+  PRO_COMMAND_NAMES,
+  handleProBotCommand,
+  handleProCommandCallbackQuery,
+  isProCommandCallbackData,
+} from './bot-pro-commands.ts';
+
 import {
   BROADCAST_COMMAND_NAMES,
   handleAdminBroadcastCommand,
@@ -662,32 +670,54 @@ export async function handleTelegramCommandUpdate(params: {
   }
 
   // Persistent deduplication check so retried webhook updates never send duplicate replies
-  if (await isCommandUpdateAlreadyProcessed(params.updateId)) {
-    console.log(
-      `[Telegram Command] Duplicate update_id=${params.updateId} command=/${parsed.command} skipped.`
+  try {
+    if (await isCommandUpdateAlreadyProcessed(params.updateId)) {
+      console.log(
+        `[Telegram Command] Duplicate update_id=${params.updateId} command=/${parsed.command} skipped.`
+      );
+      return {
+        isCommand: true,
+        handled: false,
+        reason: 'duplicate_command_update_id',
+        command: parsed.command,
+      };
+    }
+  } catch (dedupErr) {
+    console.error(
+      `[Telegram Command] Deduplication check failed for update_id=${params.updateId} command=/${parsed.command}; proceeding safely:`,
+      dedupErr
     );
-    return {
-      isCommand: true,
-      handled: false,
-      reason: 'duplicate_command_update_id',
-      command: parsed.command,
-    };
   }
 
   // Record real Telegram user interaction for /userinfo & opted-in /ucast direct messaging
-  await upsertTelegramUserInteraction({
-    from: params.message.from,
-    chatId: params.message.chat.id,
-    isPrivateChat: params.message.chat.type === 'private',
-  });
+  try {
+    await upsertTelegramUserInteraction({
+      from: params.message.from,
+      chatId: params.message.chat.id,
+      isPrivateChat: params.message.chat.type === 'private',
+    });
+  } catch (interactionErr) {
+    console.error(
+      `[Telegram Command] Failed to record user interaction for update_id=${params.updateId} command=/${parsed.command}:`,
+      interactionErr
+    );
+  }
 
   // Enforce /blockuser restriction (authorized platform administrators are never locked out)
-  const blockCheck = await isTelegramUserBlocked(params.message.from?.id);
+  let blockCheck: { blocked: boolean; reason?: string | null } = { blocked: false };
+  try {
+    blockCheck = await isTelegramUserBlocked(params.message.from?.id);
+  } catch (blockErr) {
+    console.error(
+      `[Telegram Command] Block check failed for update_id=${params.updateId} command=/${parsed.command}:`,
+      blockErr
+    );
+  }
   if (blockCheck.blocked) {
     const adminBypass = await isAuthorizedTelegramAdmin(
       params.message.from?.id,
       params.message.from?.username
-    );
+    ).catch(() => ({ authorized: false }));
     if (!adminBypass.authorized) {
       const denied = await sendTelegramMessage({
         chatId: params.message.chat.id,
@@ -1129,6 +1159,53 @@ export async function handleTelegramCommandUpdate(params: {
 
 
 
+  // 3d3. Route Owner Group Removal System Commands
+  if (
+    [
+      'ownerpanel',
+      'groupremove',
+      'groupblock',
+      'groupunblock',
+      'groupremoved',
+      'boardrestore',
+      'groupaudit',
+    ].includes(parsed.command)
+  ) {
+    const oRes = await handleOwnerRemovalCommand({
+      command: parsed.command,
+      args: parsed.args,
+      chat: params.message.chat,
+      from: params.message.from,
+      messageId: params.message.message_id,
+    });
+    return {
+      isCommand: true,
+      handled: oRes.handled,
+      reason: oRes.reason,
+      command: parsed.command,
+    };
+  }
+
+  // 3d4. Route 11 KRISH GROUP RANKING PRO Commands (/rankings, /topgame, /topusers, /topgroups, /profile, /mygifts, /mytop, /groupstats, /hangman, /stophangman, /settings)
+  if (PRO_COMMAND_NAMES.has(parsed.command)) {
+    const proRes = await handleProBotCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: proRes.handled,
+      failed: proRes.failed,
+      reason: proRes.reason,
+      command: proRes.command,
+      replyMessageId: proRes.replyMessageId,
+    };
+  }
+
   // 4. Handle all remaining 49 Basic, Ranking, Group Mgmt, Channel Mgmt, Rewards, Reports & Updates commands
   const chat = params.message.chat;
   const isGroupChat = chat.type === 'group' || chat.type === 'supergroup';
@@ -1183,16 +1260,26 @@ export async function handleTelegramCommandUpdate(params: {
           break;
         }
 
-        const [{ count }] = await db
-          .select({ count: sql<number>`count(*)::int` })
-          .from(groups)
-          .where(eq(groups.isActive, true));
+        let trackedGroupCount: number | null = null;
+        try {
+          const [{ count }] = await db
+            .select({ count: sql<number>`count(*)::int` })
+            .from(groups)
+            .where(eq(groups.isActive, true));
+          trackedGroupCount = count;
+        } catch (countErr) {
+          console.error('[Telegram Command /start] Failed to count active groups; replying anyway:', countErr);
+        }
+        const trackingLine =
+          trackedGroupCount !== null
+            ? `Currently tracking <b>${trackedGroupCount.toLocaleString()}</b> verified Telegram group${trackedGroupCount === 1 ? '' : 's'} with real-time server-verified rankings, group management, broadcast automation, and live Hindi/English AI Chat.`
+            : 'Real-time server-verified Telegram group rankings, group management, broadcast automation, and live Hindi/English AI Chat are online.';
         replyText = [
           KRISH_WANNA_TALK_CARD,
           '',
           `<b>Welcome to KRISH GROUP RANKING PRO</b>, ${senderName}!`,
           '',
-          `Currently tracking <b>${count.toLocaleString()}</b> verified Telegram group${count === 1 ? '' : 's'} with real-time server-verified rankings, group management, broadcast automation, and live Hindi/English AI Chat.`,
+          trackingLine,
           '',
           '<b>Krish AI Chat Mode (Hindi &amp; English):</b>',
           '• Just type <code>Krish</code> to start talking naturally',
@@ -3139,6 +3226,8 @@ export async function handleTelegramCommandUpdate(params: {
             errorCode: sendRes.errorCode ?? null,
             error: sendRes.error,
           },
+        }).catch((auditErr) => {
+          console.warn('[Telegram Command] Audit log write failed:', auditErr);
         });
       }
 
@@ -3168,6 +3257,8 @@ export async function handleTelegramCommandUpdate(params: {
         chatType: chat.type,
         replyMessageId: finalReplyMessageId,
       },
+    }).catch((auditErr) => {
+      console.warn('[Telegram Command] Audit log write failed:', auditErr);
     });
   }
 
@@ -3205,9 +3296,19 @@ export async function handleTelegramCallbackQuery(
     return await handleBroadcastCallbackQuery(updateId, callback);
   }
 
+  // 2e. Owner Control Panel callbacks
+  if (data.startsWith('owner:')) {
+    return await handleOwnerCallbackQuery(callback);
+  }
+
   // 2b. Interactive Telegram Voice Chat Music Player controls (music:<action>:<groupId>)
   if (data.startsWith('music:')) {
     return await handleMusicCallbackQuery(callback);
+  }
+
+  // 2c. Pro Commands interactive pagination, Hangman game, and Group Settings panel (rk:, tg:, tu:, tgrp:, hm:, gset:)
+  if (isProCommandCallbackData(data)) {
+    return await handleProCommandCallbackQuery(callback);
   }
 
 
