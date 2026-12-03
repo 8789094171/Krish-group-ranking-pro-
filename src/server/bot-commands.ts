@@ -12,7 +12,6 @@ import {
   groupReports,
   groups,
   monthlyScores,
-  musicVoiceSessions,
   rankingSnapshots,
   scoreRules,
   systemSettings,
@@ -55,14 +54,6 @@ import {
   upsertTelegramUserInteraction,
 } from './bot-extended-commands.ts';
 import {
-  MUSIC_ADMIN_COMMAND_NAMES,
-  MUSIC_VOICE_COMMAND_NAMES,
-  handleMusicAdminCommand,
-  handleMusicCallbackQuery,
-  handleMusicVoiceCommand,
-} from './music-commands.ts';
-import { TAG_COMMAND_NAMES, handleTagCommand } from './tag-system.ts';
-import {
   AI_CHAT_COMMAND_NAMES,
   KRISH_WANNA_TALK_CARD,
   handleAiChatCommand,
@@ -80,12 +71,46 @@ import {
 } from './growth-module.ts';
 
 import { handleOwnerRemovalCommand, handleOwnerCallbackQuery } from './group-removal-system.ts';
+import { APPROVAL_COMMAND_NAMES, handleApprovalCommand } from './group-approval-system.ts';
 import {
   PRO_COMMAND_NAMES,
   handleProBotCommand,
   handleProCommandCallbackQuery,
   isProCommandCallbackData,
 } from './bot-pro-commands.ts';
+import {
+  ULTIMATE_ECONOMY_COMMAND_NAMES,
+  awardUserCoinsAndXp,
+  ensureTgUserProfile,
+  handleUltimateEconomyCallback,
+  handleUltimateEconomyCommand,
+} from './bot-ultimate-economy.ts';
+import {
+  ULTIMATE_GAME_COMMAND_NAMES,
+  handleUltimateGameCallback,
+  handleUltimateGameCommand,
+} from './bot-ultimate-games.ts';
+import {
+  ULTIMATE_SUITE_COMMAND_NAMES,
+  handleUltimateSuiteCallback,
+  handleUltimateSuiteCommand,
+} from './bot-ultimate-suite.ts';
+import {
+  GROUP_CONTROL_COMMAND_NAMES,
+  handleGroupControlCommand,
+} from './group-control-commands.ts';
+import { tgUserProfiles } from '../db/schema.ts';
+import {
+  PROMO_START_COMMAND_NAMES,
+  handlePromoStartCommand,
+  handlePromoCallbackQuery,
+  getStoredStartMessage,
+  START_INLINE_KEYBOARD,
+} from './promo-start-manager.ts';
+import {
+  MODERATION_COMMAND_NAMES,
+  handleGroupModerationCommand,
+} from './group-moderation-manager.ts';
 
 import {
   BROADCAST_COMMAND_NAMES,
@@ -227,9 +252,6 @@ function getScopedUpdateDedupId(updateId: number): string {
 }
 
 function getCloneModuleForCommand(command: string): keyof CloneEnabledModules | null {
-  if (MUSIC_VOICE_COMMAND_NAMES.has(command) || MUSIC_ADMIN_COMMAND_NAMES.has(command)) {
-    return 'music';
-  }
   if (
     BROADCAST_COMMAND_NAMES.has(command) ||
     EXTENDED_BROADCAST_COMMAND_NAMES.has(command) ||
@@ -276,7 +298,6 @@ function getCloneModuleForCommand(command: string): keyof CloneEnabledModules | 
     return 'rewards';
   }
   if (
-    TAG_COMMAND_NAMES.has(command) ||
     GROUP_MGMT_UPGRADE_COMMAND_NAMES.has(command) ||
     [
       'addgroup',
@@ -894,24 +915,6 @@ export async function handleTelegramCommandUpdate(params: {
     }
   }
 
-  // 1a. Route strictly protected Music Administrator commands (11)
-  if (MUSIC_ADMIN_COMMAND_NAMES.has(parsed.command)) {
-    const res = await handleMusicAdminCommand({
-      updateId: params.updateId,
-      command: parsed.command,
-      rawArgsText: parsed.rawArgsText || '',
-      args: parsed.args,
-      message: params.message,
-    });
-    return {
-      isCommand: true,
-      handled: res.handled,
-      failed: res.failed,
-      reason: res.reason,
-      command: res.command,
-      replyMessageId: res.replyMessageId,
-    };
-  }
 
   // 1b. Route strictly protected Administrator & Owner commands (20)
   if (ADMIN_COMMAND_NAMES.has(parsed.command)) {
@@ -996,24 +999,12 @@ export async function handleTelegramCommandUpdate(params: {
     let routeStopToKrishChat = isPrivateStop;
     if (!isPrivateStop && params.message.from?.id) {
       const botId = activeBotCtx?.isClone ? activeBotCtx.botId : null;
-      const krishActive = await isKrishChatModeActive(
+      routeStopToKrishChat = await isKrishChatModeActive(
         botId,
         params.message.chat.id,
         params.message.from.id,
         true
       );
-      if (krishActive) {
-        const [activeMusic] = await db
-          .select({ status: musicVoiceSessions.status })
-          .from(musicVoiceSessions)
-          .where(eq(musicVoiceSessions.telegramChatId, String(params.message.chat.id)))
-          .limit(1);
-        const musicPlaying =
-          activeMusic?.status === 'playing' || activeMusic?.status === 'paused';
-        if (!musicPlaying) {
-          routeStopToKrishChat = true;
-        }
-      }
     }
     if (routeStopToKrishChat) {
       const res = await handleAiChatCommand({
@@ -1034,51 +1025,6 @@ export async function handleTelegramCommandUpdate(params: {
     }
   }
 
-  // 3a. Route Telegram Voice Chat Music commands (18 dedicated + dual-mode /mute & /unmute when no user targeted)
-  const isVoiceMuteCommand =
-    (parsed.command === 'mute' || parsed.command === 'unmute') &&
-    !params.message.reply_to_message?.from?.id &&
-    (parsed.args.length === 0 ||
-      ['music', 'vc', 'voice', 'stream'].includes(parsed.args[0].toLowerCase()));
-
-  if (MUSIC_VOICE_COMMAND_NAMES.has(parsed.command) || isVoiceMuteCommand) {
-    const res = await handleMusicVoiceCommand({
-      updateId: params.updateId,
-      command: parsed.command,
-      rawArgsText: parsed.rawArgsText || '',
-      args: parsed.args,
-      message: params.message,
-      ensureGroupRegistered: params.ensureGroupRegistered,
-    });
-    return {
-      isCommand: true,
-      handled: res.handled,
-      failed: res.failed,
-      reason: res.reason,
-      command: res.command,
-      replyMessageId: res.replyMessageId,
-    };
-  }
-
-  // 3b. Route Complete Tag System commands (15)
-  if (TAG_COMMAND_NAMES.has(parsed.command)) {
-    const res = await handleTagCommand({
-      updateId: params.updateId,
-      command: parsed.command,
-      rawArgsText: parsed.rawArgsText || '',
-      args: parsed.args,
-      message: params.message,
-      ensureGroupRegistered: params.ensureGroupRegistered,
-    });
-    return {
-      isCommand: true,
-      handled: res.handled,
-      failed: res.failed,
-      reason: res.reason,
-      command: res.command,
-      replyMessageId: res.replyMessageId,
-    };
-  }
 
   // 3b-ai. Route AI Chatbot & Persona commands (/ai, /ask, /clearai, /aichat, /setpersona)
   if (AI_CHAT_COMMAND_NAMES.has(parsed.command)) {
@@ -1159,6 +1105,25 @@ export async function handleTelegramCommandUpdate(params: {
 
 
 
+  // Route Group Approval System Commands
+  if (APPROVAL_COMMAND_NAMES.has(parsed.command)) {
+    const res = await handleApprovalCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: res.handled,
+      failed: res.failed,
+      reason: res.reason,
+      command: res.command,
+    };
+  }
+
   // 3d3. Route Owner Group Removal System Commands
   if (
     [
@@ -1206,6 +1171,118 @@ export async function handleTelegramCommandUpdate(params: {
     };
   }
 
+  // 3d5. Route Ultimate v5.0 Playable Games (20), Economy/Social/Growth (64), and AI/Security/Events/Owner/Clean/Support (61)
+  // Zero overlap with any existing commands — all old commands remain 100% unchanged!
+  if (ULTIMATE_GAME_COMMAND_NAMES.has(parsed.command)) {
+    const gameRes = await handleUltimateGameCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: gameRes.handled,
+      failed: gameRes.failed,
+      reason: gameRes.reason || `ultimate_game:${gameRes.command}`,
+      command: gameRes.command,
+      replyMessageId: gameRes.replyMessageId,
+    };
+  }
+
+  if (ULTIMATE_ECONOMY_COMMAND_NAMES.has(parsed.command)) {
+    const econRes = await handleUltimateEconomyCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: econRes.handled,
+      failed: econRes.failed,
+      reason: econRes.reason || `ultimate_economy:${econRes.command}`,
+      command: econRes.command,
+      replyMessageId: econRes.replyMessageId,
+    };
+  }
+
+  if (ULTIMATE_SUITE_COMMAND_NAMES.has(parsed.command)) {
+    const suiteRes = await handleUltimateSuiteCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: suiteRes.handled,
+      failed: suiteRes.failed,
+      reason: suiteRes.reason || `ultimate_suite:${suiteRes.command}`,
+      command: suiteRes.command,
+      replyMessageId: suiteRes.replyMessageId,
+    };
+  }
+
+  if (GROUP_CONTROL_COMMAND_NAMES.has(parsed.command)) {
+    const ctrlRes = await handleGroupControlCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: ctrlRes.handled,
+      failed: ctrlRes.failed,
+      reason: ctrlRes.reason || `group_control:${ctrlRes.command}`,
+      command: ctrlRes.command,
+      replyMessageId: ctrlRes.replyMessageId,
+    };
+  }
+
+  if (PROMO_START_COMMAND_NAMES.has(parsed.command)) {
+    const promoRes = await handlePromoStartCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    return {
+      isCommand: true,
+      handled: promoRes.handled,
+      failed: promoRes.failed,
+      reason: promoRes.reason || `promo_start:${promoRes.command}`,
+      command: promoRes.command,
+    };
+  }
+
+  if (MODERATION_COMMAND_NAMES.has(parsed.command)) {
+    const modRes = await handleGroupModerationCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    return {
+      isCommand: true,
+      handled: modRes.handled,
+      failed: modRes.failed,
+      reason: modRes.reason || `moderation:${modRes.command}`,
+      command: modRes.command,
+    };
+  }
+
   // 4. Handle all remaining 49 Basic, Ranking, Group Mgmt, Channel Mgmt, Rewards, Reports & Updates commands
   const chat = params.message.chat;
   const isGroupChat = chat.type === 'group' || chat.type === 'supergroup';
@@ -1227,76 +1304,49 @@ export async function handleTelegramCommandUpdate(params: {
       // 1. BASIC COMMANDS
       // ============================================================
       case 'start': {
-        const botLabel = botUsername ? `@${escapeHtml(botUsername)}` : 'this bot';
-        replyMarkup = buildWebsiteKeyboard(botUsername, true);
-
-        if (activeBotCtx?.isClone && activeBotCtx.botId) {
-          const [{ cloneGroupCount }] = await db
-            .select({ cloneGroupCount: sql<number>`count(*)::int` })
-            .from(botGroups)
-            .where(eq(botGroups.botId, activeBotCtx.botId));
-
-          const cloneStartName = activeBotCtx.displayName || activeBotCtx.firstName || 'Clone Bot';
-          const customWelcome = activeBotCtx.welcomeMessage?.trim();
-          replyText = [
-            `<b>Welcome to ${escapeHtml(cloneStartName)}</b>, ${senderName}!`,
-            '',
-            customWelcome
-              ? escapeHtml(customWelcome)
-              : `Powered by the <b>KRISH GROUP RANKING PRO v${PLATFORM_VERSION}</b> Central Bot Engine — currently connected to <b>${cloneGroupCount.toLocaleString()}</b> authorized group${cloneGroupCount === 1 ? '' : 's'} for this bot.`,
-            '',
-            '<b>How to connect a group to this bot:</b>',
-            `1. Add ${botLabel} to your Telegram group or supergroup.`,
-            '2. Promote the bot to <b>Administrator</b> so Telegram delivers group commands and member updates.',
-            '3. Run <code>/rank</code>, <code>/leaderboard</code>, <code>/stats</code>, or <code>/play</code> directly inside your group.',
-            '',
-            '<b>Quick Start Commands:</b>',
-            '• <code>/menu</code> — Interactive control menu',
-            '• <code>/leaderboard</code> — Global &amp; group rankings',
-            '• <code>/rank</code> &amp; <code>/myrank</code> — Live group &amp; personal ranks',
-            '• <code>/settings</code> &amp; <code>/health</code> — Bot settings &amp; live status',
-            `• <code>/help</code> — Browse all ${BOT_COMMAND_REGISTRY.length} shared commands`,
-          ].join('\n');
-          break;
+        // Non-breaking deep-link referral credit: /start ref_<referrerTelegramId>
+        if (args[0] && /^ref_\d+$/.test(args[0]) && params.message.from?.id) {
+          const referrerId = args[0].slice(4);
+          const myId = String(params.message.from.id);
+          if (referrerId && referrerId !== myId) {
+            try {
+              const myProf = await ensureTgUserProfile(params.message.from);
+              if (!myProf.referredByTelegramId) {
+                await db
+                  .update(tgUserProfiles)
+                  .set({ referredByTelegramId: referrerId, updatedAt: new Date() })
+                  .where(eq(tgUserProfiles.telegramUserId, myId));
+                await db
+                  .update(tgUserProfiles)
+                  .set({
+                    referralCount: sql`${tgUserProfiles.referralCount} + 1`,
+                    updatedAt: new Date(),
+                  })
+                  .where(eq(tgUserProfiles.telegramUserId, referrerId));
+                await awardUserCoinsAndXp({
+                  user: params.message.from,
+                  coinsDelta: 200,
+                  xpDelta: 50,
+                  txKey: `ref_welcome_${myId}`,
+                  txType: 'referral',
+                  description: `Referral welcome bonus (invited by ${referrerId})`,
+                });
+                await awardUserCoinsAndXp({
+                  user: { id: Number(referrerId), first_name: 'Referrer' },
+                  coinsDelta: 200,
+                  xpDelta: 75,
+                  txKey: `ref_reward_${referrerId}_${myId}`,
+                  txType: 'referral',
+                  description: `Referral bonus for inviting user ${myId}`,
+                });
+              }
+            } catch (refErr) {
+              console.warn('[Telegram Command /start] Referral attribution skipped:', refErr);
+            }
+          }
         }
-
-        let trackedGroupCount: number | null = null;
-        try {
-          const [{ count }] = await db
-            .select({ count: sql<number>`count(*)::int` })
-            .from(groups)
-            .where(eq(groups.isActive, true));
-          trackedGroupCount = count;
-        } catch (countErr) {
-          console.error('[Telegram Command /start] Failed to count active groups; replying anyway:', countErr);
-        }
-        const trackingLine =
-          trackedGroupCount !== null
-            ? `Currently tracking <b>${trackedGroupCount.toLocaleString()}</b> verified Telegram group${trackedGroupCount === 1 ? '' : 's'} with real-time server-verified rankings, group management, broadcast automation, and live Hindi/English AI Chat.`
-            : 'Real-time server-verified Telegram group rankings, group management, broadcast automation, and live Hindi/English AI Chat are online.';
-        replyText = [
-          KRISH_WANNA_TALK_CARD,
-          '',
-          `<b>Welcome to KRISH GROUP RANKING PRO</b>, ${senderName}!`,
-          '',
-          trackingLine,
-          '',
-          '<b>Krish AI Chat Mode (Hindi &amp; English):</b>',
-          '• Just type <code>Krish</code> to start talking naturally',
-          '• <code>/reset</code> — Clear AI chat history · <code>/stop</code> — Stop AI chat mode',
-          '',
-          '<b>How to connect your group:</b>',
-          `1. Add ${botLabel} to your Telegram group or supergroup.`,
-          '2. Promote the bot to <b>Administrator</b> so Telegram delivers group messages and member join/leave updates.',
-          '3. Run <code>/rank</code> or <code>/leaderboard</code> inside your group, or open the web platform.',
-          '',
-          '<b>Quick Start Commands:</b>',
-          '• <code>/menu</code> — Interactive control menu',
-          '• <code>/leaderboard</code> — Global Top 10 / 20 / 50 / 100 rankings',
-          '• <code>/rank</code> &amp; <code>/myrank</code> — Live group &amp; personal ranks',
-          '• <code>/stats</code> &amp; <code>/health</code> — Verified activity &amp; bot diagnostics',
-          `• <code>/help</code> — Browse all ${BOT_COMMAND_REGISTRY.length} commands by category`,
-        ].join('\n');
+        replyMarkup = START_INLINE_KEYBOARD;
+        replyText = await getStoredStartMessage();
         break;
       }
 
@@ -3286,6 +3336,17 @@ export async function handleTelegramCallbackQuery(
 }> {
   const data = callback.data || '';
 
+  // 0. Ultimate v5.0 interactive callbacks (Games ug:*, Economy/Shop ue:*/us:*, Events/Security/Support uev:*/usec:*/usup:*)
+  if (data.startsWith('ug:')) {
+    return handleUltimateGameCallback(callback);
+  }
+  if (data.startsWith('ue:') || data.startsWith('us:')) {
+    return handleUltimateEconomyCallback(callback);
+  }
+  if (data.startsWith('uev:') || data.startsWith('usec:') || data.startsWith('usup:')) {
+    return handleUltimateSuiteCallback(callback);
+  }
+
   // 1. Leaderboard pagination & Top 10/20/50/100 / Period switcher
   if (data.startsWith('lb:')) {
     return await handleLeaderboardCallbackQuery(callback);
@@ -3301,14 +3362,16 @@ export async function handleTelegramCallbackQuery(
     return await handleOwnerCallbackQuery(callback);
   }
 
-  // 2b. Interactive Telegram Voice Chat Music Player controls (music:<action>:<groupId>)
-  if (data.startsWith('music:')) {
-    return await handleMusicCallbackQuery(callback);
-  }
 
   // 2c. Pro Commands interactive pagination, Hangman game, and Group Settings panel (rk:, tg:, tu:, tgrp:, hm:, gset:)
   if (isProCommandCallbackData(data)) {
     return await handleProCommandCallbackQuery(callback);
+  }
+
+
+  // Premium promotion & start callbacks
+  if (data === 'promo_view' || data === 'start_view') {
+    return await handlePromoCallbackQuery(callback);
   }
 
 

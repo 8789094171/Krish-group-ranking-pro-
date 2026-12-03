@@ -181,7 +181,8 @@ export function isExpectedTelegramChatInaccessibleError(
     desc.includes('not enough rights to send') ||
     desc.includes('have no rights to send') ||
     desc.includes('channel_private') ||
-    desc.includes('peer_id_invalid')
+    desc.includes('peer_id_invalid') ||
+    desc.includes('chat_admin_required')
   );
 }
 
@@ -600,6 +601,7 @@ export async function getTelegramChatAdministrators(
 
 export interface TelegramChatPermissionsPayload {
   can_send_messages?: boolean;
+  can_send_media_messages?: boolean;
   can_send_audios?: boolean;
   can_send_documents?: boolean;
   can_send_photos?: boolean;
@@ -610,6 +612,42 @@ export interface TelegramChatPermissionsPayload {
   can_send_other_messages?: boolean;
   can_add_web_page_previews?: boolean;
   can_invite_users?: boolean;
+}
+
+export async function approveChatJoinRequest(params: {
+  chatId: number | string;
+  userId: number | string;
+}): Promise<{ ok: true } | { ok: false; error: string; errorCode?: number }> {
+  const res = await callTelegramApi<boolean>('approveChatJoinRequest', {
+    chat_id: params.chatId,
+    user_id: Number(params.userId),
+  });
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: res.description || 'Telegram approveChatJoinRequest failed.',
+      errorCode: res.error_code,
+    };
+  }
+  return { ok: true };
+}
+
+export async function declineChatJoinRequest(params: {
+  chatId: number | string;
+  userId: number | string;
+}): Promise<{ ok: true } | { ok: false; error: string; errorCode?: number }> {
+  const res = await callTelegramApi<boolean>('declineChatJoinRequest', {
+    chat_id: params.chatId,
+    user_id: Number(params.userId),
+  });
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: res.description || 'Telegram declineChatJoinRequest failed.',
+      errorCode: res.error_code,
+    };
+  }
+  return { ok: true };
 }
 
 export async function restrictTelegramChatMember(params: {
@@ -924,6 +962,20 @@ export async function isTelegramChatAdministrator(
     isAdmin: status === 'creator' || status === 'administrator',
     status,
   };
+}
+
+export async function leaveTelegramChat(
+  chatId: number | string
+): Promise<{ ok: boolean; error?: string; errorCode?: number }> {
+  const res = await callTelegramApi<boolean>('leaveChat', { chat_id: chatId });
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: res.description || 'Telegram leaveChat failed.',
+      errorCode: res.error_code,
+    };
+  }
+  return { ok: true };
 }
 
 export interface CommandMenuSyncReport {

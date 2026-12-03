@@ -4,12 +4,16 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { and, desc, eq, ilike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from './src/db/index.ts';
+import { db, ensureDatabaseTables } from './src/db/index.ts';
 import {
   activityEvents,
   auditLogs,
   channels,
   dailyScores,
+  groupApprovals,
+  groupBans,
+  groupMutes,
+  groupReports,
   groups,
   monthlyScores,
   rankingSnapshots,
@@ -90,6 +94,14 @@ import {
   stopProductionWebhookWatchdog,
   verifyInternalCronSecret,
 } from './src/server/webhook-health.ts';
+import {
+  listSavedActiveGroups,
+  verifyAndCleanGroups,
+} from './src/server/group-cleaner.ts';
+import {
+  startUltimateTaskScheduler,
+  stopUltimateTaskScheduler,
+} from './src/server/bot-ultimate-suite.ts';
 import {
   createNotification,
   getMaintenanceMode,
@@ -583,6 +595,11 @@ app.get('/api/dashboard', optionalAuth, async (_req, res) => {
       rules,
       broadcastStats,
       maintenanceMode,
+      bannedCountRes,
+      mutedCountRes,
+      approvedCountRes,
+      pendingCountRes,
+      reportsCountRes,
     ] = await Promise.all([
       getIntegrationStatus(false),
       db
@@ -613,6 +630,11 @@ app.get('/api/dashboard', optionalAuth, async (_req, res) => {
       ensureDefaultScoreRules(),
       getBroadcastStats(),
       getMaintenanceMode(),
+      db.select({ cnt: sql<number>`count(*)::int` }).from(groupBans).catch(() => [{ cnt: 0 }]),
+      db.select({ cnt: sql<number>`count(*)::int` }).from(groupMutes).catch(() => [{ cnt: 0 }]),
+      db.select({ cnt: sql<number>`count(*)::int` }).from(groupApprovals).where(eq(groupApprovals.isApproved, true)).catch(() => [{ cnt: 0 }]),
+      db.select({ cnt: sql<number>`count(*)::int` }).from(groupApprovals).where(eq(groupApprovals.isApproved, false)).catch(() => [{ cnt: 0 }]),
+      db.select({ cnt: sql<number>`count(*)::int` }).from(groupReports).catch(() => [{ cnt: 0 }]),
     ]);
 
     const totalGroupMembers = allGroups.reduce((sum, g) => sum + g.memberCount, 0);
@@ -677,6 +699,12 @@ app.get('/api/dashboard', optionalAuth, async (_req, res) => {
         totalVerifiedEventsAllTime,
         totalBroadcastsSent: broadcastStats.overall.sentDeliveries,
         totalBroadcastJobs: broadcastStats.overall.totalJobs,
+        bannedMembers: bannedCountRes[0]?.cnt ?? 0,
+        mutedMembers: mutedCountRes[0]?.cnt ?? 0,
+        approvedMembers: approvedCountRes[0]?.cnt ?? 0,
+        pendingMembers: pendingCountRes[0]?.cnt ?? 0,
+        totalReports: reportsCountRes[0]?.cnt ?? 0,
+        botStatus: integration.botConnected ? 'ONLINE' : 'OFFLINE',
         latestSnapshotAt: latestSnapshot[0]?.capturedAt ?? null,
       },
       top3: mappedGroups.slice(0, 3),
@@ -1240,6 +1268,92 @@ app.post('/api/groups/:id/sync', requireAuth, async (req: AuthRequest, res) => {
   } catch (error) {
     console.error('Group sync failed:', error);
     res.status(500).json({ error: 'Unable to sync group with Telegram API.' });
+  }
+});
+
+// Active Verified Groups API + Live Dead-Group Cleaner (CORS-enabled)
+app.options(['/api/active-groups', '/api/clean-groups'], (_req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.sendStatus(204);
+});
+
+app.get('/api/active-groups', optionalAuth, async (req: AuthRequest, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  try {
+    const verifyLive = String(req.query.verify || '').toLowerCase() === 'true';
+    if (verifyLive) {
+      const cronHeader = req.headers['x-cron-secret'];
+      const isAdmin =
+        req.profile?.role === 'admin' ||
+        req.profile?.role === 'super_admin' ||
+        verifyInternalCronSecret(typeof cronHeader === 'string' ? cronHeader : undefined);
+      if (!isAdmin) {
+        res.status(403).json({
+          status: 'error',
+          error: 'Administrator authorization required for live Telegram verification (?verify=true).',
+        });
+        return;
+      }
+      const report = await verifyAndCleanGroups({
+        actorId: req.profile?.uid || 'api_admin',
+        actorName: req.profile?.email || 'API Admin',
+      });
+      res.json({
+        status: 'ok',
+        verified: true,
+        active_count: report.active_count,
+        removed_count: report.removed_count,
+        groups: report.active_groups,
+        removed_groups: report.removed_groups,
+      });
+      return;
+    }
+
+    const active = await listSavedActiveGroups();
+    res.json({
+      status: 'ok',
+      verified: false,
+      active_count: active.length,
+      groups: active,
+    });
+  } catch (error) {
+    console.error('Active groups API failed:', error);
+    res.status(500).json({ status: 'error', error: 'Unable to load active groups.' });
+  }
+});
+
+app.post('/api/clean-groups', optionalAuth, async (req: AuthRequest, res) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  try {
+    const cronHeader = req.headers['x-cron-secret'];
+    const isAdmin =
+      req.profile?.role === 'admin' ||
+      req.profile?.role === 'super_admin' ||
+      verifyInternalCronSecret(typeof cronHeader === 'string' ? cronHeader : undefined);
+    if (!isAdmin) {
+      res.status(403).json({ status: 'error', error: 'Administrator authorization required.' });
+      return;
+    }
+    const report = await verifyAndCleanGroups({
+      actorId: req.profile?.uid || 'api_admin',
+      actorName: req.profile?.email || 'API Admin',
+    });
+    res.json({
+      status: 'ok',
+      active_count: report.active_count,
+      removed_count: report.removed_count,
+      groups: report.active_groups,
+      removed_groups: report.removed_groups,
+    });
+  } catch (error) {
+    console.error('Clean groups API failed:', error);
+    res.status(500).json({ status: 'error', error: 'Unable to verify and clean groups.' });
   }
 });
 
@@ -2340,6 +2454,7 @@ registerGrowthRoutes(app);
 // ============================================================
 
 async function startServer() {
+  await ensureDatabaseTables();
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -2439,6 +2554,7 @@ export class ErrorOverlay extends HTMLElement {}
       startProductionWebhookWatchdog();
     }
     startBroadcastScheduler();
+    startUltimateTaskScheduler();
     startAllActiveCloneRuntimes().catch((err) => {
       console.error('[Clone Runtime] Startup restore error:', err);
     });
@@ -2460,6 +2576,7 @@ export class ErrorOverlay extends HTMLElement {}
     stopTelegramPoller();
     stopProductionWebhookWatchdog();
     stopBroadcastScheduler();
+    stopUltimateTaskScheduler();
     stopAllCloneRuntimes();
     const forceTimer = setTimeout(() => {
       console.warn('[Process] Forced exit after 10s drain timeout.');

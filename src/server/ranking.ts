@@ -6,6 +6,8 @@ import {
   botGroups,
   channels,
   dailyScores,
+  groupApprovals,
+  groupMembers,
   groups,
   monthlyScores,
   rankingSnapshots,
@@ -29,18 +31,76 @@ import {
   sendTelegramMessage,
   verifyAndFetchTelegramGroup,
 } from './telegram.ts';
-import {
-  getOrCreateGroupSettings,
-  recordDetectedTelegramDestination,
-  syncGroupXpAndAchievements,
-} from './platform.ts';
-import { recordObservedGroupMember } from './tag-system.ts';
+import { getOrCreateGroupSettings, recordDetectedTelegramDestination, syncGroupXpAndAchievements } from './platform.ts';
+import { enforceGroupApprovalModeration } from './group-approval-system.ts';
+export async function recordObservedGroupMember(params: {
+  groupId: number;
+  telegramChatId: string;
+  user: {
+    id: number;
+    is_bot?: boolean;
+    first_name?: string;
+    last_name?: string;
+    username?: string;
+  };
+  status?: string;
+  isAdmin?: boolean;
+  incrementMessages?: boolean;
+}): Promise<void> {
+  if (!params.user || !params.user.id) return;
+  try {
+    const now = new Date();
+    const userIdStr = String(params.user.id);
+    const status = params.status || 'member';
+    const isAdmin =
+      typeof params.isAdmin === 'boolean'
+        ? params.isAdmin
+        : status === 'creator' || status === 'administrator';
+
+    await db
+      .insert(groupMembers)
+      .values({
+        groupId: params.groupId,
+        telegramChatId: params.telegramChatId,
+        telegramUserId: userIdStr,
+        username: params.user.username || null,
+        firstName: (params.user.first_name || params.user.username || 'Member').slice(0, 120),
+        lastName: params.user.last_name ? params.user.last_name.slice(0, 120) : null,
+        isBot: Boolean(params.user.is_bot),
+        isAdmin,
+        status,
+        messageCount: params.incrementMessages ? 1 : 0,
+        lastSeenAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: [groupMembers.groupId, groupMembers.telegramUserId],
+        set: {
+          username: params.user.username ?? sql`${groupMembers.username}`,
+          firstName: params.user.first_name
+            ? params.user.first_name.slice(0, 120)
+            : sql`${groupMembers.firstName}`,
+          isAdmin,
+          status,
+          messageCount: params.incrementMessages
+            ? sql`${groupMembers.messageCount} + 1`
+            : sql`${groupMembers.messageCount}`,
+          lastSeenAt: now,
+          updatedAt: now,
+        },
+      });
+  } catch (err) {
+    console.warn('[GroupMember] Failed to record observed member:', err);
+  }
+}
 import { enforceGroupIncomingProtections } from './group-management.ts';
 import { handleIncomingAiChatMessage } from './ai-chatbot.ts';
 import {
   handleIncomingHangmanGuess,
   recordUserActivityPoints,
 } from './bot-pro-commands.ts';
+import { handleIncomingUltimateGameMessage } from './bot-ultimate-games.ts';
+import { handleIncomingUltimateSecurityAndAfk } from './bot-ultimate-suite.ts';
 
 // Sliding-window flood tracker: Map<`${groupId}:${actorHash}`, number[]>
 const recentActorMessageTimestamps = new Map<string, number[]>();
@@ -780,6 +840,12 @@ export interface TelegramWebhookUpdate {
     new_chat_members?: Array<{ id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string }>;
     left_chat_member?: { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
   };
+  chat_join_request?: {
+    chat: { id: number; type: string; title?: string; username?: string };
+    from: { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
+    date: number;
+    bio?: string;
+  };
   chat_member?: {
     date: number;
     from?: { id: number; is_bot?: boolean; first_name?: string; username?: string };
@@ -1072,6 +1138,41 @@ export async function processTelegramWebhookUpdate(
   // Cleanly ignore edited messages without unnecessary database round-trips
   if (update.edited_message && !update.message && !update.my_chat_member && !update.chat_member) {
     return { handled: false, reason: 'edited_message_ignored' };
+  }
+
+  // Handle chat_join_request updates
+  if (update.chat_join_request) {
+    const jr = update.chat_join_request;
+    const chatId = String(jr.chat.id);
+    const userId = String(jr.from.id);
+    const firstName = jr.from.first_name || 'Member';
+    const username = jr.from.username || null;
+
+    const groupRow = await ensureVerifiedGroupRegistered(chatId);
+    if (groupRow) {
+      const now = new Date();
+      await db
+        .insert(groupApprovals)
+        .values({
+          groupId: groupRow.id,
+          telegramChatId: chatId,
+          telegramUserId: userId,
+          username,
+          firstName: firstName.slice(0, 120),
+          isApproved: false,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [groupApprovals.groupId, groupApprovals.telegramUserId],
+          set: {
+            username,
+            firstName: firstName.slice(0, 120),
+            updatedAt: now,
+          },
+        });
+      console.log(`[Chat Join Request] Recorded join request for userId=${userId} in chatId=${chatId}`);
+    }
+    return { handled: true, reason: 'chat_join_request_recorded' };
   }
 
   // Deduplication check for group activity events
@@ -1611,6 +1712,16 @@ export async function processTelegramWebhookUpdate(
       incrementMessages: true,
     });
 
+    // Enforce Group Approval System Moderation
+    const approvalAllowed = await enforceGroupApprovalModeration({
+      groupId: group.id,
+      telegramChatId: chatId,
+      message: msg,
+    });
+    if (!approvalAllowed) {
+      return { handled: true, failed: false, reason: 'unapproved_message_deleted' };
+    }
+
     // Enforce anti-link, locks (stickers/forwards/media/polls), and custom keyword /filter replies
     const protection = await enforceGroupIncomingProtections({
       group,
@@ -1755,6 +1866,20 @@ export async function processTelegramWebhookUpdate(
       }
     }
 
+    // Ultimate v5.0 AFK & Security enforcement + live chat playable text games
+    try {
+      const secRes = await handleIncomingUltimateSecurityAndAfk(msg);
+      if (secRes.blocked) {
+        return {
+          handled: true,
+          reason: 'ultimate_security_blocked',
+          deferredRecompute,
+        };
+      }
+    } catch (secErr) {
+      console.warn('[UltimateSuite] Group security/AFK handler skipped:', secErr);
+    }
+
     // Check active per-group Hangman game letter/word guess before AI mention fallback
     if (msg.text && !msg.text.trim().startsWith('/')) {
       let hangmanHandled = false;
@@ -1764,7 +1889,16 @@ export async function processTelegramWebhookUpdate(
         console.warn('[Hangman] Group text guess handler skipped:', hmErr);
       }
 
+      let ultimateGameHandled = false;
       if (!hangmanHandled) {
+        try {
+          ultimateGameHandled = await handleIncomingUltimateGameMessage(msg);
+        } catch (ugErr) {
+          console.warn('[UltimateGames] Group text answer handler skipped:', ugErr);
+        }
+      }
+
+      if (!hangmanHandled && !ultimateGameHandled) {
         // Optional AI reply in groups ONLY when a member directly replies to the bot or @mentions it
         try {
           await handleIncomingAiChatMessage(msg);

@@ -1,5 +1,6 @@
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { Pool } from 'pg';
+import { sql } from 'drizzle-orm';
 import * as schema from './schema.ts';
 
 declare global {
@@ -122,3 +123,84 @@ export const createPool = () => {
 const pool = createPool();
 
 export const db = drizzle(pool, { schema });
+
+export async function ensureDatabaseTables() {
+  try {
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS group_approvals (
+        id SERIAL PRIMARY KEY,
+        group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+        telegram_chat_id TEXT NOT NULL,
+        telegram_user_id TEXT NOT NULL,
+        username TEXT,
+        first_name TEXT NOT NULL DEFAULT 'Member',
+        is_approved BOOLEAN NOT NULL DEFAULT FALSE,
+        approved_by_user_id TEXT,
+        approved_by_username TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_group_approvals_group_user ON group_approvals(group_id, telegram_user_id);
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS idx_group_approvals_group_status ON group_approvals(group_id, is_approved);
+    `);
+    await db.execute(sql`
+      CREATE INDEX IF NOT EXISTS idx_group_approvals_chat_user ON group_approvals(telegram_chat_id, telegram_user_id);
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS group_bans (
+        id SERIAL PRIMARY KEY,
+        group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+        telegram_chat_id TEXT NOT NULL,
+        telegram_user_id TEXT NOT NULL,
+        username TEXT,
+        first_name TEXT NOT NULL DEFAULT 'Member',
+        banned_by_user_id TEXT,
+        reason TEXT NOT NULL DEFAULT 'Violation',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_group_bans_group_user ON group_bans(group_id, telegram_user_id);
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS group_mutes (
+        id SERIAL PRIMARY KEY,
+        group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+        telegram_chat_id TEXT NOT NULL,
+        telegram_user_id TEXT NOT NULL,
+        username TEXT,
+        first_name TEXT NOT NULL DEFAULT 'Member',
+        muted_by_user_id TEXT,
+        reason TEXT NOT NULL DEFAULT 'Muted by admin',
+        until_timestamp TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await db.execute(sql`
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_group_mutes_group_user ON group_mutes(group_id, telegram_user_id);
+    `);
+
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS group_log_config (
+        id SERIAL PRIMARY KEY,
+        group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+        telegram_chat_id TEXT NOT NULL UNIQUE,
+        log_chat_id TEXT NOT NULL,
+        is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        categories_json JSONB NOT NULL DEFAULT '["bans", "mutes", "kicks", "approvals", "reports", "filters"]'::jsonb,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+
+    console.log('[Database] All group moderation and approval table schemas verified/created successfully.');
+  } catch (err) {
+    console.error('[Database] Failed to ensure database tables:', err);
+  }
+}
+

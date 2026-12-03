@@ -10,11 +10,13 @@ import { AnalyticsPage } from './pages/AnalyticsPage';
 import { AuthPage } from './pages/AuthPage';
 import { BotLogsPage } from './pages/BotLogsPage';
 import { BotsPage } from './pages/BotsPage';
+import { TelegramBotSettingsPage } from './pages/TelegramBotSettingsPage';
 import { BroadcastPage } from './pages/BroadcastPage';
 import { ChannelDetailPage } from './pages/ChannelDetailPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { GroupDetailPage } from './pages/GroupDetailPage';
 import { GrowthCenterPage } from './pages/GrowthCenterPage';
+import { PromotionCenterPage } from './pages/PromotionCenterPage';
 import { HomePage } from './pages/HomePage';
 import { LeaderboardPage } from './pages/LeaderboardPage';
 import { MyChannelsPage } from './pages/MyChannelsPage';
@@ -59,6 +61,7 @@ function parseLocation(): {
   if (path === '/my-groups') return { route: 'my-groups', groupId: null, channelId: null };
   if (path === '/my-channels') return { route: 'my-channels', groupId: null, channelId: null };
   if (path === '/growth-center') return { route: 'growth-center', groupId: null, channelId: null };
+  if (path === '/promotion-center') return { route: 'promotion-center', groupId: null, channelId: null };
   if (path === '/xp-levels') return { route: 'xp-levels', groupId: null, channelId: null };
   if (path === '/tournament-center') return { route: 'tournament-center', groupId: null, channelId: null };
   if (path === '/automation-center') return { route: 'automation-center', groupId: null, channelId: null };
@@ -81,6 +84,7 @@ function parseLocation(): {
   if (path === '/reports') return { route: 'reports', groupId: null, channelId: null };
   if (path === '/broadcast') return { route: 'broadcast', groupId: null, channelId: null };
   if (path === '/bots') return { route: 'bots', groupId: null, channelId: null };
+  if (path === '/telegram-settings') return { route: 'telegram-settings', groupId: null, channelId: null };
   if (path === '/ai-studio') return { route: 'ai-studio', groupId: null, channelId: null };
   if (path === '/bot-logs') return { route: 'bot-logs', groupId: null, channelId: null };
   if (path === '/updates') return { route: 'updates', groupId: null, channelId: null };
@@ -138,6 +142,8 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/my-channels';
     case 'growth-center':
       return '/growth-center';
+    case 'promotion-center':
+      return '/promotion-center';
     case 'xp-levels':
       return '/xp-levels';
     case 'tournament-center':
@@ -180,6 +186,8 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/broadcast';
     case 'bots':
       return '/bots';
+    case 'telegram-settings':
+      return '/telegram-settings';
     case 'ai-studio':
       return '/ai-studio';
     case 'bot-logs':
@@ -220,6 +228,7 @@ const BREADCRUMBS: Record<RouteKey, string> = {
   'my-groups': 'My Groups',
   'my-channels': 'My Channels',
   'growth-center': 'Growth Center & Add to Group',
+  'promotion-center': 'Promotion Center & Million User Growth Dashboard',
   'xp-levels': 'XP & Level Progression',
   'tournament-center': 'Tournament Center',
   'automation-center': 'Automation Center',
@@ -241,6 +250,7 @@ const BREADCRUMBS: Record<RouteKey, string> = {
   reports: 'Reports & Snapshots',
   broadcast: 'Broadcast Center',
   bots: 'Multi-Bot Manager',
+  'telegram-settings': 'Telegram Bot Token Settings',
   'ai-studio': 'Krish Bot Studio',
   'bot-logs': 'Telegram Bot & Webhook Logs',
   updates: 'Future Updates & Releases',
@@ -426,6 +436,8 @@ const AppShell: React.FC = () => {
           <GrowthCenterPage onSelectGroup={(id) => navigate('group-detail', { groupId: id })} />
         )}
 
+        {route === 'promotion-center' && <PromotionCenterPage />}
+
         {route === 'xp-levels' && (
           <XpLevelsPage onSelectGroup={(id) => navigate('group-detail', { groupId: id })} />
         )}
@@ -459,6 +471,10 @@ const AppShell: React.FC = () => {
             onNavigateAuth={() => navigate('login')}
             onSelectGroup={(id) => navigate('group-detail', { groupId: id })}
           />
+        )}
+
+        {route === 'telegram-settings' && (
+          <TelegramBotSettingsPage onNavigateAuth={() => navigate('login')} />
         )}
 
         {route === 'ai-studio' && <AiBotStudioPage />}

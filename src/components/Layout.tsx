@@ -12,6 +12,7 @@ import {
   Heart,
   HelpCircle,
   Home,
+  KeyRound,
   LayoutDashboard,
   LogIn,
   LogOut,
@@ -61,6 +62,7 @@ export type RouteKey =
   | 'my-groups'
   | 'my-channels'
   | 'growth-center'
+  | 'promotion-center'
   | 'members'
   | 'arena'
   | 'arena-missions'
@@ -83,6 +85,7 @@ export type RouteKey =
   | 'settings'
   | 'help'
   | 'admin'
+  | 'telegram-settings'
   | 'database-health'
   | 'login'
   | 'signup'
@@ -125,8 +128,10 @@ const ARENA_NAV: NavItem[] = [
 
 const WORKSPACE_NAV: NavItem[] = [
   { key: 'growth-center', label: 'Growth Center', icon: UserPlus },
+  { key: 'promotion-center', label: 'Promotion Center', icon: Megaphone },
   { key: 'broadcast', label: 'Broadcast Center', icon: Megaphone },
   { key: 'bots', label: 'Bot Manager', icon: Bot },
+  { key: 'telegram-settings', label: 'Telegram Bot Settings', icon: KeyRound },
   { key: 'ai-studio', label: 'AI Bot Studio', icon: Sparkles },
   { key: 'ai-assistant', label: 'AI Assistant', icon: MessageSquare },
   { key: 'xp-levels', label: 'XP & Levels', icon: Star },

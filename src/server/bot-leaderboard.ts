@@ -115,8 +115,8 @@ export async function fetchLeaderboardEntries(params: {
       .from(groups)
       .where(
         cc
-          ? and(eq(groups.isActive, true), eq(groups.countryCode, cc))
-          : eq(groups.isActive, true)
+          ? and(eq(groups.isActive, true), eq(groups.rankingEnabled, true), eq(groups.countryCode, cc))
+          : and(eq(groups.isActive, true), eq(groups.rankingEnabled, true))
       )
       .orderBy(desc(groups.allTimeScore), desc(groups.memberCount), groups.id)
       .limit(params.limit);
@@ -145,9 +145,14 @@ export async function fetchLeaderboardEntries(params: {
           ? and(
               eq(dailyScores.scoreDate, periods.scoreDate),
               eq(groups.isActive, true),
+              eq(groups.rankingEnabled, true),
               eq(groups.countryCode, cc)
             )
-          : and(eq(dailyScores.scoreDate, periods.scoreDate), eq(groups.isActive, true))
+          : and(
+              eq(dailyScores.scoreDate, periods.scoreDate),
+              eq(groups.isActive, true),
+              eq(groups.rankingEnabled, true)
+            )
       )
       .orderBy(desc(dailyScores.totalScore), desc(dailyScores.activeParticipants), groups.id)
       .limit(params.limit);
@@ -177,9 +182,14 @@ export async function fetchLeaderboardEntries(params: {
           ? and(
               eq(weeklyScores.scoreWeek, periods.scoreWeek),
               eq(groups.isActive, true),
+              eq(groups.rankingEnabled, true),
               eq(groups.countryCode, cc)
             )
-          : and(eq(weeklyScores.scoreWeek, periods.scoreWeek), eq(groups.isActive, true))
+          : and(
+              eq(weeklyScores.scoreWeek, periods.scoreWeek),
+              eq(groups.isActive, true),
+              eq(groups.rankingEnabled, true)
+            )
       )
       .orderBy(desc(weeklyScores.totalScore), desc(weeklyScores.activeParticipants), groups.id)
       .limit(params.limit);
@@ -208,9 +218,14 @@ export async function fetchLeaderboardEntries(params: {
         ? and(
             eq(monthlyScores.scoreMonth, periods.scoreMonth),
             eq(groups.isActive, true),
+            eq(groups.rankingEnabled, true),
             eq(groups.countryCode, cc)
           )
-        : and(eq(monthlyScores.scoreMonth, periods.scoreMonth), eq(groups.isActive, true))
+        : and(
+            eq(monthlyScores.scoreMonth, periods.scoreMonth),
+            eq(groups.isActive, true),
+            eq(groups.rankingEnabled, true)
+          )
     )
     .orderBy(desc(monthlyScores.totalScore), desc(monthlyScores.activeParticipants), groups.id)
     .limit(params.limit);
