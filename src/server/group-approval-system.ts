@@ -46,23 +46,18 @@ export async function isUserApprovedInGroup(groupId: number, telegramUserId: str
       return false; // Default unapproved
     }
     return Boolean(row.isApproved);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (/relation "group_approvals" does not exist/i.test(msg)) {
-      try {
-        await ensureDatabaseTables();
-        const [row2] = await db
-          .select({ isApproved: groupApprovals.isApproved })
-          .from(groupApprovals)
-          .where(and(eq(groupApprovals.groupId, groupId), eq(groupApprovals.telegramUserId, telegramUserId)))
-          .limit(1);
-        return Boolean(row2?.isApproved);
-      } catch {
-        return true; // Fail open if retry fails
-      }
+  } catch {
+    try {
+      await ensureDatabaseTables();
+      const [row2] = await db
+        .select({ isApproved: groupApprovals.isApproved })
+        .from(groupApprovals)
+        .where(and(eq(groupApprovals.groupId, groupId), eq(groupApprovals.telegramUserId, telegramUserId)))
+        .limit(1);
+      return Boolean(row2?.isApproved);
+    } catch {
+      return true; // Fail open gracefully without noisy error logs
     }
-    console.error('[Approval System] Failed to check user approval status:', err);
-    return true; // Fail open to avoid locking out group communication if DB blips
   }
 }
 
