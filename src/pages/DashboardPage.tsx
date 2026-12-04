@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -7,19 +7,26 @@ import {
   Award,
   Bell,
   Bot,
+  Calendar,
+  CheckCircle2,
+  Clock,
   Copy,
   Cpu,
   Database,
+  HardDrive,
   LogIn,
   Megaphone,
   MessageSquare,
   Music,
+  Pause,
+  Play,
   Radio,
   RefreshCw,
   Sparkles,
   Square,
   Terminal,
   Trophy,
+  UserCheck,
   Users,
   Zap,
 } from 'lucide-react';
@@ -28,16 +35,83 @@ import { IntegrationBanner } from '../components/IntegrationBanner';
 import type { RouteKey } from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/api';
+import { listFirestoreVerifiedGroups } from '../lib/firestore-groups';
 import type {
   DashboardPayload,
   SystemOverviewResponse,
   UserDashboardResponse,
 } from '../types/api';
 
+interface LiveDbStatsPayload {
+  refreshedAt: string;
+  queryDurationMs: number;
+  boundaries: {
+    utcNow: string;
+    utcDayStart: string;
+    utcMonthStart: string;
+    scoreDateUtc: string;
+    scoreMonthUtc: string;
+  };
+  groups: {
+    totalRegisteredGroups: number;
+    totalActiveGroups: number;
+    inactiveGroups: number;
+    totalGroupMembers: number;
+    activeGroupMembers: number;
+    observedGroupMemberRows: number;
+    uniqueHumanGroupMembers: number;
+  };
+  users: {
+    totalUniqueUsers: number;
+    totalBotInteractedUsers: number;
+    dmEligibleUsers: number;
+    totalWebProfiles: number;
+    dailyActiveUsers: number;
+    dailyActiveGroupSenders: number;
+    monthlyActiveUsers: number;
+    monthlyActiveGroupSenders: number;
+  };
+  activity: {
+    totalMessagesTracked: number;
+    acceptedRankingMessages: number;
+    filteredMessages: number;
+    dailyMessagesTracked: number;
+    monthlyMessagesTracked: number;
+    totalRankingActivityRecords: number;
+    rankingSnapshotsCount: number;
+    totalRankingPoints: number;
+    totalXp: number;
+  };
+  storage: {
+    provider: string;
+    pgStorageSupported: boolean;
+    pgDatabaseBytes: number | null;
+    pgDatabasePretty: string | null;
+    pgTablesBytes: number | null;
+    pgTablesPretty: string | null;
+    pgTableCount: number;
+    totalStoredDatabaseRecords: number;
+    topTables: Array<{
+      tableName: string;
+      rowCount: number;
+      sizeBytes: number;
+    }>;
+    pgStorageNote: string;
+    firestoreStorageSupported: boolean;
+    firestoreStorageNote: string;
+  };
+}
+
 interface UltraMetricsResponse {
+  refreshedAt?: string;
+  liveDb?: LiveDbStatsPayload;
   kpis: {
     totalMembers: number;
+    activeGroupMembers?: number;
     trackedGroupMembers: number;
+    uniqueHumanGroupMembers?: number;
+    totalUniqueUsers?: number;
+    totalBotInteractedUsers?: number;
     totalTelegramUsers: number;
     dmEligibleUsers: number;
     totalGroups: number;
@@ -46,9 +120,16 @@ interface UltraMetricsResponse {
     activeChannels: number;
     totalChannelSubscribers: number;
     totalMessages: number;
+    acceptedRankingMessages?: number;
     totalVerifiedEvents: number;
+    totalRankingPoints?: number;
     rejectedSpam: number;
     totalXp: number;
+    dailyActiveUsers?: number;
+    monthlyActiveUsers?: number;
+    dailyMessages?: number;
+    monthlyMessages?: number;
+    totalStoredDatabaseRecords?: number;
     activeBots: number;
     totalRegisteredBots: number;
     totalCloneBots: number;
@@ -138,6 +219,29 @@ function formatShortTime(iso: string | null): string {
   return d.toISOString().replace('T', ' ').slice(5, 19);
 }
 
+function formatLocalTimestamp(iso: string | null): string {
+  if (!iso) return 'Not refreshed yet';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Not refreshed yet';
+  return d.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function formatByteSize(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) {
+    return 'Unavailable';
+  }
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(2)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
+}
+
 function getMusicWorkerLabel(
   status?: SystemOverviewResponse['music']['workerStatus']
 ): { label: string; colorClass: string } {
@@ -170,45 +274,105 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [overview, setOverview] = useState<SystemOverviewResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
+  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true);
+  const [firestoreGroupsCount, setFirestoreGroupsCount] = useState<number | null>(null);
+  const [firestoreError, setFirestoreError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DashboardTab>('operations');
   const [logFilter, setLogFilter] = useState<'all' | 'errors'>('all');
   const [stoppingTaskId, setStoppingTaskId] = useState<number | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const inFlightRef = useRef<boolean>(false);
 
-  const loadDashboardData = useCallback(async () => {
+  const loadDashboardData = useCallback(async (isManual = false) => {
+    if (inFlightRef.current && !isManual) {
+      return;
+    }
+    inFlightRef.current = true;
     setLoading(true);
     setError(null);
     try {
       const token = user ? await getIdToken() : null;
       const ultraPromise = apiRequest<UltraMetricsResponse>('/api/dashboard/ultra-metrics', {
         token,
+        cache: 'no-store',
       });
 
+      const firestorePromise = listFirestoreVerifiedGroups()
+        .then((docs) => ({ ok: true as const, count: docs.length }))
+        .catch((fsErr) => ({
+          ok: false as const,
+          message: fsErr instanceof Error ? fsErr.message : 'Unable to query Firestore verified_groups.',
+        }));
+
       if (user && token) {
-        const [ultraRes, userRes, overviewRes] = await Promise.all([
+        const [ultraRes, userRes, overviewRes, fsRes] = await Promise.all([
           ultraPromise,
-          apiRequest<UserDashboardResponse>('/api/user/dashboard', { token }),
-          apiRequest<SystemOverviewResponse>('/api/dashboard/system-overview', { token }),
+          apiRequest<UserDashboardResponse>('/api/user/dashboard', { token, cache: 'no-store' }),
+          apiRequest<SystemOverviewResponse>('/api/dashboard/system-overview', {
+            token,
+            cache: 'no-store',
+          }),
+          firestorePromise,
         ]);
         setUltra(ultraRes);
         setData(userRes);
         setOverview(overviewRes);
+        setLastRefreshedAt(ultraRes.refreshedAt || new Date().toISOString());
+        if (fsRes.ok) {
+          setFirestoreGroupsCount(fsRes.count);
+          setFirestoreError(null);
+        } else {
+          setFirestoreError(fsRes.message);
+        }
       } else {
-        const ultraRes = await ultraPromise;
+        const [ultraRes, fsRes] = await Promise.all([ultraPromise, firestorePromise]);
         setUltra(ultraRes);
         setData(null);
         setOverview(null);
+        setLastRefreshedAt(ultraRes.refreshedAt || new Date().toISOString());
+        if (fsRes.ok) {
+          setFirestoreGroupsCount(fsRes.count);
+          setFirestoreError(null);
+        } else {
+          setFirestoreError(fsRes.message);
+        }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load dashboard telemetry.');
+      // Do NOT update lastRefreshedAt on error — preserve honest previous sync time
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Live database refresh failed. Check PostgreSQL connectivity and retry.'
+      );
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   }, [user, getIdToken]);
 
   useEffect(() => {
-    loadDashboardData();
+    loadDashboardData(false);
   }, [loadDashboardData]);
+
+  useEffect(() => {
+    if (!autoRefreshEnabled) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadDashboardData(false);
+      }
+    }, 25000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        loadDashboardData(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [loadDashboardData, autoRefreshEnabled]);
 
   const handleStopTagTask = async (taskId: number) => {
     if (!user) return;
@@ -221,7 +385,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         token,
       });
       setActionNotice(`Tag Task #${taskId} stopped immediately.`);
-      await loadDashboardData();
+      await loadDashboardData(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : `Unable to stop Tag Task #${taskId}.`);
     } finally {
@@ -239,6 +403,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const displayedLogs =
     logFilter === 'errors' ? overview?.errorLogs ?? [] : overview?.recentLogs ?? [];
   const kpis = ultra?.kpis;
+  const liveDb = ultra?.liveDb;
   const online = ultra?.onlineStatus;
   const health = ultra?.systemHealth;
   const bStats = ultra?.broadcastStats;
@@ -254,55 +419,92 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       />
 
       {/* ULTRA PRO MAX Header Bar */}
-      <section className="glass-panel relative overflow-hidden rounded-3xl p-6">
+      <section className="glass-panel relative overflow-hidden rounded-3xl p-5 sm:p-6">
         <div
-          className="pointer-events-none absolute -top-20 right-0 h-56 w-72 rounded-full bg-gradient-to-br from-violet-600/25 via-blue-600/20 to-cyan-400/20 blur-3xl"
+          className="pointer-events-none absolute -top-20 right-0 h-56 w-72 rounded-full bg-gradient-to-br from-amber-500/20 via-yellow-500/12 to-transparent blur-3xl"
           aria-hidden="true"
         />
-        <div className="relative flex flex-wrap items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <h1 className="ultra-gradient-text font-display text-2xl font-bold tracking-tight sm:text-3xl">
                 KRISH GROUP RANKING PRO
               </h1>
-              <span className="rounded-lg border border-cyan-400/30 bg-cyan-500/12 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-300">
-                ULTRA PRO MAX
+              <span className="font-mono text-[11px] font-bold tracking-wider text-amber-400 uppercase">
+                LIVE CLOUD SQL + FIRESTORE + TELEGRAM
               </span>
             </div>
-            <p className="mt-1.5 text-xs text-slate-300">
+            <p className="text-xs text-slate-300">
               {user && data
                 ? `${data.profile.displayName || 'Operator'} · ${
                     data.profile.role === 'admin'
-                      ? 'Platform Administrator — real-time PostgreSQL, Firebase Auth, Telegram Bot Engine, Clone Network, Tag System & KRISH AI.'
+                      ? 'Platform Administrator — live Cloud SQL PostgreSQL analytics, Firebase Auth, Telegram Bot Engine & Clone Network.'
                       : 'Verified Workspace — live group rankings, tag tasks, clone bots, and broadcast telemetry.'
                   }`
-                : 'Live real-time platform overview powered by Cloud SQL PostgreSQL, Firebase Auth, Telegram Bot API, and KRISH AI.'}
+                : 'Live real-time platform overview queried directly from Cloud SQL PostgreSQL, Firebase Firestore, and Telegram Bot API.'}
             </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+              <span className="inline-flex items-center gap-1.5 text-amber-300">
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                Last Updated: {formatLocalTimestamp(lastRefreshedAt)}
+              </span>
+              {liveDb && (
+                <>
+                  <span>·</span>
+                  <span className="text-zinc-300">
+                    DB Query {liveDb.queryDurationMs} ms
+                  </span>
+                  <span>·</span>
+                  <span>
+                    UTC Day {liveDb.boundaries.scoreDateUtc}
+                  </span>
+                </>
+              )}
+              {loading && (
+                <>
+                  <span>·</span>
+                  <span className="text-amber-400">Refreshing live database...</span>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => loadDashboardData()}
+              onClick={() => loadDashboardData(true)}
               disabled={loading}
-              className="glass-btn-secondary inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
+              className="glass-btn-primary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-60"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Refresh Live
+              {loading ? 'Refreshing...' : 'Refresh Database'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAutoRefreshEnabled((prev) => !prev)}
+              className="glass-btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3 py-2 text-xs font-semibold"
+              title="Toggle automatic 25-second live database refresh while tab is visible"
+            >
+              {autoRefreshEnabled ? (
+                <Pause className="h-3.5 w-3.5 text-amber-400" />
+              ) : (
+                <Play className="h-3.5 w-3.5 text-zinc-400" />
+              )}
+              {autoRefreshEnabled ? 'Auto 25s' : 'Auto Paused'}
             </button>
             {user ? (
               <>
                 <button
                   type="button"
                   onClick={() => onOpenConnect('group')}
-                  className="glass-btn-primary whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold"
+                  className="glass-btn-secondary shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold"
                 >
                   + Add Group
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenConnect('channel')}
-                  className="glass-btn-secondary whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold"
+                  className="glass-btn-secondary shrink-0 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold"
                 >
                   + Add Channel
                 </button>
@@ -311,7 +513,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('login')}
-                className="glass-btn-primary inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold"
+                className="glass-btn-secondary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold"
               >
                 <LogIn className="h-3.5 w-3.5" />
                 Sign In for Controls
@@ -321,170 +523,287 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
 
         {error && (
-          <div className="mt-4 rounded-xl border border-rose-400/35 bg-rose-500/12 px-4 py-3 text-xs text-rose-200">
-            {error}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-400/40 bg-rose-500/12 px-4 py-3 text-xs text-rose-200">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <div>
+                <p className="font-semibold text-rose-100">Live database refresh failed</p>
+                <p className="mt-0.5 text-rose-200/90">
+                  {error}
+                  {lastRefreshedAt
+                    ? ` Displaying last verified snapshot from ${formatLocalTimestamp(lastRefreshedAt)}.`
+                    : ''}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => loadDashboardData(true)}
+              disabled={loading}
+              className="glass-btn-secondary shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold text-rose-100"
+            >
+              Retry Query
+            </button>
           </div>
         )}
         {actionNotice && (
-          <div className="mt-4 rounded-xl border border-emerald-400/35 bg-emerald-500/12 px-4 py-3 text-xs text-emerald-200">
-            {actionNotice}
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-400/35 bg-emerald-500/12 px-4 py-3 text-xs text-emerald-200">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <span>{actionNotice}</span>
           </div>
         )}
       </section>
 
-      {/* 8 Real-Time 3D Glass KPI Cards (All Required Metrics) */}
-      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {/* 1. Total Members */}
-        <button
-          type="button"
-          onClick={() => onNavigate('my-groups')}
-          className="glass-card-3d rounded-2xl p-5 text-left"
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Total Members</span>
-            <Users className="h-4 w-4 text-cyan-400" />
-          </div>
-          <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums sm:text-3xl">
-            {(kpis?.totalMembers ?? 0).toLocaleString()}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-            {(kpis?.trackedGroupMembers ?? 0).toLocaleString()} indexed ·{' '}
-            {(kpis?.dmEligibleUsers ?? 0).toLocaleString()} DM ready
-          </p>
-        </button>
+      {/* Primary Section: 8 Real-Time Live Database & Activity Cards */}
+      <section aria-label="Live Database & Activity Statistics" className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {/* 1. Total Groups */}
+          <button
+            type="button"
+            onClick={() => onNavigate('my-groups')}
+            className="glass-card-3d rounded-2xl p-5 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Total Groups</span>
+              <Trophy className="h-4 w-4 text-amber-400" />
+            </div>
+            <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
+              {(liveDb?.groups.totalRegisteredGroups ?? kpis?.totalGroups ?? 0).toLocaleString()}
+            </p>
+            <p className="mt-1.5 font-mono text-[11px] text-amber-300/90 tabular-nums">
+              {(liveDb?.groups.totalActiveGroups ?? kpis?.activeGroups ?? 0).toLocaleString()} active ·{' '}
+              {(liveDb?.groups.inactiveGroups ?? 0).toLocaleString()} inactive
+            </p>
+          </button>
 
-        {/* 2. Total Groups */}
-        <button
-          type="button"
-          onClick={() => onNavigate('my-groups')}
-          className="glass-card-3d rounded-2xl p-5 text-left"
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Total Groups</span>
-            <Trophy className="h-4 w-4 text-violet-400" />
-          </div>
-          <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums sm:text-3xl">
-            {(kpis?.totalGroups ?? 0).toLocaleString()}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-            {(kpis?.activeGroups ?? 0).toLocaleString()} active ranked communities
-          </p>
-        </button>
+          {/* 2. Total Members */}
+          <button
+            type="button"
+            onClick={() => onNavigate('my-groups')}
+            className="glass-card-3d rounded-2xl p-5 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Total Group Members</span>
+              <Users className="h-4 w-4 text-amber-300" />
+            </div>
+            <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
+              {(liveDb?.groups.totalGroupMembers ?? kpis?.totalMembers ?? 0).toLocaleString()}
+            </p>
+            <p className="mt-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+              {(liveDb?.groups.activeGroupMembers ?? kpis?.activeGroupMembers ?? 0).toLocaleString()} in active groups ·{' '}
+              {(liveDb?.groups.observedGroupMemberRows ?? kpis?.trackedGroupMembers ?? 0).toLocaleString()} indexed
+            </p>
+          </button>
 
-        {/* 3. Total Channels */}
-        <button
-          type="button"
-          onClick={() => onNavigate('my-channels')}
-          className="glass-card-3d rounded-2xl p-5 text-left"
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Total Channels</span>
-            <Radio className="h-4 w-4 text-blue-400" />
-          </div>
-          <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums sm:text-3xl">
-            {(kpis?.totalChannels ?? 0).toLocaleString()}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-            {(kpis?.totalChannelSubscribers ?? 0).toLocaleString()} total subscribers
-          </p>
-        </button>
+          {/* 3. Unique Users */}
+          <button
+            type="button"
+            onClick={() => onNavigate('members')}
+            className="glass-card-3d rounded-2xl p-5 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Unique Users</span>
+              <UserCheck className="h-4 w-4 text-amber-400" />
+            </div>
+            <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
+              {(liveDb?.users.totalUniqueUsers ?? kpis?.totalUniqueUsers ?? 0).toLocaleString()}
+            </p>
+            <p className="mt-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+              {(liveDb?.users.totalBotInteractedUsers ?? kpis?.totalBotInteractedUsers ?? 0).toLocaleString()} bot interacted ·{' '}
+              {(liveDb?.users.dmEligibleUsers ?? kpis?.dmEligibleUsers ?? 0).toLocaleString()} DM ready
+            </p>
+          </button>
 
-        {/* 4. Total Messages */}
-        <button
-          type="button"
-          onClick={() => onNavigate('analytics')}
-          className="glass-card-3d rounded-2xl p-5 text-left"
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Total Messages</span>
-            <MessageSquare className="h-4 w-4 text-emerald-400" />
-          </div>
-          <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums sm:text-3xl">
-            {(kpis?.totalMessages ?? 0).toLocaleString()}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-            {(kpis?.totalVerifiedEvents ?? 0).toLocaleString()} events ·{' '}
-            {(kpis?.rejectedSpam ?? 0).toLocaleString()} spam blocked
-          </p>
-        </button>
+          {/* 4. Messages & Ranking Records */}
+          <button
+            type="button"
+            onClick={() => onNavigate('analytics')}
+            className="glass-card-3d rounded-2xl p-5 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Messages &amp; Ranking Records</span>
+              <MessageSquare className="h-4 w-4 text-emerald-400" />
+            </div>
+            <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
+              {(liveDb?.activity.totalMessagesTracked ?? kpis?.totalMessages ?? 0).toLocaleString()}
+              <span className="ml-1.5 font-mono text-xs font-medium text-zinc-400">msgs</span>
+            </p>
+            <p className="mt-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+              {(liveDb?.activity.totalRankingActivityRecords ?? kpis?.totalVerifiedEvents ?? 0).toLocaleString()} activity rows ·{' '}
+              {(liveDb?.activity.totalRankingPoints ?? kpis?.totalRankingPoints ?? 0).toLocaleString(undefined, {
+                maximumFractionDigits: 1,
+              })}{' '}
+              pts · {(liveDb?.activity.totalXp ?? kpis?.totalXp ?? 0).toLocaleString()} XP
+            </p>
+          </button>
 
-        {/* 5. Total XP */}
-        <button
-          type="button"
-          onClick={() => onNavigate('leaderboard')}
-          className="glass-card-3d rounded-2xl p-5 text-left"
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Total Platform XP</span>
-            <Zap className="h-4 w-4 text-amber-400" />
-          </div>
-          <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums sm:text-3xl">
-            {(kpis?.totalXp ?? 0).toLocaleString()}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-            Verified ranking progression XP
-          </p>
-        </button>
+          {/* 5. Daily Activity */}
+          <button
+            type="button"
+            onClick={() => onNavigate('analytics')}
+            className="glass-card-3d rounded-2xl p-5 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Daily Activity (UTC)</span>
+              <Activity className="h-4 w-4 text-amber-400" />
+            </div>
+            <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
+              {(liveDb?.users.dailyActiveUsers ?? kpis?.dailyActiveUsers ?? 0).toLocaleString()}
+              <span className="ml-1.5 font-mono text-xs font-medium text-amber-300">DAU</span>
+            </p>
+            <p className="mt-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+              {(liveDb?.activity.dailyMessagesTracked ?? kpis?.dailyMessages ?? 0).toLocaleString()} msgs today ·{' '}
+              {liveDb?.boundaries.scoreDateUtc ?? 'UTC today'}
+            </p>
+          </button>
 
-        {/* 6. Active Bots */}
-        <button
-          type="button"
-          onClick={() => onNavigate('bots')}
-          className="glass-card-3d rounded-2xl p-5 text-left"
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Active Bots</span>
-            <Bot className="h-4 w-4 text-cyan-400" />
-          </div>
-          <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums sm:text-3xl">
-            {kpis?.activeBots ?? 0}
-            <span className="text-sm font-medium text-slate-400">
-              {' '}
-              / {kpis?.totalRegisteredBots ?? 1}
-            </span>
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-emerald-400">
-            {online?.mainBotUsername ? `@${online.mainBotUsername}` : 'Main Bot'} ·{' '}
-            {online?.totalCommands ?? 208} cmds
-          </p>
-        </button>
+          {/* 6. Monthly Activity */}
+          <button
+            type="button"
+            onClick={() => onNavigate('analytics')}
+            className="glass-card-3d rounded-2xl p-5 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Monthly Activity (UTC)</span>
+              <Calendar className="h-4 w-4 text-amber-300" />
+            </div>
+            <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
+              {(liveDb?.users.monthlyActiveUsers ?? kpis?.monthlyActiveUsers ?? 0).toLocaleString()}
+              <span className="ml-1.5 font-mono text-xs font-medium text-amber-300">MAU</span>
+            </p>
+            <p className="mt-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+              {(liveDb?.activity.monthlyMessagesTracked ?? kpis?.monthlyMessages ?? 0).toLocaleString()} msgs ·{' '}
+              {liveDb?.boundaries.scoreMonthUtc ?? 'UTC month'}
+            </p>
+          </button>
 
-        {/* 7. Total Clone Bots */}
-        <button
-          type="button"
-          onClick={() => onNavigate('bots')}
-          className="glass-card-3d rounded-2xl p-5 text-left"
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Total Clone Bots</span>
-            <Copy className="h-4 w-4 text-violet-400" />
-          </div>
-          <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums sm:text-3xl">
-            {kpis?.totalCloneBots ?? 0}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-            {kpis?.activeCloneBots ?? 0} active clones online
-          </p>
-        </button>
+          {/* 7. Database Records */}
+          <button
+            type="button"
+            onClick={() => onNavigate('help')}
+            className="glass-card-3d rounded-2xl p-5 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Database Records</span>
+              <Database className="h-4 w-4 text-amber-400" />
+            </div>
+            <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
+              {(liveDb?.storage.totalStoredDatabaseRecords ?? kpis?.totalStoredDatabaseRecords ?? 0).toLocaleString()}
+            </p>
+            <p className="mt-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+              {liveDb?.storage.pgTableCount ?? 0} PG tables · Firestore:{' '}
+              {firestoreGroupsCount !== null
+                ? `${firestoreGroupsCount} verified`
+                : firestoreError
+                  ? 'check failed'
+                  : 'reading...'}
+            </p>
+          </button>
 
-        {/* 8. Online Status & System Health */}
-        <button
-          type="button"
-          onClick={() => onNavigate('help')}
-          className="glass-card-3d rounded-2xl p-5 text-left"
-        >
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Online &amp; Health</span>
-            <Cpu className="h-4 w-4 text-emerald-400" />
-          </div>
-          <p className="mt-2 font-mono text-lg font-bold text-emerald-400 uppercase">
-            {online?.mainBotOnline ? `ONLINE · ${online.mainBotMode}` : 'STANDBY'}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-            DB {health?.dbLatencyMs ?? 0}ms · {health?.memoryUsedMb ?? 0}MB ·{' '}
-            {online?.aiConfigured ? 'AI Ready' : 'AI Key Req'}
-          </p>
-        </button>
+          {/* 8. Storage Usage */}
+          <button
+            type="button"
+            onClick={() => onNavigate('help')}
+            className="glass-card-3d rounded-2xl p-5 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Database Storage</span>
+              <HardDrive className="h-4 w-4 text-amber-300" />
+            </div>
+            <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
+              {liveDb?.storage.pgStorageSupported
+                ? liveDb.storage.pgDatabasePretty || formatByteSize(liveDb.storage.pgDatabaseBytes)
+                : 'Unavailable'}
+            </p>
+            <p className="mt-1.5 font-mono text-[11px] text-zinc-400 tabular-nums">
+              Tables {liveDb?.storage.pgTablesPretty ?? '—'} · Firestore size N/A via SDK
+            </p>
+          </button>
+        </div>
+
+        {/* Preserved Infrastructure & Bot Network Strip */}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <button
+            type="button"
+            onClick={() => onNavigate('my-channels')}
+            className="glass-card-3d rounded-2xl p-4 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Verified Channels</span>
+              <Radio className="h-4 w-4 text-amber-400" />
+            </div>
+            <div className="mt-1.5 flex items-baseline justify-between gap-2">
+              <p className="font-display text-2xl font-bold text-white tabular-nums">
+                {(kpis?.totalChannels ?? 0).toLocaleString()}
+              </p>
+              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                {(kpis?.totalChannelSubscribers ?? 0).toLocaleString()} subscribers
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('bots')}
+            className="glass-card-3d rounded-2xl p-4 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Active Bots</span>
+              <Bot className="h-4 w-4 text-emerald-400" />
+            </div>
+            <div className="mt-1.5 flex items-baseline justify-between gap-2">
+              <p className="font-display text-2xl font-bold text-white tabular-nums">
+                {kpis?.activeBots ?? 0}
+                <span className="text-sm font-medium text-zinc-400">
+                  {' '}
+                  / {kpis?.totalRegisteredBots ?? 1}
+                </span>
+              </p>
+              <span className="truncate font-mono text-[11px] text-emerald-400">
+                {online?.mainBotUsername ? `@${online.mainBotUsername}` : 'Main Bot'} ·{' '}
+                {online?.totalCommands ?? 208} cmds
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('bots')}
+            className="glass-card-3d rounded-2xl p-4 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Clone Bot Network</span>
+              <Copy className="h-4 w-4 text-amber-300" />
+            </div>
+            <div className="mt-1.5 flex items-baseline justify-between gap-2">
+              <p className="font-display text-2xl font-bold text-white tabular-nums">
+                {kpis?.totalCloneBots ?? 0}
+              </p>
+              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                {kpis?.activeCloneBots ?? 0} clones active
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('help')}
+            className="glass-card-3d rounded-2xl p-4 text-left"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+              <span>Bot &amp; DB Health</span>
+              <Cpu className="h-4 w-4 text-emerald-400" />
+            </div>
+            <div className="mt-1.5 flex items-baseline justify-between gap-2">
+              <p className="font-mono text-base font-bold text-emerald-400 uppercase">
+                {online?.mainBotOnline ? `ONLINE · ${online.mainBotMode}` : 'STANDBY'}
+              </p>
+              <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                {health?.dbLatencyMs ?? 0}ms · {health?.memoryUsedMb ?? 0}MB
+              </span>
+            </div>
+          </button>
+        </div>
       </section>
 
       {/* Operations Shell with Preserved 3-Tab Navigation */}
@@ -507,8 +826,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   onClick={() => setActiveTab(tab.id)}
                   className={`border-b-2 py-3.5 text-xs font-semibold transition ${
                     active
-                      ? 'border-cyan-400 text-white'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
+                      ? 'border-amber-400 text-amber-300'
+                      : 'border-transparent text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
                   {tab.label}
@@ -554,7 +873,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
                 {!ultra || (ultra?.liveRanking ?? []).length === 0 ? (
                   <div className="rounded-xl border border-dashed border-white/15 p-6 text-center text-xs text-slate-400">
-                    No active ranked groups yet. Add @cchatfightbot to a Telegram group and click + Add Group.
+                    No active ranked groups yet. Add @cchatfightbot to a Telegram group to auto-activate ranking tracking.
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -564,6 +883,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           <th className="py-2 pr-3">Rank</th>
                           <th className="py-2 pr-3">Group</th>
                           <th className="py-2 pr-3 text-right">Members</th>
+                          <th className="py-2 pr-3 text-right">Messages</th>
                           <th className="py-2 pr-3 text-right">XP / Lv</th>
                           <th className="py-2 text-right">Score</th>
                         </tr>
@@ -587,6 +907,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             </td>
                             <td className="py-2.5 pr-3 text-right font-mono text-slate-200 tabular-nums">
                               {g.memberCount.toLocaleString()}
+                            </td>
+                            <td className="py-2.5 pr-3 text-right font-mono text-slate-200 tabular-nums">
+                              {g.events.toLocaleString()}
                             </td>
                             <td className="py-2.5 pr-3 text-right font-mono text-slate-300 tabular-nums">
                               {g.xp.toLocaleString()} · Lv.{g.level}
@@ -858,16 +1181,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 )}
               </div>
 
-              {/* System Health & Voice Worker */}
+              {/* Database Storage, Provider Breakdown & Voice Health */}
               <div className="p-6">
                 <div className="mb-3 flex items-center justify-between">
                   <h2 className="font-display text-sm font-bold tracking-wide text-white uppercase">
-                    System &amp; Voice Health
+                    Database Storage &amp; System Health
                   </h2>
                   <button
                     type="button"
                     onClick={() => onNavigate('help')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-cyan-300 hover:text-cyan-200"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300 hover:text-amber-200"
                   >
                     Diagnostics <ArrowRight className="h-3.5 w-3.5" />
                   </button>
@@ -878,6 +1201,37 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     <dt className="text-slate-400">PostgreSQL Latency</dt>
                     <dd className="font-mono font-semibold text-emerald-400 tabular-nums">
                       {health?.dbLatencyMs ?? 0} ms
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-slate-400">Cloud SQL DB Size</dt>
+                    <dd className="font-mono font-semibold text-amber-300 tabular-nums">
+                      {liveDb?.storage.pgStorageSupported
+                        ? liveDb.storage.pgDatabasePretty
+                        : 'Unavailable'}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-slate-400">Stored Records (PG)</dt>
+                    <dd className="font-mono font-semibold text-white tabular-nums">
+                      {(liveDb?.storage.totalStoredDatabaseRecords ?? 0).toLocaleString()} rows ·{' '}
+                      {liveDb?.storage.pgTableCount ?? 0} tables
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-slate-400">Firestore Verified Groups</dt>
+                    <dd className="font-mono font-semibold text-white tabular-nums">
+                      {firestoreGroupsCount !== null
+                        ? `${firestoreGroupsCount.toLocaleString()} docs`
+                        : firestoreError
+                          ? 'Error'
+                          : 'Loading...'}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <dt className="text-slate-400">Firestore Storage Bytes</dt>
+                    <dd className="font-mono text-[11px] text-zinc-400">
+                      Not exposed by SDK
                     </dd>
                   </div>
                   <div className="flex items-center justify-between">
@@ -903,6 +1257,36 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     </dd>
                   </div>
                 </dl>
+
+                {liveDb && liveDb.storage.topTables.length > 0 && (
+                  <div className="mt-4 border-t border-white/10 pt-3">
+                    <p className="mb-2 font-mono text-[10px] font-bold tracking-wider text-amber-400/90 uppercase">
+                      Top PostgreSQL Tables (Exact Counts)
+                    </p>
+                    <div className="space-y-1.5 text-[11px]">
+                      {liveDb.storage.topTables.slice(0, 5).map((tbl) => (
+                        <div key={tbl.tableName} className="flex items-center justify-between gap-2 font-mono">
+                          <span className="truncate text-zinc-300">{tbl.tableName}</span>
+                          <span className="shrink-0 text-zinc-400 tabular-nums">
+                            {tbl.rowCount.toLocaleString()} rows · {formatByteSize(tbl.sizeBytes)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {firestoreError && (
+                  <p className="mt-3 text-[11px] text-rose-300">
+                    Firestore verified_groups read issue: {firestoreError}
+                  </p>
+                )}
+
+                {liveDb && (
+                  <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
+                    {liveDb.storage.firestoreStorageNote}
+                  </p>
+                )}
 
                 {overview && (
                   <button

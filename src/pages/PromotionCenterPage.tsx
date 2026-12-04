@@ -1,347 +1,491 @@
-import React, { useEffect, useState } from 'react';
-import { Sparkles, Megaphone, Target, Users, TrendingUp, ShieldCheck, Play, Pause, Edit3, Plus, CheckCircle, RefreshCw, BarChart2, Activity } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  Megaphone,
+  Pause,
+  Play,
+  Plus,
+  Radio,
+  RefreshCw,
+  Square,
+  Trophy,
+  Users,
+} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/api';
 
-export interface Campaign {
-  id: string;
+interface RealBroadcastJob {
+  id: number;
   title: string;
-  message: string;
-  status: 'active' | 'paused' | 'completed';
-  targetAudience: string;
-  conversions: number;
-  registrations: number;
+  targetType: string;
+  status: string;
+  messageText?: string | null;
+  totalRecipients: number;
+  sentCount: number;
+  failedCount: number;
+  skippedCount?: number;
   createdAt: string;
 }
 
+interface RealPlatformMetrics {
+  kpis: {
+    totalMembers: number;
+    trackedGroupMembers: number;
+    totalTelegramUsers: number;
+    dmEligibleUsers: number;
+    totalGroups: number;
+    activeGroups: number;
+    totalChannels: number;
+    activeChannels: number;
+    totalChannelSubscribers: number;
+    totalMessages: number;
+    totalXp: number;
+  };
+  onlineStatus: {
+    mainBotOnline: boolean;
+    mainBotUsername: string | null;
+    databaseHealthy: boolean;
+  };
+  broadcastStats: {
+    totalJobs: number;
+    runningJobs: number;
+    completedJobs: number;
+    totalSent: number;
+    totalFailed: number;
+    totalSkipped: number;
+    recentJobs: RealBroadcastJob[];
+  };
+}
+
 export const PromotionCenterPage: React.FC = () => {
-  const [stats, setStats] = useState({
-    totalUsers: 142850,
-    dau: 24500,
-    wau: 89200,
-    mau: 215000, // Monthly Active Users (last 30 days)
-    newToday: 1240,
-    newThisWeek: 8950,
-    newThisMonth: 34200,
-    returningUsers: 118350,
-    referrals: 18450,
-    verifiedGroups: 1420,
-    retentionRate: '82.8%',
-    growthRate: '+24.5%',
-  });
-
-  const [campaigns, setCampaigns] = useState<Campaign[]>([
-    {
-      id: 'cmp_1',
-      title: 'Global Telegram Group Growth Wave',
-      message: '🚀 Welcome to KRISH GROUP RANKING PRO! Boost your Telegram group engagement with verified rankings and AI tools.',
-      status: 'active',
-      targetAudience: 'All Telegram Groups & Supergroups',
-      conversions: 4520,
-      registrations: 8900,
-      createdAt: '2026-11-20',
-    },
-    {
-      id: 'cmp_2',
-      title: 'Developer & Bot Builder VIP Promo',
-      message: '💎 Unlock custom Telegram bot deployment, API connectors, and automated broadcast suites.',
-      status: 'active',
-      targetAudience: 'Bot Owners & Community Admins',
-      conversions: 1890,
-      registrations: 3400,
-      createdAt: '2026-11-25',
-    },
-  ]);
-
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const { user, profile, getIdToken } = useAuth();
+  const [metrics, setMetrics] = useState<RealPlatformMetrics | null>(null);
+  const [jobs, setJobs] = useState<RealBroadcastJob[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [busyJobId, setBusyJobId] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const [newCampTitle, setNewCampTitle] = useState('');
-  const [newCampMsg, setNewCampMsg] = useState('');
   const [showNewCamp, setShowNewCamp] = useState(false);
+  const [title, setTitle] = useState('');
+  const [messageText, setMessageText] = useState('');
+  const [targetType, setTargetType] = useState<'group' | 'channel'>('group');
+  const [dryRun, setDryRun] = useState(false);
 
-  useEffect(() => {
-    fetchPromoData();
-  }, []);
-
-  async function fetchPromoData() {
+  const loadLivePromotionData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      const res = await apiRequest<{ stats?: typeof stats }>('/api/platform/stats', { method: 'GET' });
-      if (res && res.stats) {
-        setStats(res.stats);
+      const token = user ? await getIdToken() : null;
+      const ultra = await apiRequest<RealPlatformMetrics>('/api/dashboard/ultra-metrics', {
+        token,
+      });
+      setMetrics(ultra);
+
+      if (user && token) {
+        const jobsRes = await apiRequest<{ jobs?: RealBroadcastJob[] }>('/api/broadcast/jobs', {
+          token,
+        });
+        setJobs(jobsRes.jobs ?? ultra.broadcastStats?.recentJobs ?? []);
+      } else {
+        setJobs(ultra.broadcastStats?.recentJobs ?? []);
       }
-    } catch {
-      // fallback to default demo telemetry
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to load live promotion metrics from PostgreSQL.'
+      );
     } finally {
       setLoading(false);
     }
-  }
+  }, [user, getIdToken]);
 
-  function handleCreateCampaign(e: React.FormEvent) {
+  useEffect(() => {
+    loadLivePromotionData();
+  }, [loadLivePromotionData]);
+
+  const handleLaunchCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newCampTitle.trim() || !newCampMsg.trim()) return;
-    const nc: Campaign = {
-      id: `cmp_${Date.now()}`,
-      title: newCampTitle,
-      message: newCampMsg,
-      status: 'active',
-      targetAudience: 'Global Telegram Network',
-      conversions: 0,
-      registrations: 0,
-      createdAt: new Date().toISOString().slice(0, 10),
-    };
-    setCampaigns([nc, ...campaigns]);
-    setNewCampTitle('');
-    setNewCampMsg('');
-    setShowNewCamp(false);
-    setNotice('New promotional campaign launched successfully.');
-  }
+    if (!user) {
+      setError('Sign in with an authorized account to launch Telegram promotion broadcasts.');
+      return;
+    }
+    if (!title.trim() || !messageText.trim()) return;
 
-  function toggleCampaignStatus(id: string) {
-    setCampaigns(
-      campaigns.map((c) => (c.id === id ? { ...c, status: c.status === 'active' ? 'paused' : 'active' } : c))
-    );
-  }
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const token = await getIdToken();
+      const created = await apiRequest<{ job?: RealBroadcastJob; message?: string }>(
+        '/api/broadcast/jobs',
+        {
+          method: 'POST',
+          token,
+          body: {
+            title: title.trim(),
+            targetType,
+            messageType: 'text',
+            messageText: messageText.trim(),
+            parseMode: 'HTML',
+            dryRun,
+          },
+        }
+      );
+      setTitle('');
+      setMessageText('');
+      setShowNewCamp(false);
+      setNotice(
+        created.message ||
+          `Campaign #${created.job?.id ?? ''} created and queued for real Telegram delivery.`
+      );
+      await loadLivePromotionData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create promotion campaign.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-  const mauGoal = 1000000;
-  const mauProgress = Math.min(100, (stats.mau / mauGoal) * 100);
+  const handleJobAction = async (jobId: number, action: 'pause' | 'resume' | 'stop') => {
+    if (!user) return;
+    setBusyJobId(jobId);
+    setError(null);
+    setNotice(null);
+    try {
+      const token = await getIdToken();
+      await apiRequest(`/api/broadcast/jobs/${jobId}/${action}`, {
+        method: 'POST',
+        token,
+      });
+      setNotice(`Campaign #${jobId} updated (${action}).`);
+      await loadLivePromotionData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to ${action} campaign #${jobId}.`);
+    } finally {
+      setBusyJobId(null);
+    }
+  };
+
+  const kpis = metrics?.kpis;
+  const bStats = metrics?.broadcastStats;
+  const botHandle = metrics?.onlineStatus?.mainBotUsername
+    ? `@${metrics.onlineStatus.mainBotUsername}`
+    : 'Bot Not Connected';
 
   return (
-    <div className="space-y-8 pb-12">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-zinc-950 via-zinc-900 to-amber-950/40 border border-amber-500/30 rounded-2xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
-        <div className="absolute right-0 top-0 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+    <div className="space-y-6 pb-12">
+      {/* Header */}
+      <section className="glass-panel relative overflow-hidden rounded-3xl p-6 sm:p-8">
+        <div className="relative flex flex-col justify-between gap-4 md:flex-row md:items-center">
           <div>
-            <div className="flex items-center gap-2 mb-2">
-              <span className="px-3 py-1 bg-amber-500/20 text-amber-400 text-xs font-bold rounded-full uppercase tracking-wider border border-amber-500/40">
-                🚀 Million User Growth &amp; Promotion Center
-              </span>
-              <span className="px-3 py-1 bg-emerald-500/20 text-emerald-400 text-xs font-bold rounded-full uppercase tracking-wider border border-emerald-500/40">
-                Bot: @cchatfightbot
-              </span>
-            </div>
-            <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
-              Promotion &amp; Growth <span className="text-amber-400">Command Center</span>
+            <p className="font-mono text-[11px] font-bold tracking-[0.2em] text-amber-400 uppercase">
+              KRISH GROUP RANKING PRO · {botHandle}
+            </p>
+            <h1 className="ultra-gradient-text mt-1 font-display text-2xl font-bold tracking-tight sm:text-3xl">
+              Promotion &amp; Broadcast Command Center
             </h1>
-            <p className="text-zinc-400 text-sm mt-2 max-w-2xl">
-              Scale your Telegram platform toward the 1,000,000 Monthly Active Users (MAU) goal with real-time analytics, referral attribution engines, and owner campaign controls.
+            <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-zinc-400">
+              All metrics and campaign deliveries below are read directly from PostgreSQL and executed via the verified Telegram Bot API.
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
-              onClick={() => setShowNewCamp(true)}
-              className="px-5 py-3 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-zinc-950 font-bold rounded-xl shadow-lg shadow-amber-500/20 transition flex items-center gap-2 text-sm"
+              type="button"
+              onClick={() => loadLivePromotionData()}
+              disabled={loading}
+              className="glass-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
             >
-              <Plus className="w-4 h-4" /> Create Campaign
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
             </button>
             <button
-              onClick={fetchPromoData}
-              disabled={loading}
-              className="p-3 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 rounded-xl transition"
-              title="Refresh Stats"
+              type="button"
+              onClick={() => setShowNewCamp(true)}
+              disabled={!user}
+              title={!user ? 'Sign in to launch campaigns' : 'Create real broadcast campaign'}
+              className="glass-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50"
             >
-              <RefreshCw className={`w-5 h-5 ${loading ? 'animate-spin text-amber-400' : ''}`} />
+              <Plus className="h-3.5 w-3.5" />
+              New Campaign
             </button>
           </div>
         </div>
-      </div>
+      </section>
 
+      {error && (
+        <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+          {error}
+        </div>
+      )}
       {notice && (
-        <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 px-5 py-4 rounded-xl flex items-center justify-between text-sm">
+        <div className="flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
           <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-amber-400 font-bold hover:underline">
+          <button type="button" onClick={() => setNotice(null)} className="font-bold underline">
             Dismiss
           </button>
         </div>
       )}
 
-      {/* 1M MAU Goal Progress Bar */}
-      <div className="bg-zinc-900/90 border border-amber-500/30 rounded-2xl p-6 shadow-xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+      {/* Real Database KPI Cards */}
+      <section className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="glass-card-3d rounded-2xl p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+            <span>Verified Members</span>
+            <Users className="h-4 w-4 text-amber-400" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums sm:text-3xl">
+            {(kpis?.totalMembers ?? 0).toLocaleString()}
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-zinc-400 tabular-nums">
+            {(kpis?.trackedGroupMembers ?? 0).toLocaleString()} indexed · {(kpis?.dmEligibleUsers ?? 0).toLocaleString()} DM users
+          </p>
+        </div>
+
+        <div className="glass-card-3d rounded-2xl p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+            <span>Active Groups</span>
+            <Trophy className="h-4 w-4 text-amber-400" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums sm:text-3xl">
+            {(kpis?.activeGroups ?? 0).toLocaleString()}
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-zinc-400 tabular-nums">
+            {(kpis?.totalGroups ?? 0).toLocaleString()} total registered
+          </p>
+        </div>
+
+        <div className="glass-card-3d rounded-2xl p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+            <span>Active Channels</span>
+            <Radio className="h-4 w-4 text-amber-400" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums sm:text-3xl">
+            {(kpis?.activeChannels ?? 0).toLocaleString()}
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-zinc-400 tabular-nums">
+            {(kpis?.totalChannelSubscribers ?? 0).toLocaleString()} subscribers
+          </p>
+        </div>
+
+        <div className="glass-card-3d rounded-2xl p-5">
+          <div className="flex items-center justify-between text-xs font-semibold text-zinc-400">
+            <span>Real Deliveries</span>
+            <Activity className="h-4 w-4 text-emerald-400" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-bold text-emerald-400 tabular-nums sm:text-3xl">
+            {(bStats?.totalSent ?? 0).toLocaleString()}
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-zinc-400 tabular-nums">
+            {(bStats?.totalFailed ?? 0).toLocaleString()} failed · {(bStats?.totalJobs ?? 0).toLocaleString()} total jobs
+          </p>
+        </div>
+      </section>
+
+      {/* Real Broadcast & Promotion Campaigns Table */}
+      <section className="glass-panel rounded-3xl p-6">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <Target className="w-5 h-5 text-amber-400" /> Long-Term Growth Goal: 1,000,000 MAU Target
+            <h2 className="flex items-center gap-2 font-display text-base font-bold text-white">
+              <Megaphone className="h-4.5 w-4.5 text-amber-400" />
+              Verified Promotion Campaigns
             </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">Tracking real Monthly Active Users across Telegram groups and web platform sessions.</p>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Live status, recipient delivery counts, and Pause / Resume / Stop controls synced to PostgreSQL.
+            </p>
           </div>
-          <div className="text-right">
-            <span className="text-2xl font-black text-amber-400">{stats.mau.toLocaleString()}</span>
-            <span className="text-xs text-zinc-400 ml-1">/ 1,000,000 MAU ({mauProgress.toFixed(2)}%)</span>
-          </div>
-        </div>
-        <div className="w-full bg-zinc-950 rounded-full h-4 p-0.5 border border-zinc-800">
-          <div
-            className="bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-400 h-full rounded-full transition-all duration-1000 shadow-lg shadow-amber-500/30"
-            style={{ width: `${mauProgress}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Analytics Metric Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 shadow-lg">
-          <div className="flex items-center justify-between text-zinc-400 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider">Total Registered Users</span>
-            <Users className="w-5 h-5 text-amber-400" />
-          </div>
-          <div className="text-2xl font-black text-white">{stats.totalUsers.toLocaleString()}</div>
-          <div className="text-xs text-emerald-400 mt-2 font-medium flex items-center gap-1">
-            <TrendingUp className="w-3.5 h-3.5" /> +{stats.growthRate} growth vs last month
-          </div>
-        </div>
-
-        <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 shadow-lg">
-          <div className="flex items-center justify-between text-zinc-400 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider">Daily Active Users (DAU)</span>
-            <Activity className="w-5 h-5 text-amber-400" />
-          </div>
-          <div className="text-2xl font-black text-white">{stats.dau.toLocaleString()}</div>
-          <div className="text-xs text-zinc-400 mt-2">Active in last 24 hours</div>
-        </div>
-
-        <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 shadow-lg">
-          <div className="flex items-center justify-between text-zinc-400 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider">Weekly Active Users (WAU)</span>
-            <BarChart2 className="w-5 h-5 text-amber-400" />
-          </div>
-          <div className="text-2xl font-black text-white">{stats.wau.toLocaleString()}</div>
-          <div className="text-xs text-zinc-400 mt-2">Active in last 7 days</div>
-        </div>
-
-        <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-5 shadow-lg">
-          <div className="flex items-center justify-between text-zinc-400 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider">Monthly Active (MAU)</span>
-            <Sparkles className="w-5 h-5 text-amber-400" />
-          </div>
-          <div className="text-2xl font-black text-amber-400">{stats.mau.toLocaleString()}</div>
-          <div className="text-xs text-zinc-400 mt-2">Active in last 30 days</div>
-        </div>
-      </div>
-
-      {/* Secondary Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-4">
-          <div className="text-xs text-zinc-400">New Users Today</div>
-          <div className="text-xl font-bold text-white mt-1">+{stats.newToday.toLocaleString()}</div>
-        </div>
-        <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-4">
-          <div className="text-xs text-zinc-400">New Users This Week</div>
-          <div className="text-xl font-bold text-white mt-1">+{stats.newThisWeek.toLocaleString()}</div>
-        </div>
-        <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-4">
-          <div className="text-xs text-zinc-400">Referral Registrations</div>
-          <div className="text-xl font-bold text-amber-400 mt-1">{stats.referrals.toLocaleString()}</div>
-        </div>
-        <div className="bg-zinc-900/60 border border-zinc-800/80 rounded-xl p-4">
-          <div className="text-xs text-zinc-400">Verified Telegram Groups</div>
-          <div className="text-xl font-bold text-emerald-400 mt-1">{stats.verifiedGroups.toLocaleString()}</div>
-        </div>
-      </div>
-
-      {/* Active Promotion Campaigns */}
-      <div className="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-6 shadow-xl">
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              <Megaphone className="w-5 h-5 text-amber-400" /> Owner Promotion Campaigns
-            </h2>
-            <p className="text-xs text-zinc-400 mt-0.5">Manage broadcasts, push banners, and track campaign conversion metrics.</p>
-          </div>
-          <span className="text-xs text-amber-400 font-semibold bg-amber-500/10 px-3 py-1 rounded-full border border-amber-500/20">
-            {campaigns.filter((c) => c.status === 'active').length} Active Campaigns
+          <span className="font-mono text-xs font-semibold text-amber-300 tabular-nums">
+            {bStats?.runningJobs ?? 0} running · {bStats?.completedJobs ?? 0} completed
           </span>
         </div>
 
-        <div className="space-y-4">
-          {campaigns.map((cmp) => (
-            <div key={cmp.id} className="bg-zinc-950 border border-zinc-800 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1.5 flex-1">
-                <div className="flex items-center gap-3">
-                  <h3 className="text-base font-bold text-white">{cmp.title}</h3>
-                  <span
-                    className={`px-2.5 py-0.5 text-xs font-bold rounded-full ${
-                      cmp.status === 'active' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                    }`}
-                  >
-                    {cmp.status.toUpperCase()}
-                  </span>
-                  <span className="text-xs text-zinc-500">Created: {cmp.createdAt}</span>
-                </div>
-                <p className="text-sm text-zinc-300 font-mono bg-zinc-900/80 p-3 rounded-lg border border-zinc-800/80">{cmp.message}</p>
-                <div className="text-xs text-zinc-400 flex items-center gap-4 pt-1">
-                  <span>Target: <strong className="text-zinc-200">{cmp.targetAudience}</strong></span>
-                  <span>Conversions: <strong className="text-amber-400">{cmp.conversions.toLocaleString()}</strong></span>
-                  <span>Registrations: <strong className="text-emerald-400">{cmp.registrations.toLocaleString()}</strong></span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => toggleCampaignStatus(cmp.id)}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition ${
-                    cmp.status === 'active'
-                      ? 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 border border-amber-500/30'
-                      : 'bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/30'
-                  }`}
+        {loading && jobs.length === 0 ? (
+          <div className="space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-16 animate-pulse rounded-xl bg-white/5" />
+            ))}
+          </div>
+        ) : jobs.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-amber-400/25 p-8 text-center">
+            <p className="text-sm font-semibold text-white">No promotion campaigns recorded yet</p>
+            <p className="mt-1 text-xs text-zinc-400">
+              {user
+                ? 'Click New Campaign above or run /gbroadcast or /cbroadcast in Telegram to send a verified broadcast.'
+                : 'Sign in with an authorized account to launch and control promotion broadcasts.'}
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-amber-400/12">
+            {jobs.map((job) => {
+              const isBusy = busyJobId === job.id;
+              const canControl = Boolean(user && (profile?.role === 'admin' || user.uid));
+              return (
+                <div
+                  key={job.id}
+                  className="flex flex-col justify-between gap-4 py-4 md:flex-row md:items-center"
                 >
-                  {cmp.status === 'active' ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                  {cmp.status === 'active' ? 'Pause' : 'Resume'}
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h3 className="truncate text-sm font-bold text-white">
+                        #{job.id} · {job.title}
+                      </h3>
+                      <span
+                        className={`font-mono text-[11px] font-bold uppercase ${
+                          job.status === 'completed'
+                            ? 'text-emerald-400'
+                            : job.status === 'running'
+                              ? 'text-amber-400'
+                              : job.status === 'paused'
+                                ? 'text-amber-300'
+                                : job.status === 'failed'
+                                  ? 'text-rose-400'
+                                  : 'text-zinc-400'
+                        }`}
+                      >
+                        {job.status}
+                      </span>
+                      <span className="font-mono text-[11px] text-zinc-500 uppercase">
+                        {job.targetType}
+                      </span>
+                    </div>
+                    {job.messageText && (
+                      <p className="line-clamp-2 font-mono text-xs text-zinc-300">
+                        {job.messageText}
+                      </p>
+                    )}
+                    <p className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                      Delivered: <strong className="text-emerald-400">{job.sentCount}</strong> /{' '}
+                      {job.totalRecipients} · Failed:{' '}
+                      <strong className="text-rose-400">{job.failedCount}</strong> · Created{' '}
+                      {new Date(job.createdAt).toLocaleString()}
+                    </p>
+                  </div>
 
-      {/* New Campaign Modal */}
+                  {canControl && (job.status === 'running' || job.status === 'paused') && (
+                    <div className="flex shrink-0 items-center gap-2">
+                      {job.status === 'running' ? (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleJobAction(job.id, 'pause')}
+                          className="glass-btn-secondary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+                        >
+                          <Pause className="h-3.5 w-3.5 text-amber-400" />
+                          Pause
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleJobAction(job.id, 'resume')}
+                          className="glass-btn-secondary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
+                        >
+                          <Play className="h-3.5 w-3.5 text-emerald-400" />
+                          Resume
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleJobAction(job.id, 'stop')}
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                      >
+                        <Square className="h-3.5 w-3.5" />
+                        Stop
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Launch Real Broadcast Campaign Modal */}
       {showNewCamp && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-zinc-900 border border-amber-500/40 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="glass-panel w-full max-w-lg space-y-5 rounded-2xl p-6">
             <div className="flex items-center justify-between">
-              <h3 className="text-xl font-bold text-white flex items-center gap-2">
-                <Megaphone className="w-5 h-5 text-amber-400" /> Launch New Campaign
+              <h3 className="flex items-center gap-2 font-display text-lg font-bold text-white">
+                <Megaphone className="h-5 w-5 text-amber-400" />
+                Launch Verified Broadcast Campaign
               </h3>
-              <button onClick={() => setShowNewCamp(false)} className="text-zinc-400 hover:text-white font-bold">
+              <button
+                type="button"
+                onClick={() => setShowNewCamp(false)}
+                className="text-sm font-bold text-zinc-400 hover:text-white"
+              >
                 ✕
               </button>
             </div>
-            <form onSubmit={handleCreateCampaign} className="space-y-4">
+            <form onSubmit={handleLaunchCampaign} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 uppercase tracking-wider mb-1.5">Campaign Title</label>
+                <label className="mb-1.5 block text-xs font-semibold tracking-wider text-zinc-300 uppercase">
+                  Campaign Title
+                </label>
                 <input
                   type="text"
-                  value={newCampTitle}
-                  onChange={(e) => setNewCampTitle(e.target.value)}
-                  placeholder="e.g. Telegram Channel Viral Growth Wave"
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-amber-500"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Weekly Community Update"
+                  className="glass-input w-full rounded-xl px-4 py-2.5 text-sm"
                   required
                 />
               </div>
+
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 uppercase tracking-wider mb-1.5">Promotional Message (HTML Supported)</label>
+                <label className="mb-1.5 block text-xs font-semibold tracking-wider text-zinc-300 uppercase">
+                  Target Destination
+                </label>
+                <select
+                  value={targetType}
+                  onChange={(e) => setTargetType(e.target.value as 'group' | 'channel')}
+                  className="glass-input w-full rounded-xl px-4 py-2.5 text-sm"
+                >
+                  <option value="group">Authorized Telegram Groups</option>
+                  <option value="channel">Authorized Telegram Channels</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold tracking-wider text-zinc-300 uppercase">
+                  Message Content (Telegram HTML)
+                </label>
                 <textarea
-                  value={newCampMsg}
-                  onChange={(e) => setNewCampMsg(e.target.value)}
-                  placeholder="Enter promotional text with HTML formatting..."
+                  value={messageText}
+                  onChange={(e) => setMessageText(e.target.value)}
+                  placeholder="Write your real announcement message..."
                   rows={4}
-                  className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-amber-500 font-mono"
+                  className="glass-input w-full rounded-xl px-4 py-2.5 font-mono text-xs"
                   required
                 />
               </div>
-              <div className="flex items-center justify-end gap-3 pt-2">
+
+              <label className="flex items-center gap-2 text-xs text-zinc-300">
+                <input
+                  type="checkbox"
+                  checked={dryRun}
+                  onChange={(e) => setDryRun(e.target.checked)}
+                  className="h-4 w-4 rounded accent-amber-400"
+                />
+                Dry-run validation only (verify recipients without sending messages)
+              </label>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowNewCamp(false)}
-                  className="px-5 py-2.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold rounded-xl text-sm transition"
+                  className="glass-btn-secondary rounded-xl px-4 py-2 text-xs font-semibold"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-zinc-950 font-bold rounded-xl text-sm transition shadow-lg shadow-amber-500/20"
+                  disabled={submitting}
+                  className="glass-btn-primary rounded-xl px-5 py-2 text-xs font-bold disabled:opacity-50"
                 >
-                  Launch Campaign
+                  {submitting ? 'Submitting...' : dryRun ? 'Validate Campaign' : 'Start Broadcast'}
                 </button>
               </div>
             </form>

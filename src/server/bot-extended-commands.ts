@@ -791,7 +791,7 @@ export async function handleExtendedBotCommand(params: {
         }
         const g = await ensureGroupRegistered(String(chatId));
         if (!g) {
-          replyText = '<b>Group Not Verified</b>\nMake sure the bot is active in this group and run <code>/addgroup</code>.';
+          replyText = '<b>Group Not Verified</b>\nMake sure the bot is active in this group.';
           break;
         }
         await updateGroupSettings(g.id, { rulesText: rawArgsText.slice(0, 3000) }, null);
@@ -1024,7 +1024,7 @@ export async function handleExtendedBotCommand(params: {
         }
         const g = await ensureGroupRegistered(String(chatId));
         if (!g) {
-          replyText = '<b>Group Not Registered</b>\nVerify this group with <code>/addgroup</code> first.';
+          replyText = '<b>Group Not Verified</b>\nMake sure the bot is active in this group.';
           break;
         }
 

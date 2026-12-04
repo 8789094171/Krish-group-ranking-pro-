@@ -1,5 +1,5 @@
 import { and, desc, eq, gte, sql } from 'drizzle-orm';
-import { db } from '../db/index.ts';
+import { db, withDbRetry } from '../db/index.ts';
 import {
   achievements,
   activityEvents,
@@ -139,7 +139,9 @@ const BADGE_RULES: BadgeRule[] = [
 ];
 
 export async function syncGroupXpAndAchievements(groupId: number) {
-  const rows = await db.select().from(groups).where(eq(groups.id, groupId)).limit(1);
+  const rows = await withDbRetry(() =>
+    db.select().from(groups).where(eq(groups.id, groupId)).limit(1)
+  );
   if (rows.length === 0) return;
   const group = rows[0];
 
@@ -151,35 +153,57 @@ export async function syncGroupXpAndAchievements(groupId: number) {
   });
 
   if (xp !== group.xp || level !== group.level) {
-    await db
-      .update(groups)
-      .set({ xp, level, updatedAt: new Date() })
-      .where(eq(groups.id, groupId));
+    await withDbRetry(() =>
+      db
+        .update(groups)
+        .set({ xp, level, updatedAt: new Date() })
+        .where(eq(groups.id, groupId))
+    );
+  }
+
+  let safeOwnerUid: string | null =
+    group.registeredByUid && group.registeredByUid.trim() ? group.registeredByUid.trim() : null;
+  if (safeOwnerUid) {
+    const ownerRow = await withDbRetry(() =>
+      db.select({ uid: profiles.uid }).from(profiles).where(eq(profiles.uid, safeOwnerUid!)).limit(1)
+    ).catch(() => []);
+    if (ownerRow.length === 0) {
+      safeOwnerUid = null;
+    }
   }
 
   for (const rule of BADGE_RULES) {
     if (!rule.check(group)) continue;
-    const inserted = await db
-      .insert(achievements)
-      .values({
-        groupId: group.id,
-        ownerUid: group.registeredByUid ?? null,
-        badgeKey: rule.badgeKey,
-        title: rule.title,
-        description: rule.description,
-        tier: rule.tier,
-      })
-      .onConflictDoNothing({ target: [achievements.groupId, achievements.badgeKey] })
-      .returning();
+    try {
+      const inserted = await withDbRetry(() =>
+        db
+          .insert(achievements)
+          .values({
+            groupId: group.id,
+            ownerUid: safeOwnerUid,
+            badgeKey: rule.badgeKey,
+            title: rule.title,
+            description: rule.description,
+            tier: rule.tier,
+          })
+          .onConflictDoNothing({ target: [achievements.groupId, achievements.badgeKey] })
+          .returning()
+      );
 
-    if (inserted.length > 0 && group.registeredByUid) {
-      await createNotification({
-        userUid: group.registeredByUid,
-        type: 'ranking',
-        title: `Achievement Unlocked: ${rule.title}`,
-        message: `${group.title} unlocked "${rule.title}" (${rule.tier}).`,
-        linkPath: `/groups/${group.id}`,
-      });
+      if (inserted.length > 0 && safeOwnerUid) {
+        await createNotification({
+          userUid: safeOwnerUid,
+          type: 'ranking',
+          title: `Achievement Unlocked: ${rule.title}`,
+          message: `${group.title} unlocked "${rule.title}" (${rule.tier}).`,
+          linkPath: `/groups/${group.id}`,
+        });
+      }
+    } catch (badgeErr) {
+      console.warn(
+        `[Achievements] Skipped badge ${rule.badgeKey} for group ${group.id}:`,
+        badgeErr instanceof Error ? badgeErr.message : badgeErr
+      );
     }
   }
 }

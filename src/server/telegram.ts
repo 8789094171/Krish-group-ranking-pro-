@@ -1240,7 +1240,7 @@ export async function verifyAndFetchTelegramGroup(chatIdentifier: string): Promi
     };
   }
 
-  const trimmed = chatIdentifier.trim();
+  const trimmed = String(chatIdentifier ?? '').trim();
   const normalizedId = /^-?\d+$/.test(trimmed)
     ? trimmed
     : trimmed.startsWith('@')
@@ -1566,7 +1566,7 @@ export async function verifyAndFetchTelegramChannel(chatIdentifier: string): Pro
     };
   }
 
-  const trimmed = chatIdentifier.trim();
+  const trimmed = String(chatIdentifier ?? '').trim();
   const normalizedId = /^-?\d+$/.test(trimmed)
     ? trimmed
     : trimmed.startsWith('@')

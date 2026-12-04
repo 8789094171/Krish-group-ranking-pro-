@@ -11,6 +11,10 @@ const TRANSIENT_PG_ERROR_CODES = new Set([
   '57P01', // admin_shutdown (Cloud SQL scale-to-zero / maintenance)
   '57P02', // crash_shutdown
   '57P03', // cannot_connect_now
+  '57014', // query_canceled / statement timeout
+  '53300', // too_many_connections
+  '40001', // serialization_failure
+  '40P01', // deadlock_detected
   '08000', // connection_exception
   '08003', // connection_does_not_exist
   '08006', // connection_failure
@@ -18,17 +22,19 @@ const TRANSIENT_PG_ERROR_CODES = new Set([
   'EPIPE',
   'ETIMEDOUT',
   'ECONNREFUSED',
+  'EAI_AGAIN',
+  'ENOTFOUND',
 ]);
 
 export function isTransientPgError(err: unknown, depth = 0): boolean {
-  if (!err || typeof err !== 'object' || depth > 4) return false;
+  if (!err || typeof err !== 'object' || depth > 5) return false;
   const e = err as { code?: unknown; errno?: unknown; message?: unknown; cause?: unknown };
   if (typeof e.code === 'string' && TRANSIENT_PG_ERROR_CODES.has(e.code)) {
     return true;
   }
   const msg = typeof e.message === 'string' ? e.message : '';
   if (
-    /terminating connection due to administrator command|connection terminated unexpectedly|server closed the connection unexpectedly|client has encountered a connection error|write EPIPE|\bEPIPE\b|ECONNRESET|ETIMEDOUT/i.test(
+    /terminating connection due to administrator command|connection terminated|connection timeout|timeout expired|server closed the connection unexpectedly|client has encountered a connection error|Connection ended unexpectedly|remaining connection slots|too many clients|socket hang up|getaddrinfo|write EPIPE|read ECONNRESET|\bEPIPE\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(
       msg
     )
   ) {

@@ -510,7 +510,7 @@ export async function handleAdminBroadcastCommand(params: {
           '<b>Controls &amp; Registry:</b>',
           '• <code>/broadcaststats</code>, <code>/gstats</code>, <code>/cstats</code>',
           '• <code>/broadcastpause</code>, <code>/broadcastresume</code>, <code>/stopcast</code>, <code>/broadcastcancel</code>, <code>/broadcastpin</code>',
-          '• <code>/groups</code>, <code>/channels</code>, <code>/addgroup &lt;id/@user&gt;</code>, <code>/addchannel &lt;id/@user&gt;</code>',
+          '• <code>/groups</code>, <code>/channels</code>, <code>/addchannel &lt;id/@user&gt;</code>',
         ]
           .filter((line) => line !== '' || true)
           .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
@@ -596,7 +596,7 @@ export async function handleAdminBroadcastCommand(params: {
           ? allGroupList
           : allGroupList.filter((g) => g.isActive && g.isVerified);
         if (groupList.length === 0) {
-          responseText = '<b>Registered Groups (0)</b>\n\nNo verified groups registered yet. Add the bot to your Telegram group or use <code>/addgroup &lt;chat_id_or_@username&gt;</code>.';
+          responseText = '<b>Active Groups (0)</b>\n\nNo active groups detected yet. Add the bot to any Telegram group and it will activate automatically.';
         } else {
           const lines = [`<b>Verified Telegram Groups (${groupList.length})</b>`, ''];
           for (const g of groupList.slice(0, 30)) {
@@ -642,11 +642,11 @@ export async function handleAdminBroadcastCommand(params: {
             : '');
         if (!identifier) {
           responseText = [
-            '<b>Usage:</b> <code>/addgroup &lt;chat_id_or_@username&gt;</code>',
-            'Or run <code>/addgroup</code> directly inside the Telegram group where the bot is a member.',
+            '<b>Automatic Group Activation</b>',
+            'Manual registration is not required — simply add the bot to any Telegram group and it activates automatically.',
             '',
-            `<b>Add-to-Group Invitation Link:</b> ${OFFICIAL_INVITE_URL}`,
-            '<i>Tap the button below to add the bot to a Telegram group where you are an administrator.</i>',
+            `<b>Add-to-Group Link:</b> ${OFFICIAL_INVITE_URL}`,
+            '<i>Tap the button below to add the bot to a Telegram group.</i>',
           ].join('\n');
           replyMarkup = {
             inline_keyboard: [
@@ -662,10 +662,10 @@ export async function handleAdminBroadcastCommand(params: {
         }
         const reg = await registerAuthorizedGroupViaCommand(identifier, authCheck.profileUid);
         if (!reg.ok) {
-          responseText = `<b>Group Registration Failed</b>\n${escapeTelegramHtml(reg.error)}`;
+          responseText = `<b>Group Verification Unavailable</b>\n${escapeTelegramHtml(reg.error)}`;
         } else {
           responseText = [
-            '<b>Authorized Group Registered</b>',
+            '✅ <b>Group Successfully Activated!</b>',
             `• Title: <b>${escapeTelegramHtml(reg.group.title)}</b>`,
             `• Chat ID: <code>${reg.group.telegramChatId}</code>`,
             `• Bot Status: <b>${escapeTelegramHtml(reg.group.botStatus)}</b>`,
@@ -1165,7 +1165,7 @@ export async function handleBroadcastCallbackQuery(
           ? '<b>Registered Channels (0)</b>\nUse <code>/addchannel @yourchannel</code>.'
           : ['<b>Registered Channels</b>', ...dests.channels.slice(0, 20).map((c) => `• ${escapeTelegramHtml(c.title)} (<code>${c.telegramChatId}</code>)`)].join('\n')
         : dests.groups.length === 0
-        ? '<b>Registered Groups (0)</b>\nUse <code>/addgroup &lt;id&gt;</code>.'
+        ? '<b>Active Groups (0)</b>\nAdd the bot to any Telegram group to auto-activate.'
         : ['<b>Registered Groups</b>', ...dests.groups.slice(0, 20).map((g) => `• ${escapeTelegramHtml(g.title)} (<code>${g.telegramChatId}</code>)`)].join('\n');
     await answerTelegramCallbackQuery(callback.id, 'Loaded');
     await sendTelegramMessage({ chatId, text, parseMode: 'HTML' });

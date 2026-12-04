@@ -71,7 +71,6 @@ import {
 } from './growth-module.ts';
 
 import { handleOwnerRemovalCommand, handleOwnerCallbackQuery } from './group-removal-system.ts';
-import { APPROVAL_COMMAND_NAMES, handleApprovalCommand } from './group-approval-system.ts';
 import {
   PRO_COMMAND_NAMES,
   handleProBotCommand,
@@ -111,6 +110,15 @@ import {
   MODERATION_COMMAND_NAMES,
   handleGroupModerationCommand,
 } from './group-moderation-manager.ts';
+import {
+  FREE_COMMAND_NAMES,
+  handleFreePermissionCommand,
+} from './free-permissions.ts';
+import {
+  KRISH_EXTRA_COMMAND_NAMES,
+  handleKrishExtraCallback,
+  handleKrishExtraCommand,
+} from './bot-krish-extra.ts';
 
 import {
   BROADCAST_COMMAND_NAMES,
@@ -1063,6 +1071,26 @@ export async function handleTelegramCommandUpdate(params: {
     };
   }
 
+  // 3c-free. Route ALL FREE Permission commands (/free, /unfree, /freelist — strict Group Admin security)
+  if (FREE_COMMAND_NAMES.has(parsed.command)) {
+    const freeRes = await handleFreePermissionCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: freeRes.handled,
+      failed: freeRes.failed,
+      reason: freeRes.reason,
+      command: freeRes.command,
+      replyMessageId: freeRes.replyMessageId,
+    };
+  }
+
   // 3c. Route Upgraded Admin & Group Management commands (15: /admins, /promote, /demote, /adminhelp, /kick, /ban, /unban, /resetwarn, /purge, /pin, /unpin, /antilink, /filter, /filters, /info)
   if (GROUP_MGMT_UPGRADE_COMMAND_NAMES.has(parsed.command)) {
     const res = await handleGroupManagementUpgradeCommand({
@@ -1104,25 +1132,6 @@ export async function handleTelegramCommandUpdate(params: {
   }
 
 
-
-  // Route Group Approval System Commands
-  if (APPROVAL_COMMAND_NAMES.has(parsed.command)) {
-    const res = await handleApprovalCommand({
-      updateId: params.updateId,
-      command: parsed.command,
-      rawArgsText: parsed.rawArgsText || '',
-      args: parsed.args,
-      message: params.message,
-      ensureGroupRegistered: params.ensureGroupRegistered,
-    });
-    return {
-      isCommand: true,
-      handled: res.handled,
-      failed: res.failed,
-      reason: res.reason,
-      command: res.command,
-    };
-  }
 
   // 3d3. Route Owner Group Removal System Commands
   if (
@@ -1246,6 +1255,25 @@ export async function handleTelegramCommandUpdate(params: {
       reason: ctrlRes.reason || `group_control:${ctrlRes.command}`,
       command: ctrlRes.command,
       replyMessageId: ctrlRes.replyMessageId,
+    };
+  }
+
+  if (KRISH_EXTRA_COMMAND_NAMES.has(parsed.command)) {
+    const extraRes = await handleKrishExtraCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: extraRes.handled,
+      failed: extraRes.failed,
+      reason: extraRes.reason || `krish_extra:${extraRes.command}`,
+      command: extraRes.command,
+      replyMessageId: extraRes.replyMessageId,
     };
   }
 
@@ -1427,7 +1455,7 @@ export async function handleTelegramCommandUpdate(params: {
           const group = await params.ensureGroupRegistered(String(chat.id));
           if (!group) {
             replyText =
-              '<b>Group Settings Unavailable</b>\n\nThis group is not yet verified in KRISH GROUP RANKING PRO. Run <code>/addgroup</code> after adding the bot.';
+              '<b>Group Settings Unavailable</b>\n\nThis group could not be verified with Telegram right now. Make sure the bot is active in this group.';
             break;
           }
           const settings = await getOrCreateGroupSettings(group.id);
@@ -3345,6 +3373,10 @@ export async function handleTelegramCallbackQuery(
   }
   if (data.startsWith('uev:') || data.startsWith('usec:') || data.startsWith('usup:')) {
     return handleUltimateSuiteCallback(callback);
+  }
+  if (data.startsWith('krx:')) {
+    const ok = await handleKrishExtraCallback(callback);
+    return { handled: ok, reason: 'krish_extra_callback' };
   }
 
   // 1. Leaderboard pagination & Top 10/20/50/100 / Period switcher

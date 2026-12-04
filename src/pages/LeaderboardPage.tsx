@@ -155,7 +155,7 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
             onClick={onOpenConnect}
             className="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
           >
-            + Direct Add Group
+            + Add Bot to Group
           </button>
         </div>
       </div>

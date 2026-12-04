@@ -15,6 +15,7 @@ export async function apiRequest<T>(
     body?: unknown;
     requireAuth?: boolean;
     token?: string | null;
+    cache?: RequestCache;
   } = {}
 ): Promise<T> {
   const headers: Record<string, string> = {};
@@ -34,6 +35,7 @@ export async function apiRequest<T>(
   const response = await fetch(path, {
     method: options.method || 'GET',
     headers,
+    cache: options.cache,
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
   });
 

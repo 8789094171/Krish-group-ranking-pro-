@@ -33,8 +33,8 @@ const BOT_COMMANDS = [
   { cmd: '/broadcaststop', scope: 'Admin', desc: 'Stop an active broadcast immediately.' },
   { cmd: '/broadcastcancel', scope: 'Admin', desc: 'Cancel a pending or scheduled broadcast.' },
   { cmd: '/broadcastpin', scope: 'Admin', desc: 'Pin sent broadcast messages where the bot has pin permissions.' },
-  { cmd: '/groups /channels', scope: 'Admin', desc: 'List registered verified groups or channels.' },
-  { cmd: '/addgroup /addchannel', scope: 'Admin', desc: 'Verify and register an authorized group or channel via Telegram API.' },
+  { cmd: '/groups /channels', scope: 'Admin', desc: 'List active verified groups or connected channels.' },
+  { cmd: '/addchannel', scope: 'Admin', desc: 'Verify and connect an authorized Telegram channel (groups activate automatically on add).' },
 ];
 
 export const SetupGuidePage: React.FC<SetupGuidePageProps> = ({
@@ -123,7 +123,7 @@ export const SetupGuidePage: React.FC<SetupGuidePageProps> = ({
             onClick={() => onOpenConnect('group')}
             className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
           >
-            Direct Add Group Wizard
+            Add Bot to Group
           </button>
           <button
             type="button"

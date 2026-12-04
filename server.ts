@@ -10,7 +10,6 @@ import {
   auditLogs,
   channels,
   dailyScores,
-  groupApprovals,
   groupBans,
   groupMutes,
   groupReports,
@@ -117,6 +116,8 @@ import {
 import { registerAiStudioRoutes } from './src/server/ai-studio-routes.ts';
 import { registerArenaRoutes } from './src/server/arena-routes.ts';
 import { registerGrowthRoutes } from './src/server/growth-module.ts';
+import { registerFreeRoutes } from './src/server/free-routes.ts';
+import { registerUltraProRoutes } from './src/server/ultra-pro-routes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -632,8 +633,8 @@ app.get('/api/dashboard', optionalAuth, async (_req, res) => {
       getMaintenanceMode(),
       db.select({ cnt: sql<number>`count(*)::int` }).from(groupBans).catch(() => [{ cnt: 0 }]),
       db.select({ cnt: sql<number>`count(*)::int` }).from(groupMutes).catch(() => [{ cnt: 0 }]),
-      db.select({ cnt: sql<number>`count(*)::int` }).from(groupApprovals).where(eq(groupApprovals.isApproved, true)).catch(() => [{ cnt: 0 }]),
-      db.select({ cnt: sql<number>`count(*)::int` }).from(groupApprovals).where(eq(groupApprovals.isApproved, false)).catch(() => [{ cnt: 0 }]),
+      Promise.resolve([{ cnt: 0 }]),
+      Promise.resolve([{ cnt: 0 }]),
       db.select({ cnt: sql<number>`count(*)::int` }).from(groupReports).catch(() => [{ cnt: 0 }]),
     ]);
 
@@ -1200,8 +1201,8 @@ app.post('/api/groups/register', requireAuth, async (req: AuthRequest, res) => {
 
     res.status(201).json({ group: upserted[0] });
   } catch (error) {
-    console.error('Group registration failed:', error);
-    res.status(500).json({ error: 'Unable to register Telegram group.' });
+    console.error('Group verification failed:', error);
+    res.status(500).json({ error: 'Unable to activate Telegram group.' });
   }
 });
 
@@ -2448,6 +2449,8 @@ registerPlatformRoutes(app);
 registerAiStudioRoutes(app);
 registerArenaRoutes(app);
 registerGrowthRoutes(app);
+registerFreeRoutes(app);
+registerUltraProRoutes(app);
 
 // ============================================================
 // Static Assets / Vite Dev Server Middleware

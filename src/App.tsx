@@ -1,9 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DirectConnectModal } from './components/DirectConnectModal';
 import { Layout, type RouteKey } from './components/Layout';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { apiRequest } from './lib/api';
+import {
+  syncVerifiedGroupsToFirestore,
+  type VerifiedGroupSyncInput,
+} from './lib/firestore-groups';
 import { AdminPage } from './pages/AdminPage';
 import { AiBotStudioPage } from './pages/AiBotStudioPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
@@ -39,6 +43,7 @@ import { XpLevelsPage } from './pages/XpLevelsPage';
 import { AutomationCenterPage } from './pages/AutomationCenterPage';
 import { CommandCenterPage } from './pages/CommandCenterPage';
 import { SecurityCenterPage } from './pages/SecurityCenterPage';
+import { AllFreeDashboardPage } from './pages/AllFreeDashboardPage';
 import { SystemHealthPage } from './pages/SystemHealthPage';
 import { AiAssistantPage } from './pages/AiAssistantPage';
 import { DatabaseHealthPage } from './pages/DatabaseHealthPage';
@@ -67,6 +72,11 @@ function parseLocation(): {
   if (path === '/automation-center') return { route: 'automation-center', groupId: null, channelId: null };
   if (path === '/command-center') return { route: 'command-center', groupId: null, channelId: null };
   if (path === '/security-center') return { route: 'security-center', groupId: null, channelId: null };
+  if (path === '/all-free') {
+    const qGroup = new URLSearchParams(window.location.search).get('groupId');
+    const parsedG = qGroup && /^\d+$/.test(qGroup) ? Number(qGroup) : null;
+    return { route: 'all-free', groupId: parsedG, channelId: null };
+  }
   if (path === '/system-health') return { route: 'system-health', groupId: null, channelId: null };
   if (path === '/ai-assistant') return { route: 'ai-assistant', groupId: null, channelId: null };
   if (path === '/gaming-center') return { route: 'gaming-center', groupId: null, channelId: null };
@@ -154,6 +164,8 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/command-center';
     case 'security-center':
       return '/security-center';
+    case 'all-free':
+      return groupId ? `/all-free?groupId=${groupId}` : '/all-free';
     case 'system-health':
       return '/system-health';
     case 'ai-assistant':
@@ -234,6 +246,7 @@ const BREADCRUMBS: Record<RouteKey, string> = {
   'automation-center': 'Automation Center',
   'command-center': 'Universal Command Center',
   'security-center': 'Security Center',
+  'all-free': 'ALL FREE Manager',
   'system-health': 'System Health Center',
   'ai-assistant': 'AI Assistant & Support',
   'gaming-center': 'Super Gaming Center (50+ Games)',
@@ -279,6 +292,10 @@ const AppShell: React.FC = () => {
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [refreshingIntegration, setRefreshingIntegration] = useState(false);
 
+  const { user, profile, getIdToken } = useAuth();
+  const lastFirestoreSignatureRef = useRef<string>('');
+  const firestoreSyncInFlightRef = useRef<boolean>(false);
+
   const loadDashboard = useCallback(async (forceIntegration = false) => {
     if (forceIntegration) {
       setRefreshingIntegration(true);
@@ -303,6 +320,57 @@ const AppShell: React.FC = () => {
   useEffect(() => {
     loadDashboard(false);
   }, [loadDashboard]);
+
+  // Keep dashboard rankings & newly auto-activated groups live every 20s while visible
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadDashboard(false);
+      }
+    }, 20000);
+    return () => window.clearInterval(timer);
+  }, [loadDashboard]);
+
+  // Automatically mirror newly activated / updated groups into Firebase Firestore verified_groups
+  useEffect(() => {
+    if (!user || !user.emailVerified) return;
+    const isAdminUser =
+      profile?.role === 'admin' || user.email?.toLowerCase() === 'sp.nke21@gmail.com';
+    if (!isAdminUser || !dashboardData) return;
+
+    const triggerKey = `${dashboardData.kpis.registeredGroups}:${dashboardData.kpis.totalGroupMembers}:${dashboardData.kpis.totalVerifiedEventsAllTime}`;
+    if (firestoreSyncInFlightRef.current || lastFirestoreSignatureRef.current === triggerKey) {
+      return;
+    }
+
+    let cancelled = false;
+    firestoreSyncInFlightRef.current = true;
+
+    (async () => {
+      try {
+        const token = await getIdToken();
+        if (!token || cancelled) return;
+        const adminStats = await apiRequest<{ groups: VerifiedGroupSyncInput[] }>(
+          '/api/growth/admin-stats',
+          { token }
+        );
+        if (cancelled || !Array.isArray(adminStats.groups) || adminStats.groups.length === 0) {
+          lastFirestoreSignatureRef.current = triggerKey;
+          return;
+        }
+        await syncVerifiedGroupsToFirestore(adminStats.groups);
+        lastFirestoreSignatureRef.current = triggerKey;
+      } catch {
+        // Non-blocking background mirror sync
+      } finally {
+        firestoreSyncInFlightRef.current = false;
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user, profile, dashboardData, getIdToken]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -404,6 +472,7 @@ const AppShell: React.FC = () => {
           <GroupDetailPage
             groupId={selectedGroupId}
             onBack={() => navigate('my-groups')}
+            onOpenAllFree={(id) => navigate('all-free', { groupId: id })}
           />
         )}
 
@@ -445,6 +514,13 @@ const AppShell: React.FC = () => {
         {route === 'automation-center' && <AutomationCenterPage />}
         {route === 'command-center' && <CommandCenterPage />}
         {route === 'security-center' && <SecurityCenterPage />}
+        {route === 'all-free' && (
+          <AllFreeDashboardPage
+            initialGroupId={selectedGroupId}
+            onNavigateAuth={() => navigate('login')}
+            onNavigateGroups={() => navigate('my-groups')}
+          />
+        )}
         {route === 'system-health' && <SystemHealthPage />}
         {route === 'ai-assistant' && <AiAssistantPage />}
 

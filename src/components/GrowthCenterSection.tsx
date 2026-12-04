@@ -471,8 +471,8 @@ export const GrowthCenterSection: React.FC<GrowthCenterSectionProps> = ({ onSele
                     desc: 'Preserved welcome & command guides with inline Add to Group button.',
                   },
                   {
-                    cmd: '/addgroup · /groups · /groupstats',
-                    desc: 'Preserved existing group registration, listing, and stats commands.',
+                    cmd: '/groups · /groupstats',
+                    desc: 'Live active group listing and analytics (groups auto-activate when the bot is added).',
                   },
                 ].map((item) => (
                   <div

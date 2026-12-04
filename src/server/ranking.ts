@@ -2,11 +2,11 @@ import { and, desc, eq, gte, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   activityEvents,
+  blockedGroups,
   botChannels,
   botGroups,
   channels,
   dailyScores,
-  groupApprovals,
   groupMembers,
   groups,
   monthlyScores,
@@ -27,12 +27,13 @@ import type {
 } from './broadcast-commands.ts';
 import {
   deleteTelegramMessage,
+  getVerifiedBotInfo,
   hashTelegramActorId,
   sendTelegramMessage,
   verifyAndFetchTelegramGroup,
 } from './telegram.ts';
+import { isMemberAllFree } from './free-permissions.ts';
 import { getOrCreateGroupSettings, recordDetectedTelegramDestination, syncGroupXpAndAchievements } from './platform.ts';
-import { enforceGroupApprovalModeration } from './group-approval-system.ts';
 export async function recordObservedGroupMember(params: {
   groupId: number;
   telegramChatId: string;
@@ -892,11 +893,61 @@ export function invalidateVerifiedGroupCache(chatId?: string) {
   }
 }
 
+const GROUP_ACTIVATION_WELCOME_TEXT = [
+  '✅ Group Successfully Activated!',
+  '🏆 KRISH GROUP RANKING PRO',
+  'Your group is now active.',
+  'Ranking tracking has started!',
+].join('\n');
+
+const activationWelcomeSentAt = new Map<string, number>();
+const ACTIVATION_WELCOME_COOLDOWN_MS = 5 * 60 * 1000;
+
+async function sendGroupActivationWelcome(chatId: string): Promise<void> {
+  const now = Date.now();
+  const lastSent = activationWelcomeSentAt.get(chatId);
+  if (lastSent && now - lastSent < ACTIVATION_WELCOME_COOLDOWN_MS) {
+    return;
+  }
+  activationWelcomeSentAt.set(chatId, now);
+  if (activationWelcomeSentAt.size > 500) {
+    const oldest = activationWelcomeSentAt.keys().next().value;
+    if (oldest) activationWelcomeSentAt.delete(oldest);
+  }
+
+  const res = await sendTelegramMessage({
+    chatId,
+    text: GROUP_ACTIVATION_WELCOME_TEXT,
+  }).catch(() => ({ ok: false }));
+
+  if (!res?.ok) {
+    activationWelcomeSentAt.delete(chatId);
+  }
+}
+
+async function isGroupBlockedInRegistry(chatId: string): Promise<boolean> {
+  const blocked = await db
+    .select({ id: blockedGroups.id })
+    .from(blockedGroups)
+    .where(eq(blockedGroups.telegramChatId, chatId))
+    .limit(1)
+    .catch(() => []);
+  return blocked.length > 0;
+}
+
 async function ensureVerifiedGroupRegistered(chatId: string) {
   const nowMs = Date.now();
   const cached = verifiedGroupCache.get(chatId);
   if (cached && nowMs < cached.expiresAt) {
     return cached.group;
+  }
+
+  if (await isGroupBlockedInRegistry(chatId)) {
+    verifiedGroupCache.set(chatId, {
+      group: null,
+      expiresAt: nowMs + VERIFIED_GROUP_CACHE_TTL_MS,
+    });
+    return null;
   }
 
   const existing = await db
@@ -905,13 +956,12 @@ async function ensureVerifiedGroupRegistered(chatId: string) {
     .where(eq(groups.telegramChatId, chatId))
     .limit(1);
 
-  if (existing.length > 0) {
-    const activeGroup = existing[0].isActive ? existing[0] : null;
+  if (existing.length > 0 && existing[0].isActive) {
     verifiedGroupCache.set(chatId, {
-      group: activeGroup,
+      group: existing[0],
       expiresAt: nowMs + VERIFIED_GROUP_CACHE_TTL_MS,
     });
-    return activeGroup;
+    return existing[0];
   }
 
   const verification = await verifyAndFetchTelegramGroup(chatId);
@@ -964,11 +1014,12 @@ async function ensureVerifiedGroupRegistered(chatId: string) {
     })
     .returning();
 
+  await getOrCreateGroupSettings(upserted[0].id);
   await recomputePeriodRanks(getPeriodKeys(now));
   await syncGroupXpAndAchievements(upserted[0].id);
 
   await writeAuditLog({
-    action: 'group_auto_registered',
+    action: existing.length > 0 ? 'group_auto_reactivated' : 'group_auto_activated',
     targetType: 'group',
     targetId: String(upserted[0].id),
     status: 'success',
@@ -1140,39 +1191,11 @@ export async function processTelegramWebhookUpdate(
     return { handled: false, reason: 'edited_message_ignored' };
   }
 
-  // Handle chat_join_request updates
+  // Handle chat_join_request updates by ensuring group is active without approval gating
   if (update.chat_join_request) {
-    const jr = update.chat_join_request;
-    const chatId = String(jr.chat.id);
-    const userId = String(jr.from.id);
-    const firstName = jr.from.first_name || 'Member';
-    const username = jr.from.username || null;
-
-    const groupRow = await ensureVerifiedGroupRegistered(chatId);
-    if (groupRow) {
-      const now = new Date();
-      await db
-        .insert(groupApprovals)
-        .values({
-          groupId: groupRow.id,
-          telegramChatId: chatId,
-          telegramUserId: userId,
-          username,
-          firstName: firstName.slice(0, 120),
-          isApproved: false,
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: [groupApprovals.groupId, groupApprovals.telegramUserId],
-          set: {
-            username,
-            firstName: firstName.slice(0, 120),
-            updatedAt: now,
-          },
-        });
-      console.log(`[Chat Join Request] Recorded join request for userId=${userId} in chatId=${chatId}`);
-    }
-    return { handled: true, reason: 'chat_join_request_recorded' };
+    const chatId = String(update.chat_join_request.chat.id);
+    await ensureVerifiedGroupRegistered(chatId);
+    return { handled: true, reason: 'chat_join_request_group_verified' };
   }
 
   // Deduplication check for group activity events
@@ -1403,10 +1426,17 @@ export async function processTelegramWebhookUpdate(
 
       await recomputePeriodRanks(getPeriodKeys(now));
       await syncGroupXpAndAchievements(existingGroup[0].id);
+      invalidateVerifiedGroupCache(chatId);
+
+      if (isActive && !wasActive) {
+        await getOrCreateGroupSettings(existingGroup[0].id);
+        await sendGroupActivationWelcome(chatId);
+      }
       return { handled: true, reason: `bot_status_updated:${newStatus}` };
     }
 
     if (isActive) {
+      invalidateVerifiedGroupCache(chatId);
       const registered = await ensureVerifiedGroupRegistered(chatId);
       if (registered) {
         await writeAuditLog({
@@ -1446,7 +1476,10 @@ export async function processTelegramWebhookUpdate(
               },
             });
         }
-        return { handled: true, reason: `group_auto_registered:${registered.title}` };
+
+        // Send exact activation welcome ONLY after live verification and DB persistence succeeded
+        await sendGroupActivationWelcome(chatId);
+        return { handled: true, reason: `group_auto_activated:${registered.title}` };
       }
     }
 
@@ -1602,9 +1635,20 @@ export async function processTelegramWebhookUpdate(
 
     // Handle service message: new_chat_members
     if (Array.isArray(msg.new_chat_members) && msg.new_chat_members.length > 0) {
+      const botInfo = await getVerifiedBotInfo().catch(() => null);
+      const botWasAdded = Boolean(
+        botInfo && msg.new_chat_members.some((u) => u.id === botInfo.id)
+      );
+      if (botWasAdded) {
+        await sendGroupActivationWelcome(chatId);
+      }
+
       const humanJoins = msg.new_chat_members.filter((u) => !u.is_bot);
       if (humanJoins.length === 0) {
-        return { handled: true, reason: 'bot_added_service_message_verified' };
+        return {
+          handled: true,
+          reason: botWasAdded ? 'bot_added_service_message_activated' : 'bot_added_service_message_verified',
+        };
       }
 
       const firstHuman = humanJoins[0];
@@ -1712,16 +1756,6 @@ export async function processTelegramWebhookUpdate(
       incrementMessages: true,
     });
 
-    // Enforce Group Approval System Moderation
-    const approvalAllowed = await enforceGroupApprovalModeration({
-      groupId: group.id,
-      telegramChatId: chatId,
-      message: msg,
-    });
-    if (!approvalAllowed) {
-      return { handled: true, failed: false, reason: 'unapproved_message_deleted' };
-    }
-
     // Enforce anti-link, locks (stickers/forwards/media/polls), and custom keyword /filter replies
     const protection = await enforceGroupIncomingProtections({
       group,
@@ -1746,21 +1780,25 @@ export async function processTelegramWebhookUpdate(
     }
 
     // Group-level Anti-Flood protection (sliding burst window)
+    // Members with ALL FREE are exempt from moderation flood blocking/deletion, while ranking caps remain standard.
     if (settings.antiFloodEnabled) {
-      const floodKey = `${group.id}:${actorHash}`;
-      const nowMs = eventTime.getTime();
-      const windowMs = Math.max(3, settings.floodWindowSeconds) * 1000;
-      const existingTimestamps = (recentActorMessageTimestamps.get(floodKey) || []).filter(
-        (ts) => nowMs - ts <= windowMs
-      );
-      existingTimestamps.push(nowMs);
-      recentActorMessageTimestamps.set(floodKey, existingTimestamps);
+      const memberAllFree = await isMemberAllFree(group.id, msg.from.id);
+      if (!memberAllFree) {
+        const floodKey = `${group.id}:${actorHash}`;
+        const nowMs = eventTime.getTime();
+        const windowMs = Math.max(3, settings.floodWindowSeconds) * 1000;
+        const existingTimestamps = (recentActorMessageTimestamps.get(floodKey) || []).filter(
+          (ts) => nowMs - ts <= windowMs
+        );
+        existingTimestamps.push(nowMs);
+        recentActorMessageTimestamps.set(floodKey, existingTimestamps);
 
-      if (existingTimestamps.length > settings.floodMaxMessages) {
-        isAccepted = false;
-        rejectionReason = 'anti_flood';
-        if (settings.deleteFloodMessages && group.canDeleteMessages && msg.message_id) {
-          await deleteTelegramMessage({ chatId, messageId: msg.message_id });
+        if (existingTimestamps.length > settings.floodMaxMessages) {
+          isAccepted = false;
+          rejectionReason = 'anti_flood';
+          if (settings.deleteFloodMessages && group.canDeleteMessages && msg.message_id) {
+            await deleteTelegramMessage({ chatId, messageId: msg.message_id });
+          }
         }
       }
     }

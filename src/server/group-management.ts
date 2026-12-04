@@ -13,6 +13,7 @@ import { writeAuditLog } from '../db/users.ts';
 import { escapeHtml } from './bot-leaderboard.ts';
 import { getAllAuthorizedTelegramAdminIds, isAuthorizedTelegramAdmin } from './broadcast.ts';
 import type { BroadcastCommandMessage } from './broadcast-commands.ts';
+import { isMemberAllFree } from './free-permissions.ts';
 import { getOrCreateGroupSettings } from './platform.ts';
 import {
   banTelegramChatMember,
@@ -139,12 +140,15 @@ export async function enforceGroupIncomingProtections(params: {
     }
 
     if (candidateViolation) {
-      const adminCheck = await isTelegramChatAdministrator(params.chatId, params.fromUserId);
-      if (!adminCheck.isAdmin) {
-        if (params.group.canDeleteMessages && params.messageId) {
-          await deleteTelegramMessage({ chatId: params.chatId, messageId: params.messageId });
+      const memberAllFree = await isMemberAllFree(params.group.id, params.fromUserId);
+      if (!memberAllFree) {
+        const adminCheck = await isTelegramChatAdministrator(params.chatId, params.fromUserId);
+        if (!adminCheck.isAdmin) {
+          if (params.group.canDeleteMessages && params.messageId) {
+            await deleteTelegramMessage({ chatId: params.chatId, messageId: params.messageId });
+          }
+          return { blocked: true, reason: candidateViolation };
         }
-        return { blocked: true, reason: candidateViolation };
       }
     }
 
@@ -646,7 +650,7 @@ export async function handleGroupManagementUpgradeCommand(params: {
         }
         const group = await ensureGroupRegistered(chatId);
         if (!group) {
-          replyText = '<b>Group Not Registered</b>\nVerify with <code>/addgroup</code> first.';
+          replyText = '<b>Group Not Verified</b>\nMake sure the bot is active in this group.';
           break;
         }
         const settings = await getOrCreateGroupSettings(group.id);

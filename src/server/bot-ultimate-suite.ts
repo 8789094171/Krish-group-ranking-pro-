@@ -41,6 +41,7 @@ import {
   goldHeader,
 } from './bot-ultimate-economy';
 import { createFeatureRequest } from './updates';
+import { extractTranslateTargetAndText, translateTextSmart } from './translate-helper.ts';
 
 export interface UltimateSuiteResult {
   handled: boolean;
@@ -495,6 +496,29 @@ export async function handleUltimateSuiteCommand(params: {
 
         const aiRes = await runGeminiPrompt(senderId, systemPrompts[command], input);
         if (!aiRes.ok) {
+          if (command === 'translate') {
+            const parsedTr = extractTranslateTargetAndText({
+              args: rawArgsText.trim() ? rawArgsText.trim().split(/\s+/) : [],
+              rawArgsText,
+              replyText: quoted,
+            });
+            const fallbackTr = await translateTextSmart({
+              sourceText: parsedTr.sourceText || input,
+              targetLang: parsedTr.targetLang,
+              explicitLang: parsedTr.explicitLang,
+            });
+            if (fallbackTr.ok && fallbackTr.translated) {
+              replyText = [
+                goldHeader(
+                  `TRANSLATE (${fallbackTr.targetLang.toUpperCase()})`,
+                  `Requested by ${senderName}`
+                ),
+                '',
+                escapeHtml(fallbackTr.translated),
+              ].join('\n');
+              break;
+            }
+          }
           replyText = `${goldHeader(`AI ${command.toUpperCase()}`)}\n\n⚠️ ${escapeHtml(aiRes.error)}`;
         } else {
           replyText = [

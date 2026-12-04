@@ -6,6 +6,7 @@ import {
   Bell,
   Bot,
   Cpu,
+  Crown,
   Database,
   FileSpreadsheet,
   Gamepad2,
@@ -79,6 +80,7 @@ export type RouteKey =
   | 'automation-center'
   | 'command-center'
   | 'security-center'
+  | 'all-free'
   | 'system-health'
   | 'ai-assistant'
   | 'profile'
@@ -139,6 +141,7 @@ const WORKSPACE_NAV: NavItem[] = [
   { key: 'automation-center', label: 'Automation Center', icon: Cpu },
   { key: 'command-center', label: 'Command Center', icon: Terminal },
   { key: 'security-center', label: 'Security Center', icon: ShieldCheck },
+  { key: 'all-free', label: 'ALL FREE Manager', icon: Crown },
   { key: 'system-health', label: 'System Health', icon: Activity },
   { key: 'bot-logs', label: 'Bot Logs', icon: Terminal },
   { key: 'my-groups', label: 'My Groups', icon: Users },
@@ -242,11 +245,11 @@ export const Layout: React.FC<LayoutProps> = ({
               }}
               className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13px] font-semibold transition-colors ${
                 active
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-neutral-600 hover:bg-red-50/70 hover:text-red-700'
+                  ? 'border border-amber-400/45 bg-gradient-to-r from-amber-500/20 via-amber-400/12 to-transparent text-amber-300 shadow-xs'
+                  : 'text-zinc-400 hover:bg-amber-500/10 hover:text-amber-200'
               }`}
             >
-              <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-white' : 'text-neutral-400'}`} />
+              <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-amber-400' : 'text-zinc-500'}`} />
               <span className="truncate">{item.label}</span>
             </button>
           );
@@ -256,23 +259,23 @@ export const Layout: React.FC<LayoutProps> = ({
   };
 
   return (
-    <div className="flex min-h-screen bg-[#050816] text-[#f1f5f9] ultra-workspace">
+    <div className="flex min-h-screen bg-[#060609] text-[#f8fafc] ultra-workspace">
       {/* Desktop Left Sidebar */}
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col glass-sidebar lg:flex">
         {/* Brand */}
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className="flex items-center gap-3 border-b border-white/10 px-5 py-4 text-left bg-[#080912]"
+          className="flex items-center gap-3 border-b border-amber-400/15 bg-[#09090d] px-5 py-4 text-left"
         >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/35 bg-gradient-to-br from-[#14172b] to-[#0D1021] text-amber-400 shadow-[0_0_16px_rgba(234,179,8,0.2)]">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-500/20 to-[#0b0b10] text-amber-400 shadow-[0_0_18px_rgba(212,175,55,0.22)]">
             <Trophy className="h-4.5 w-4.5" />
           </div>
           <div className="min-w-0">
             <p className="font-display truncate text-xs font-bold tracking-tight text-white">
               KRISH GROUP RANKING PRO
             </p>
-            <p className="font-mono text-[10px] font-semibold text-amber-400">PROD v3.2 · 24/7</p>
+            <p className="font-mono text-[10px] font-semibold text-amber-400">BLACK &amp; GOLD · LIVE</p>
           </div>
         </button>
 
@@ -316,7 +319,7 @@ export const Layout: React.FC<LayoutProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('login')}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+              className="glass-btn-primary flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold"
             >
               <LogIn className="h-3.5 w-3.5" />
               Sign In / Create Account
@@ -353,11 +356,12 @@ export const Layout: React.FC<LayoutProps> = ({
 
             <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
               {renderNavSection('Overview', OVERVIEW_NAV, () => setMobileMenuOpen(false))}
+              {renderNavSection('Arena Gaming', ARENA_NAV, () => setMobileMenuOpen(false))}
               {renderNavSection('Platform Modules', WORKSPACE_NAV, () => setMobileMenuOpen(false))}
               {renderNavSection('Account & Admin', ACCOUNT_NAV, () => setMobileMenuOpen(false))}
             </nav>
 
-            <div className="border-t border-neutral-200 p-3">
+            <div className="border-t border-amber-400/15 p-3">
               {user && profile ? (
                 <button
                   type="button"
@@ -365,7 +369,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     signOut();
                     setMobileMenuOpen(false);
                   }}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+                  className="glass-btn-secondary flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold"
                 >
                   <LogOut className="h-3.5 w-3.5" />
                   Sign Out ({profile.displayName})
@@ -377,7 +381,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     onNavigate('login');
                     setMobileMenuOpen(false);
                   }}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700"
+                  className="glass-btn-primary flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-bold"
                 >
                   <LogIn className="h-3.5 w-3.5" />
                   Sign In
@@ -441,7 +445,7 @@ export const Layout: React.FC<LayoutProps> = ({
             <button
               type="button"
               onClick={() => onOpenConnect('group')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-red-700"
+              className="glass-btn-primary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-bold"
             >
               <Plus className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Connect Telegram</span>
@@ -467,7 +471,7 @@ export const Layout: React.FC<LayoutProps> = ({
               type="button"
               onClick={() => onNavigate(item.key)}
               className={`flex flex-col items-center gap-0.5 rounded-lg px-3 py-1 text-[10px] font-semibold ${
-                active ? 'text-red-600' : 'text-neutral-500'
+                active ? 'text-amber-400' : 'text-zinc-500'
               }`}
             >
               <Icon className="h-4.5 w-4.5" />

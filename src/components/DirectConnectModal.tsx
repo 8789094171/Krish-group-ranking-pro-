@@ -158,21 +158,28 @@ export const DirectConnectModal: React.FC<DirectConnectModalProps> = ({
     try {
       const token = await getIdToken();
       if (mode === 'group') {
-        const res = await apiRequest<{ group: { id: number; title: string } }>(
-          '/api/groups/register',
-          {
-            method: 'POST',
-            token,
-            body: {
-              chatIdentifier: target,
-              countryCode: countryCode || null,
-              category,
-            },
-          }
-        );
-        setSuccessMsg(`Verified and connected group "${res.group.title}".`);
-        setIdentifier('');
-        onGroupConnected(res.group.id);
+        const lbRes = await apiRequest<{
+          entries: Array<{ id: number; telegramChatId: string; title: string }>;
+        }>('/api/leaderboard?period=all_time&tier=all');
+        const matched = lbRes.entries?.find((e) => e.telegramChatId === target);
+        if (matched) {
+          setSuccessMsg(`Opened auto-activated group "${matched.title}".`);
+          setIdentifier('');
+          onGroupConnected(matched.id);
+          return;
+        }
+        await apiRequest('/api/telegram/sync-updates', { method: 'POST', token });
+        const lbRetry = await apiRequest<{
+          entries: Array<{ id: number; telegramChatId: string; title: string }>;
+        }>('/api/leaderboard?period=all_time&tier=all');
+        const matchedRetry = lbRetry.entries?.find((e) => e.telegramChatId === target);
+        if (matchedRetry) {
+          setSuccessMsg(`Opened auto-activated group "${matchedRetry.title}".`);
+          setIdentifier('');
+          onGroupConnected(matchedRetry.id);
+          return;
+        }
+        setError('Group is still syncing from Telegram. Click Refresh Active Groups in a moment.');
       } else {
         const res = await apiRequest<{ channel: RegisteredChannelDestination }>(
           '/api/channels/connect',
@@ -289,11 +296,13 @@ export const DirectConnectModal: React.FC<DirectConnectModalProps> = ({
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold tracking-wide text-red-700 uppercase">
-                      Step 1 · Add Bot Directly in Telegram
+                      {mode === 'group'
+                        ? 'Step 1 · Add Bot to Telegram Group (Auto-Activation)'
+                        : 'Step 1 · Add Bot Directly in Telegram'}
                     </p>
                     <p className="mt-1 text-xs leading-relaxed text-neutral-600">
                       {mode === 'group'
-                        ? `Open Telegram and add @${botUsername || 'your_bot'} as an administrator to your group so it can verify members, count activity, and run moderation.`
+                        ? `Open Telegram and add @${botUsername || 'your_bot'} to your group. The bot automatically verifies your group, activates ranking tracking, and displays it on the dashboard — no manual registration or approval needed.`
                         : `Open Telegram and add @${botUsername || 'your_bot'} as an administrator with Post Messages permission to your channel.`}
                     </p>
                   </div>
@@ -323,7 +332,7 @@ export const DirectConnectModal: React.FC<DirectConnectModalProps> = ({
                     className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${syncingUpdates ? 'animate-spin' : ''}`} />
-                    Detect Added {mode === 'group' ? 'Groups' : 'Channels'}
+                    {mode === 'group' ? 'Refresh Active Groups' : 'Detect Added Channels'}
                   </button>
                 </div>
               </div>
@@ -332,7 +341,9 @@ export const DirectConnectModal: React.FC<DirectConnectModalProps> = ({
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <p className="text-xs font-bold tracking-wide text-neutral-700 uppercase">
-                    Step 2 · Live Detected {mode === 'group' ? 'Groups' : 'Channels'}
+                    {mode === 'group'
+                      ? 'Step 2 · Live Auto-Activated Groups'
+                      : 'Step 2 · Live Detected Channels'}
                   </p>
                   {loadingDetected && (
                     <span className="text-[11px] text-neutral-500">Scanning…</span>
@@ -353,41 +364,65 @@ export const DirectConnectModal: React.FC<DirectConnectModalProps> = ({
                             {d.telegramChatId} · {d.botStatus}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          disabled={submitting}
-                          onClick={() => handleVerifyAndConnect(d.telegramChatId)}
-                          className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-                        >
-                          Verify & Connect
-                        </button>
+                        {mode === 'group' ? (
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => handleVerifyAndConnect(d.telegramChatId)}
+                            className="shrink-0 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                          >
+                            Open Group
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => handleVerifyAndConnect(d.telegramChatId)}
+                            className="shrink-0 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                          >
+                            Verify & Connect
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
                 ) : (
                   <p className="rounded-lg border border-dashed border-neutral-300 px-3.5 py-3 text-xs text-neutral-500">
-                    No new {mode === 'group' ? 'groups' : 'channels'} auto-detected in this session yet. Click{' '}
-                    <span className="font-semibold text-neutral-700">Add to {mode === 'group' ? 'Group' : 'Channel'}</span> above,
-                    then press <span className="font-semibold text-neutral-700">Detect</span> — or verify directly by @username / chat ID below.
+                    {mode === 'group'
+                      ? 'Add the bot to any Telegram group above — it activates automatically, sends the activation message in chat, and begins live ranking immediately.'
+                      : 'No new channels auto-detected in this session yet. Click Add to Channel above, then press Detect — or verify directly by @username / chat ID below.'}
                   </p>
                 )}
               </div>
 
-              {/* Step 3: Direct Verification & Metadata */}
+              {mode === 'group' && (
+                <div className="flex items-center justify-end border-t border-neutral-200 pt-4">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="rounded-lg bg-neutral-900 px-4 py-2 text-xs font-semibold text-white hover:bg-neutral-800"
+                  >
+                    Done
+                  </button>
+                </div>
+              )}
+
+              {/* Step 3: Direct Channel Verification & Metadata */}
+              {mode === 'channel' && (
               <div className="space-y-3 border-t border-neutral-200 pt-4">
                 <p className="text-xs font-bold tracking-wide text-neutral-700 uppercase">
-                  Step 3 · Verify Connection via Telegram API
+                  Step 3 · Verify Channel via Telegram API
                 </p>
 
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-neutral-700">
-                    {mode === 'group' ? 'Group @username or Chat ID' : 'Channel @username or Chat ID'}
+                    Channel @username or Chat ID
                   </label>
                   <input
                     type="text"
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder={mode === 'group' ? '@yourgroup or -1001234567890' : '@yourchannel or -1001234567890'}
+                    placeholder="@yourchannel or -1001234567890"
                     className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 font-mono text-sm text-neutral-900 placeholder:font-sans placeholder:text-neutral-400 focus:border-red-600 focus:outline-none"
                   />
                 </div>
@@ -459,6 +494,7 @@ export const DirectConnectModal: React.FC<DirectConnectModalProps> = ({
                   </button>
                 </div>
               </div>
+              )}
             </>
           )}
         </div>

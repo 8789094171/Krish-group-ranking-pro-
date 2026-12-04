@@ -128,7 +128,7 @@ export const MyGroupsPage: React.FC<MyGroupsPageProps> = ({
             className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
           >
             <Plus className="h-3.5 w-3.5" />
-            Direct Add Group
+            Add Bot to Group
           </button>
         </div>
       </div>
@@ -166,16 +166,16 @@ export const MyGroupsPage: React.FC<MyGroupsPageProps> = ({
       ) : items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-neutral-300 bg-white p-10 text-center">
           <Users className="mx-auto h-8 w-8 text-neutral-300" />
-          <p className="mt-3 text-sm font-semibold text-neutral-900">No groups connected yet</p>
+          <p className="mt-3 text-sm font-semibold text-neutral-900">No active groups yet</p>
           <p className="mt-1 text-xs text-neutral-500">
-            Use Direct Add Group to add the bot in Telegram and verify your group in seconds.
+            Add the bot directly to your Telegram group — it activates automatically and starts ranking tracking immediately.
           </p>
           <button
             type="button"
             onClick={onOpenConnectGroup}
             className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
           >
-            Direct Add Group
+            Add Bot to Group
           </button>
         </div>
       ) : (

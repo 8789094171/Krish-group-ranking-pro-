@@ -27,6 +27,7 @@ import { getIntegrationStatus } from './telegram.ts';
 import { BOT_COMMAND_DEFINITIONS } from './bot-registry.ts';
 import { getAiChatbotConfig } from './ai-chatbot.ts';
 import { getPeriodKeys } from './ranking.ts';
+import { fetchLiveDatabaseAnalytics } from './live-db-analytics.ts';
 
 function toNum(v: unknown): number {
   const n = Number(v ?? 0);
@@ -50,17 +51,26 @@ export function registerUltraProRoutes(app: Express): void {
    * Active Bots, Total Clone Bots, Online Status, Recent Activities,
    * Live Ranking, Broadcast Statistics, System Health.
    */
+  app.get('/api/dashboard/live-db-stats', optionalAuth, async (_req: AuthRequest, res: Response) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      const liveDb = await fetchLiveDatabaseAnalytics();
+      res.json({ ok: true, liveDb });
+    } catch (error) {
+      console.error('Live DB stats load failed:', error);
+      res.status(500).json({ error: 'Unable to query live database statistics.' });
+    }
+  });
+
   app.get('/api/dashboard/ultra-metrics', optionalAuth, async (req: AuthRequest, res: Response) => {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       const dbStart = Date.now();
       const [
-        groupAgg,
+        liveDb,
         channelAgg,
-        eventAgg,
         botAgg,
         broadcastAgg,
-        trackedMemberAgg,
-        telegramUserAgg,
         tagTaskAgg,
         aiAgg,
         topGroupsRows,
@@ -68,15 +78,7 @@ export function registerUltraProRoutes(app: Express): void {
         recentBroadcastRows,
         integration,
       ] = await Promise.all([
-        db
-          .select({
-            totalGroups: sql<number>`count(*)::int`,
-            activeGroups: sql<number>`count(*) filter (where ${groups.isActive} = true)::int`,
-            totalGroupMembers: sql<number>`coalesce(sum(${groups.memberCount}), 0)::int`,
-            totalXp: sql<number>`coalesce(sum(${groups.xp}), 0)::bigint`,
-            totalEventsOnGroups: sql<number>`coalesce(sum(${groups.totalVerifiedEvents}), 0)::int`,
-          })
-          .from(groups),
+        fetchLiveDatabaseAnalytics(),
         db
           .select({
             totalChannels: sql<number>`count(*)::int`,
@@ -84,13 +86,6 @@ export function registerUltraProRoutes(app: Express): void {
             totalSubscribers: sql<number>`coalesce(sum(${channels.memberCount}), 0)::int`,
           })
           .from(channels),
-        db
-          .select({
-            totalMessages: sql<number>`count(*) filter (where ${activityEvents.eventType} = 'message' and ${activityEvents.isAccepted} = true)::int`,
-            totalEvents: sql<number>`count(*)::int`,
-            rejectedSpam: sql<number>`count(*) filter (where ${activityEvents.isAccepted} = false)::int`,
-          })
-          .from(activityEvents),
         db
           .select({
             totalBots: sql<number>`count(*)::int`,
@@ -109,18 +104,6 @@ export function registerUltraProRoutes(app: Express): void {
             totalSkipped: sql<number>`coalesce(sum(${broadcastJobs.skippedCount}), 0)::int`,
           })
           .from(broadcastJobs),
-        db
-          .select({
-            trackedMembers: sql<number>`count(*)::int`,
-            totalMemberMessages: sql<number>`coalesce(sum(${groupMembers.messageCount}), 0)::int`,
-          })
-          .from(groupMembers),
-        db
-          .select({
-            totalTelegramUsers: sql<number>`count(*)::int`,
-            dmEligibleUsers: sql<number>`count(*) filter (where ${telegramUsers.canReceiveDm} = true and ${telegramUsers.isBlocked} = false)::int`,
-          })
-          .from(telegramUsers),
         db
           .select({
             totalTasks: sql<number>`count(*)::int`,
@@ -184,42 +167,42 @@ export function registerUltraProRoutes(app: Express): void {
       ]);
 
       const dbLatencyMs = Date.now() - dbStart;
-      const g = groupAgg[0];
       const c = channelAgg[0];
-      const e = eventAgg[0];
       const b = botAgg[0];
       const br = broadcastAgg[0];
-      const tm = trackedMemberAgg[0];
-      const tu = telegramUserAgg[0];
       const tt = tagTaskAgg[0];
 
       const mainBotOnline = Boolean(integration.botConnected);
       const totalActiveBots = (mainBotOnline ? 1 : 0) + toNum(b?.activeCloneBots);
-      const totalMembers = Math.max(
-        toNum(g?.totalGroupMembers),
-        toNum(tm?.trackedMembers) + toNum(tu?.totalTelegramUsers)
-      );
-      const totalMessages = Math.max(
-        toNum(e?.totalMessages),
-        toNum(tm?.totalMemberMessages),
-        toNum(g?.totalEventsOnGroups)
-      );
 
       res.json({
+        refreshedAt: liveDb.refreshedAt,
+        liveDb,
         kpis: {
-          totalMembers,
-          trackedGroupMembers: toNum(tm?.trackedMembers),
-          totalTelegramUsers: toNum(tu?.totalTelegramUsers),
-          dmEligibleUsers: toNum(tu?.dmEligibleUsers),
-          totalGroups: toNum(g?.totalGroups),
-          activeGroups: toNum(g?.activeGroups),
+          totalMembers: liveDb.groups.totalGroupMembers,
+          activeGroupMembers: liveDb.groups.activeGroupMembers,
+          trackedGroupMembers: liveDb.groups.observedGroupMemberRows,
+          uniqueHumanGroupMembers: liveDb.groups.uniqueHumanGroupMembers,
+          totalUniqueUsers: liveDb.users.totalUniqueUsers,
+          totalBotInteractedUsers: liveDb.users.totalBotInteractedUsers,
+          totalTelegramUsers: liveDb.users.totalBotInteractedUsers,
+          dmEligibleUsers: liveDb.users.dmEligibleUsers,
+          totalGroups: liveDb.groups.totalRegisteredGroups,
+          activeGroups: liveDb.groups.totalActiveGroups,
           totalChannels: toNum(c?.totalChannels),
           activeChannels: toNum(c?.activeChannels),
           totalChannelSubscribers: toNum(c?.totalSubscribers),
-          totalMessages,
-          totalVerifiedEvents: toNum(e?.totalEvents),
-          rejectedSpam: toNum(e?.rejectedSpam),
-          totalXp: toNum(g?.totalXp),
+          totalMessages: liveDb.activity.totalMessagesTracked,
+          acceptedRankingMessages: liveDb.activity.acceptedRankingMessages,
+          totalVerifiedEvents: liveDb.activity.totalRankingActivityRecords,
+          totalRankingPoints: liveDb.activity.totalRankingPoints,
+          rejectedSpam: liveDb.activity.filteredMessages,
+          totalXp: liveDb.activity.totalXp,
+          dailyActiveUsers: liveDb.users.dailyActiveUsers,
+          monthlyActiveUsers: liveDb.users.monthlyActiveUsers,
+          dailyMessages: liveDb.activity.dailyMessagesTracked,
+          monthlyMessages: liveDb.activity.monthlyMessagesTracked,
+          totalStoredDatabaseRecords: liveDb.storage.totalStoredDatabaseRecords,
           activeBots: totalActiveBots,
           totalRegisteredBots: toNum(b?.totalBots) + (mainBotOnline ? 1 : 0),
           totalCloneBots: toNum(b?.totalCloneBots),

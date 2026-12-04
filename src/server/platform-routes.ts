@@ -25,6 +25,7 @@ import {
 } from '../db/schema.ts';
 import { writeAuditLog } from '../db/users.ts';
 import { optionalAuth, requireAdmin, requireAuth, type AuthRequest } from '../middleware/auth.ts';
+import { fetchLiveDatabaseAnalytics } from './live-db-analytics.ts';
 import {
   cancelBroadcastJob,
   confirmAndStartBroadcastJob,
@@ -2423,6 +2424,7 @@ export function registerPlatformRoutes(app: express.Express) {
 
   app.get('/api/admin/database-health', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       const dbPath = path.resolve(process.cwd(), 'mines_stats.db');
       const exists = fs.existsSync(dbPath);
       let fileSize = 0;
@@ -2433,15 +2435,14 @@ export function registerPlatformRoutes(app: express.Express) {
         } catch {}
       }
 
-      const [userCountRow] = await db
-        .select({ count: sql<number>`COUNT(*)::int` })
-        .from(profiles);
-      const registeredUsers = userCountRow?.count || 0;
-
-      const [gamesCountRow] = await db
-        .select({ count: sql<number>`COUNT(*)::int` })
-        .from(gameSessions);
-      const totalGamesPlayed = gamesCountRow?.count || 0;
+      const [liveDb, gamesCountRow] = await Promise.all([
+        fetchLiveDatabaseAnalytics(),
+        db
+          .select({ count: sql<number>`COUNT(*)::int` })
+          .from(gameSessions),
+      ]);
+      const registeredUsers = liveDb.users.totalWebProfiles;
+      const totalGamesPlayed = gamesCountRow[0]?.count || 0;
 
       res.json({
         ok: true,
@@ -2451,7 +2452,10 @@ export function registerPlatformRoutes(app: express.Express) {
         fileSize,
         registeredUsers,
         totalGamesPlayed,
-        databaseStatus: 'Healthy (Cloud SQL PostgreSQL + SQLite Telemetry)',
+        liveDb,
+        databaseStatus: liveDb.storage.pgStorageSupported
+          ? `Healthy (Cloud SQL PostgreSQL: ${liveDb.storage.pgDatabasePretty}, ${liveDb.storage.totalStoredDatabaseRecords.toLocaleString()} records)`
+          : `Healthy (Cloud SQL PostgreSQL: ${liveDb.storage.totalStoredDatabaseRecords.toLocaleString()} records)`,
       });
     } catch (err) {
       console.error('Database health check failed:', err);

@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Award,
   CheckCircle2,
+  Crown,
   Flag,
   HeartPulse,
   RefreshCw,
@@ -31,11 +32,16 @@ import type { GroupDetailResponse, GroupManagementResponse } from '../types/api'
 interface GroupDetailPageProps {
   groupId: number;
   onBack: () => void;
+  onOpenAllFree?: (groupId: number) => void;
 }
 
 type DetailTab = 'overview' | 'management' | 'health' | 'report';
 
-export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({ groupId, onBack }) => {
+export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
+  groupId,
+  onBack,
+  onOpenAllFree,
+}) => {
   const { user, getIdToken } = useAuth();
   const [tab, setTab] = useState<DetailTab>('overview');
   const [detail, setDetail] = useState<GroupDetailResponse | null>(null);
@@ -243,6 +249,16 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({ groupId, onBac
               <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
               Verify Connection
             </button>
+            {mgmt.canManage && g.isActive && onOpenAllFree && (
+              <button
+                type="button"
+                onClick={() => onOpenAllFree(g.id)}
+                className="glass-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0"
+              >
+                <Crown className="h-3.5 w-3.5" />
+                ALL FREE Manager
+              </button>
+            )}
             {mgmt.canManage && g.isActive && (
               <button
                 type="button"

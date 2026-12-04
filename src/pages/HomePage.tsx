@@ -104,19 +104,19 @@ export const HomePage: React.FC<HomePageProps> = ({
       {/* ULTRA PRO MAX 3D Glass Hero */}
       <section className="glass-panel relative overflow-hidden rounded-3xl p-6 sm:p-8">
         <div
-          className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-gradient-to-br from-violet-600/25 via-blue-500/20 to-cyan-400/20 blur-3xl"
+          className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-gradient-to-br from-amber-500/20 via-yellow-500/12 to-transparent blur-3xl"
           aria-hidden="true"
         />
         <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="max-w-2xl space-y-3">
-            <p className="font-mono text-[11px] font-bold tracking-[0.18em] text-cyan-300 uppercase">
-              KRISH GROUP RANKING PRO · ULTRA PRO MAX
+            <p className="font-mono text-[11px] font-bold tracking-[0.18em] text-amber-400 uppercase">
+              KRISH GROUP RANKING PRO · LIVE COMMAND PLATFORM
             </p>
             <h1 className="ultra-gradient-text font-display text-2xl font-bold tracking-tight sm:text-4xl">
-              Telegram Ranking, Broadcast, Clone Network &amp; KRISH AI Command Platform
+              Telegram Ranking, Broadcast, Clone Network &amp; Community Command Platform
             </h1>
-            <p className="text-sm leading-relaxed text-slate-300">
-              Every member count, XP level, ranking score, broadcast delivery, tag batch, and AI conversation is verified live against the Telegram Bot API and persisted in Cloud SQL PostgreSQL with Firebase Auth.
+            <p className="text-sm leading-relaxed text-zinc-300">
+              Every member count, XP level, ranking score, broadcast delivery, tag batch, and group moderation action is verified live against the Telegram Bot API and persisted in PostgreSQL with Firebase Auth.
             </p>
           </div>
 
@@ -124,7 +124,7 @@ export const HomePage: React.FC<HomePageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('dashboard')}
-              className="glass-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold"
+              className="glass-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold"
             >
               <Activity className="h-4 w-4" />
               Open Command Dashboard
@@ -134,16 +134,16 @@ export const HomePage: React.FC<HomePageProps> = ({
               onClick={() => onOpenConnect('group')}
               className="glass-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold"
             >
-              <Users className="h-4 w-4 text-cyan-300" />
-              Add Group
+              <Users className="h-4 w-4 text-amber-400" />
+              Add Bot to Group
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('broadcast')}
+              onClick={() => onNavigate('command-center')}
               className="glass-btn-secondary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold"
             >
-              <MessageSquare className="h-4 w-4 text-violet-300" />
-              KRISH AI Chat
+              <MessageSquare className="h-4 w-4 text-amber-300" />
+              Bot Commands
             </button>
           </div>
         </div>
@@ -230,16 +230,16 @@ export const HomePage: React.FC<HomePageProps> = ({
 
         {top3.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/15 p-8 text-center">
-            <p className="text-sm font-semibold text-white">No verified groups connected yet</p>
+            <p className="text-sm font-semibold text-white">No active groups yet</p>
             <p className="mt-1 text-xs text-slate-400">
-              Add @cchatfightbot to your Telegram group and click Add Group to appear on the live leaderboard.
+              Add @cchatfightbot to any Telegram group to automatically activate ranking tracking and appear on the live leaderboard.
             </p>
             <button
               type="button"
               onClick={() => onOpenConnect('group')}
               className="glass-btn-primary mt-4 rounded-xl px-4 py-2 text-xs font-semibold"
             >
-              Direct Add Group
+              Add Bot to Group
             </button>
           </div>
         ) : (
@@ -250,17 +250,17 @@ export const HomePage: React.FC<HomePageProps> = ({
                 type="button"
                 onClick={() => onSelectGroup(g.id)}
                 className={`glass-card-3d group flex flex-col justify-between rounded-2xl p-5 text-left ${
-                  idx === 0 ? 'border-cyan-400/40' : ''
+                  idx === 0 ? 'border-amber-400/55' : ''
                 }`}
               >
                 <div>
                   <div className="flex items-center justify-between">
                     <span
                       className={`inline-flex items-center gap-1.5 font-mono text-xs font-bold ${
-                        idx === 0 ? 'text-cyan-300' : 'text-violet-300'
+                        idx === 0 ? 'text-amber-300' : 'text-amber-200/80'
                       }`}
                     >
-                      <Trophy className={`h-4 w-4 ${idx === 0 ? 'text-cyan-400' : 'text-violet-400'}`} />
+                      <Trophy className={`h-4 w-4 ${idx === 0 ? 'text-amber-400' : 'text-amber-300/75'}`} />
                       #{g.rank} · {formatTrophy(g.trophyTier)}
                     </span>
                     <span className="font-mono text-xs font-semibold text-slate-400 tabular-nums">
@@ -405,19 +405,19 @@ export const HomePage: React.FC<HomePageProps> = ({
             desc: '/broadcast, /gcast, /ucast, /ccast, /acast with FloodWait safety & pin support.',
           },
           {
-            route: 'clone-bots' as RouteKey,
+            route: 'bots' as RouteKey,
             icon: Bot,
             title: 'Clone Bot Network',
-            desc: 'Deploy & manage isolated Telegram Clone Bots with full 208-command parity.',
+            desc: 'Deploy & manage isolated Telegram Clone Bots with full command parity.',
           },
           {
-            route: 'tag-center' as RouteKey,
+            route: 'command-center' as RouteKey,
             icon: AtSign,
-            title: 'Member Tag All',
-            desc: 'Admin-only safe batch mentions with pause/resume, cooldowns, and opt-outs.',
+            title: 'Bot Command Directory',
+            desc: 'Browse all live Ranking, Economy, Games, Social, Tagging & Moderation commands.',
           },
           {
-            route: 'security' as RouteKey,
+            route: 'security-center' as RouteKey,
             icon: ShieldCheck,
             title: 'Group Security',
             desc: `${data?.activeRuleCount ?? 0} anti-spam rules, anti-link, anti-flood, warnings & audit logs.`,
@@ -431,9 +431,9 @@ export const HomePage: React.FC<HomePageProps> = ({
               onClick={() => onNavigate(card.route)}
               className="glass-card-3d rounded-2xl p-5 text-left"
             >
-              <Icon className="h-5 w-5 text-cyan-400" />
+              <Icon className="h-5 w-5 text-amber-400" />
               <h3 className="mt-3 font-display text-sm font-bold text-white">{card.title}</h3>
-              <p className="mt-1 text-xs leading-relaxed text-slate-400">{card.desc}</p>
+              <p className="mt-1 text-xs leading-relaxed text-zinc-400">{card.desc}</p>
             </button>
           );
         })}

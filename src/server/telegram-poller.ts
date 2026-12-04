@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { createPool, isTransientPgError } from '../db/index.ts';
+import { createPool, isTransientPgError, withDbRetry } from '../db/index.ts';
 import { writeAuditLog } from '../db/users.ts';
 import {
   acknowledgeTelegramUpdates,
@@ -705,9 +705,16 @@ export async function runSingleConflictSafePollCycle(options?: {
     // Flush all deferred group aggregate, rank & XP recalculations ONCE per batch
     if (deferredRecomputes.length > 0) {
       try {
-        await flushDeferredRankingRecomputations(deferredRecomputes);
+        await withDbRetry(() => flushDeferredRankingRecomputations(deferredRecomputes), 3);
       } catch (aggErr) {
-        console.error('[Telegram Poller] Deferred ranking recompute error:', aggErr);
+        if (isTransientPgError(aggErr)) {
+          console.warn(
+            '[Telegram Poller] Deferred ranking recompute skipped due to transient DB disconnect:',
+            aggErr instanceof Error ? aggErr.message : aggErr
+          );
+        } else {
+          console.error('[Telegram Poller] Deferred ranking recompute error:', aggErr);
+        }
       }
     }
 

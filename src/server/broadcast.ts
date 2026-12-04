@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { and, desc, eq, inArray, lte, or, sql } from 'drizzle-orm';
 import type { PoolClient } from 'pg';
-import { createPool, db } from '../db/index.ts';
+import { createPool, db, isTransientPgError, withDbRetry } from '../db/index.ts';
 import {
   broadcastJobs,
   broadcastLogs,
@@ -2252,16 +2252,20 @@ export async function runBroadcastSchedulerTick() {
   let onClientError: ((err: Error) => void) | undefined;
   let lockAcquired = false;
   try {
-    client = await pool.connect();
+    client = await withDbRetry(() => pool.connect(), 3);
     onClientError = (err: Error) => {
       clientBroken = true;
       console.warn(`[Broadcast Scheduler] Lock connection interrupted: ${err.message}`);
     };
     client.on('error', onClientError);
 
-    const lockRes = await client.query<{ locked: boolean }>(
-      'SELECT pg_try_advisory_lock($1) AS locked',
-      [BROADCAST_SCHEDULER_LOCK_KEY]
+    const activeClient = client;
+    const lockRes = await withDbRetry(
+      () =>
+        activeClient.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1) AS locked', [
+          BROADCAST_SCHEDULER_LOCK_KEY,
+        ]),
+      2
     );
     if (!lockRes.rows[0]?.locked) {
       return;
@@ -2270,23 +2274,27 @@ export async function runBroadcastSchedulerTick() {
 
     const now = new Date();
     // 1. Promote due scheduled jobs to running
-    const dueJobs = await db
-      .select({ id: broadcastJobs.id })
-      .from(broadcastJobs)
-      .where(
-        and(
-          eq(broadcastJobs.status, 'scheduled'),
-          lte(broadcastJobs.scheduledFor, now)
+    const dueJobs = await withDbRetry(() =>
+      db
+        .select({ id: broadcastJobs.id })
+        .from(broadcastJobs)
+        .where(
+          and(
+            eq(broadcastJobs.status, 'scheduled'),
+            lte(broadcastJobs.scheduledFor, now)
+          )
         )
-      )
-      .limit(5);
+        .limit(5)
+    );
 
     for (const due of dueJobs) {
       emergencyStopRequested = false;
-      await db
-        .update(broadcastJobs)
-        .set({ status: 'running', startedAt: now, updatedAt: now })
-        .where(and(eq(broadcastJobs.id, due.id), eq(broadcastJobs.status, 'scheduled')));
+      await withDbRetry(() =>
+        db
+          .update(broadcastJobs)
+          .set({ status: 'running', startedAt: now, updatedAt: now })
+          .where(and(eq(broadcastJobs.id, due.id), eq(broadcastJobs.status, 'scheduled')))
+      );
 
       await writeBroadcastLog({
         jobId: due.id,
@@ -2299,27 +2307,31 @@ export async function runBroadcastSchedulerTick() {
     }
 
     // 2. Resume any interrupted 'running' jobs (e.g., after container restart)
-    const runningJobs = await db
-      .select({ id: broadcastJobs.id })
-      .from(broadcastJobs)
-      .where(eq(broadcastJobs.status, 'running'))
-      .limit(5);
+    const runningJobs = await withDbRetry(() =>
+      db
+        .select({ id: broadcastJobs.id })
+        .from(broadcastJobs)
+        .where(eq(broadcastJobs.status, 'running'))
+        .limit(5)
+    );
 
     const staleCutoff = new Date(Date.now() - 2 * 60 * 1000);
     for (const r of runningJobs) {
       if (!activeRunningJobs.has(r.id)) {
         // Safely recover any orphaned 'sending' rows (never sent, no messageId) back to 'pending'
-        await db
-          .update(broadcastRecipients)
-          .set({ status: 'pending', updatedAt: now })
-          .where(
-            and(
-              eq(broadcastRecipients.jobId, r.id),
-              eq(broadcastRecipients.status, 'sending'),
-              sql`${broadcastRecipients.telegramMessageId} IS NULL`,
-              lte(broadcastRecipients.updatedAt, staleCutoff)
+        await withDbRetry(() =>
+          db
+            .update(broadcastRecipients)
+            .set({ status: 'pending', updatedAt: now })
+            .where(
+              and(
+                eq(broadcastRecipients.jobId, r.id),
+                eq(broadcastRecipients.status, 'sending'),
+                sql`${broadcastRecipients.telegramMessageId} IS NULL`,
+                lte(broadcastRecipients.updatedAt, staleCutoff)
+              )
             )
-          );
+        );
         executeBroadcastJob(r.id).catch((err) => {
           console.error(`[Broadcast Scheduler] Error resuming job #${r.id}:`, err);
         });
@@ -2328,7 +2340,11 @@ export async function runBroadcastSchedulerTick() {
   } catch (err) {
     clientBroken = true;
     const msg = err instanceof Error ? err.message : String(err);
-    console.warn(`[Broadcast Scheduler] Tick skipped: ${msg}`);
+    if (isTransientPgError(err)) {
+      console.warn(`[Broadcast Scheduler] Tick skipped (transient DB): ${msg}`);
+    } else {
+      console.warn(`[Broadcast Scheduler] Tick skipped: ${msg}`);
+    }
   } finally {
     if (client) {
       try {

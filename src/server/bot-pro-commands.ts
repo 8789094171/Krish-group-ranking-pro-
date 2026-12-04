@@ -671,7 +671,7 @@ async function buildGlobalTopGroupsView(pageInput: number): Promise<{
   ];
 
   if (rows.length === 0) {
-    lines.push('<i>No verified groups ranked yet. Add the bot to your group and run /addgroup!</i>');
+    lines.push('<i>No verified groups ranked yet. Add the bot to your Telegram group to auto-activate!</i>');
   } else {
     rows.forEach((g, idx) => {
       const rank = offset + idx + 1;
@@ -1475,7 +1475,7 @@ export async function handleProBotCommand(params: {
         });
         if (!targetGroup) {
           replyText = isGroupChat
-            ? '🏆 <b>Group Rankings Unavailable</b>\n\nThis group is not verified yet. Ask a group admin to run <code>/addgroup</code> first.'
+            ? '🏆 <b>Group Rankings Unavailable</b>\n\nCould not verify this group with Telegram right now. Make sure the bot is active in the group.'
             : '🏆 <b>Group Rankings</b>\n\nRun <code>/rankings</code> inside a Telegram group, or specify a group: <code>/rankings @groupusername</code>.';
           break;
         }
@@ -1496,7 +1496,7 @@ export async function handleProBotCommand(params: {
         });
         if (!targetGroup) {
           replyText = isGroupChat
-            ? '🎮 <b>Game Points Leaderboard Unavailable</b>\n\nThis group is not verified yet. Run <code>/addgroup</code> first.'
+            ? '🎮 <b>Game Points Leaderboard Unavailable</b>\n\nCould not verify this group with Telegram right now. Make sure the bot is active in the group.'
             : '🎮 <b>Game Points Leaderboard</b>\n\nRun <code>/topgame</code> inside a Telegram group, or pass a group: <code>/topgame @groupusername</code>.';
           break;
         }
@@ -1953,7 +1953,7 @@ export async function handleProBotCommand(params: {
         const group = await params.ensureGroupRegistered(chatId);
         if (!group) {
           replyText =
-            '❌ This group is not yet verified in KRISH GROUP RANKING PRO. Run <code>/addgroup</code> first.';
+            '❌ Could not verify this group with Telegram right now. Make sure the bot is active in this group.';
           break;
         }
 
@@ -2134,7 +2134,7 @@ export async function handleProBotCommand(params: {
           const group = await params.ensureGroupRegistered(chatId);
           if (!group) {
             replyText =
-              '⚙️ <b>Group Settings Unavailable</b>\n\nThis group is not yet verified in KRISH GROUP RANKING PRO. Run <code>/addgroup</code> first.';
+              '⚙️ <b>Group Settings Unavailable</b>\n\nCould not verify this group with Telegram right now. Make sure the bot is active in this group.';
             break;
           }
 

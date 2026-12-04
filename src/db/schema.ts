@@ -1955,7 +1955,57 @@ export const groupLogConfig = pgTable(
   (table) => [index('idx_group_log_config_chat').on(table.telegramChatId)]
 );
 
+// ============================================================
+// ALL FREE PERMISSION SYSTEM TABLES (Single Per-Group Toggle)
+// ============================================================
 
+export const groupFreePermissions = pgTable(
+  'group_free_permissions',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    telegramUserId: text('telegram_user_id').notNull(),
+    username: text('username'),
+    firstName: text('first_name').notNull().default('Member'),
+    lastName: text('last_name'),
+    grantedByTelegramId: text('granted_by_telegram_id'),
+    grantedByUid: text('granted_by_uid').references(() => profiles.uid, { onDelete: 'set null' }),
+    grantedByName: text('granted_by_name').notNull().default('Group Admin'),
+    isActive: boolean('is_active').notNull().default(true),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_group_free_permissions_group_user').on(table.groupId, table.telegramUserId),
+    index('idx_group_free_permissions_group_active').on(table.groupId, table.isActive),
+    index('idx_group_free_permissions_chat_user').on(table.telegramChatId, table.telegramUserId),
+  ]
+);
 
-
-
+export const groupFreeLogs = pgTable(
+  'group_free_logs',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    telegramUserId: text('telegram_user_id').notNull(),
+    targetName: text('target_name').notNull().default('Member'),
+    targetUsername: text('target_username'),
+    action: text('action').notNull(), // 'grant' | 'revoke'
+    actorTelegramId: text('actor_telegram_id'),
+    actorUid: text('actor_uid').references(() => profiles.uid, { onDelete: 'set null' }),
+    actorName: text('actor_name').notNull().default('Group Admin'),
+    source: text('source').notNull().default('telegram'), // 'telegram' | 'dashboard'
+    reason: text('reason'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_group_free_logs_group_created').on(table.groupId, table.createdAt),
+  ]
+);
