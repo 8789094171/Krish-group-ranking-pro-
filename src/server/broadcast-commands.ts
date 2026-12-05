@@ -60,6 +60,14 @@ export interface TelegramMediaPayload {
   audio?: { file_id: string; file_name?: string; mime_type?: string };
   voice?: { file_id: string; mime_type?: string };
   animation?: { file_id: string; file_name?: string; mime_type?: string };
+  sticker?: {
+    file_id: string;
+    file_unique_id?: string;
+    emoji?: string;
+    set_name?: string;
+    is_animated?: boolean;
+    is_video?: boolean;
+  };
   text?: string;
   caption?: string;
   from?: {

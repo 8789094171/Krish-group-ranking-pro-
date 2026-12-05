@@ -2009,3 +2009,181 @@ export const groupFreeLogs = pgTable(
     index('idx_group_free_logs_group_created').on(table.groupId, table.createdAt),
   ]
 );
+
+// ============================================================
+// NEON PRO UPGRADE TABLES (Video Center, Stickers, Auto-Delete, Stars)
+// ============================================================
+
+export const videoItems = pgTable(
+  'video_items',
+  {
+    id: serial('id').primaryKey(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    category: text('category').notNull().default('General'),
+    sourceType: text('source_type').notNull().default('upload'), // 'upload' | 'url' | 'telegram'
+    storageKey: text('storage_key'),
+    externalUrl: text('external_url'),
+    telegramFileId: text('telegram_file_id'),
+    thumbnailUrl: text('thumbnail_url'),
+    mimeType: text('mime_type').notNull().default('video/mp4'),
+    fileSizeBytes: integer('file_size_bytes').notNull().default(0),
+    durationSeconds: integer('duration_seconds').notNull().default(0),
+    visibility: text('visibility').notNull().default('public'), // 'public' | 'private'
+    ownerUid: text('owner_uid').references(() => profiles.uid, { onDelete: 'set null' }),
+    ownerTelegramId: text('owner_telegram_id'),
+    playCount: integer('play_count').notNull().default(0),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_video_items_active').on(table.isActive, table.createdAt),
+    index('idx_video_items_owner').on(table.ownerUid),
+  ]
+);
+
+export const videoQueueItems = pgTable(
+  'video_queue_items',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    videoId: integer('video_id').references(() => videoItems.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    sourceType: text('source_type').notNull().default('upload'),
+    sourceRef: text('source_ref').notNull(),
+    durationSeconds: integer('duration_seconds').notNull().default(0),
+    position: integer('position').notNull().default(0),
+    requestedByTelegramId: text('requested_by_telegram_id'),
+    requestedByName: text('requested_by_name'),
+    status: text('status').notNull().default('queued'), // 'playing' | 'queued' | 'played' | 'stopped'
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_video_queue_group_status').on(table.groupId, table.status, table.position),
+  ]
+);
+
+export const stickerPacks = pgTable(
+  'sticker_packs',
+  {
+    id: serial('id').primaryKey(),
+    packName: text('pack_name').notNull().unique(),
+    packTitle: text('pack_title').notNull(),
+    packType: text('pack_type').notNull().default('static'), // 'static' | 'animated' | 'video'
+    ownerTelegramId: text('owner_telegram_id').notNull(),
+    ownerUid: text('owner_uid').references(() => profiles.uid, { onDelete: 'set null' }),
+    botUsername: text('bot_username').notNull(),
+    stickerCount: integer('sticker_count').notNull().default(0),
+    clonedFromPack: text('cloned_from_pack'),
+    lastError: text('last_error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_sticker_packs_owner_tg').on(table.ownerTelegramId),
+    index('idx_sticker_packs_owner_uid').on(table.ownerUid),
+  ]
+);
+
+export const autoDeleteRules = pgTable(
+  'auto_delete_rules',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull()
+      .unique(),
+    telegramChatId: text('telegram_chat_id').notNull().unique(),
+    enabled: boolean('enabled').notNull().default(false),
+    delaySeconds: integer('delay_seconds').notNull().default(300),
+    deleteCommands: boolean('delete_commands').notNull().default(true),
+    deleteBotReplies: boolean('delete_bot_replies').notNull().default(true),
+    deleteMedia: boolean('delete_media').notNull().default(false),
+    updatedByUid: text('updated_by_uid').references(() => profiles.uid, { onDelete: 'set null' }),
+    updatedByTelegramId: text('updated_by_telegram_id'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_auto_delete_rules_enabled').on(table.enabled)]
+);
+
+export const autoDeleteQueue = pgTable(
+  'auto_delete_queue',
+  {
+    id: serial('id').primaryKey(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    telegramMessageId: integer('telegram_message_id').notNull(),
+    botId: integer('bot_id').references(() => connectedBots.id, { onDelete: 'cascade' }),
+    deleteAfter: timestamp('delete_after', { withTimezone: true }).notNull(),
+    status: text('status').notNull().default('pending'), // 'pending' | 'deleted' | 'failed'
+    error: text('error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_auto_delete_queue_due').on(table.status, table.deleteAfter),
+    index('idx_auto_delete_queue_chat').on(table.telegramChatId, table.status),
+  ]
+);
+
+export const telegramStarsPayments = pgTable(
+  'telegram_stars_payments',
+  {
+    id: serial('id').primaryKey(),
+    invoicePayload: text('invoice_payload').notNull().unique(),
+    telegramUserId: text('telegram_user_id'),
+    telegramUsername: text('telegram_username'),
+    userUid: text('user_uid').references(() => profiles.uid, { onDelete: 'set null' }),
+    chatId: text('chat_id').notNull(),
+    starsAmount: integer('stars_amount').notNull(),
+    currency: text('currency').notNull().default('XTR'),
+    title: text('title').notNull(),
+    status: text('status').notNull().default('pending'), // 'pending' | 'paid' | 'failed' | 'refunded'
+    telegramPaymentChargeId: text('telegram_payment_charge_id'),
+    providerPaymentChargeId: text('provider_payment_charge_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('idx_stars_payments_status').on(table.status, table.createdAt),
+    index('idx_stars_payments_user').on(table.telegramUserId),
+  ]
+);
+
+export const whispers = pgTable(
+  'whispers',
+  {
+    id: serial('id').primaryKey(),
+    whisperToken: text('whisper_token').notNull().unique(),
+    senderTelegramId: text('sender_telegram_id').notNull(),
+    senderName: text('sender_name').notNull(),
+    recipientQuery: text('recipient_query').notNull(),
+    recipientTelegramId: text('recipient_telegram_id'),
+    content: text('content').notNull(),
+    status: text('status').notNull().default('pending'), // 'pending' | 'delivered' | 'opened' | 'cancelled'
+    readNotifications: boolean('read_notifications').notNull().default(true),
+    openedAt: timestamp('opened_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_whispers_sender').on(table.senderTelegramId, table.status),
+    index('idx_whispers_recipient').on(table.recipientTelegramId, table.status),
+    index('idx_whispers_token').on(table.whisperToken),
+  ]
+);
+
+export const userPreferences = pgTable(
+  'user_preferences',
+  {
+    id: serial('id').primaryKey(),
+    telegramUserId: text('telegram_user_id').notNull().unique(),
+    readNotifications: boolean('read_notifications').notNull().default(true),
+    language: text('language').notNull().default('en'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_user_preferences_tg').on(table.telegramUserId)]
+);
+
+

@@ -50,7 +50,12 @@ import {
   verifyAndFetchTelegramGroup,
   verifyWebhookSecretHeader,
 } from './src/server/telegram.ts';
-import { ADMIN_COMMAND_NAMES, BOT_COMMAND_REGISTRY } from './src/server/bot-registry.ts';
+import {
+  ADMIN_COMMAND_NAMES,
+  BOT_COMMAND_REGISTRY,
+  getCommandImplementationStatus,
+  mapCommandTo10MenuCategory,
+} from './src/server/bot-registry.ts';
 import {
   getTelegramPollerStatus,
   pausePollerForWebhook,
@@ -118,6 +123,15 @@ import { registerArenaRoutes } from './src/server/arena-routes.ts';
 import { registerGrowthRoutes } from './src/server/growth-module.ts';
 import { registerFreeRoutes } from './src/server/free-routes.ts';
 import { registerUltraProRoutes } from './src/server/ultra-pro-routes.ts';
+import { registerMusicRoutes } from './src/server/music-vc.ts';
+import { registerVideoRoutes } from './src/server/video-system.ts';
+import { registerStickerRoutes } from './src/server/sticker-kang.ts';
+import { registerStarsRoutes } from './src/server/telegram-stars.ts';
+import {
+  registerAutoDeleteRoutes,
+  startAutoDeleteScheduler,
+  stopAutoDeleteScheduler,
+} from './src/server/auto-delete.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -129,8 +143,12 @@ app.set('trust proxy', true);
 const defaultJsonParser = express.json({ limit: '1mb' });
 app.use((req, res, next) => {
   if (
-    (req.path === '/api/admin/broadcast/upload' || req.path === '/api/broadcast/upload') &&
-    req.method === 'POST'
+    req.method === 'POST' &&
+    (req.path === '/api/admin/broadcast/upload' ||
+      req.path === '/api/broadcast/upload' ||
+      req.path === '/api/music/tracks/upload' ||
+      req.path === '/api/videos/upload' ||
+      req.path === '/api/stickers/kang-upload')
   ) {
     next();
     return;
@@ -320,6 +338,8 @@ app.get('/api/bot/commands', (_req, res) => {
     commands: BOT_COMMAND_REGISTRY.map((c) => ({
       command: c.command,
       category: c.category,
+      menuCategory: mapCommandTo10MenuCategory(c),
+      implementationStatus: getCommandImplementationStatus(c),
       description: c.description,
       usage: c.usage || `/${c.command}`,
       access: c.access,
@@ -2451,6 +2471,11 @@ registerArenaRoutes(app);
 registerGrowthRoutes(app);
 registerFreeRoutes(app);
 registerUltraProRoutes(app);
+registerMusicRoutes(app);
+registerVideoRoutes(app);
+registerStickerRoutes(app);
+registerStarsRoutes(app);
+registerAutoDeleteRoutes(app);
 
 // ============================================================
 // Static Assets / Vite Dev Server Middleware
@@ -2558,6 +2583,7 @@ export class ErrorOverlay extends HTMLElement {}
     }
     startBroadcastScheduler();
     startUltimateTaskScheduler();
+    startAutoDeleteScheduler();
     startAllActiveCloneRuntimes().catch((err) => {
       console.error('[Clone Runtime] Startup restore error:', err);
     });
@@ -2580,6 +2606,7 @@ export class ErrorOverlay extends HTMLElement {}
     stopProductionWebhookWatchdog();
     stopBroadcastScheduler();
     stopUltimateTaskScheduler();
+    stopAutoDeleteScheduler();
     stopAllCloneRuntimes();
     const forceTimer = setTimeout(() => {
       console.warn('[Process] Forced exit after 10s drain timeout.');

@@ -606,6 +606,21 @@ function buildBilingualSystemInstruction(basePrompt: string, senderName?: string
   return `${trimmedBase}\n\n${bilingualRule}${nameNote}`;
 }
 
+export function formatAiBlockquoteResponse(rawReply: string): string {
+  const cleanReply = (rawReply || '').trim();
+  const lines = [
+    '╭━━━━━━━━━━━━━━━━━━╮',
+    '✨ <b>KRISH AI ASSISTANT</b>',
+    '╰━━━━━━━━━━━━━━━━━━╯',
+    '',
+    `«${cleanReply}»`,
+    '',
+    '━━━━━━━━━━━━━━━━━━',
+    '⚡ <i>Powered by KRISH AI</i>',
+  ];
+  return `<blockquote>${lines.join('\n')}</blockquote>`;
+}
+
 export async function generateAiChatReply(params: {
   userText: string;
   botId: number | null;
@@ -767,19 +782,20 @@ export async function handleIncomingAiChatMessage(message: {
     });
 
     if (!wake.initialQuestion) {
+      const activateText = [
+        '✨ <b>Krish AI Chat Mode Activated!</b>',
+        '',
+        `Namaste ${senderDisplay}! Ab aap mujhse <b>Hindi</b> ya <b>English</b> mein koi bhi sawal puchh sakte hain — main aapki baat samajhkar real-time jawab dunga.`,
+        '',
+        '• Bas apna message bhejein (normal language mein)',
+        '• <code>/reset</code> — Chat history clear karein',
+        '• <code>/stop</code> — AI Chat Mode band karein',
+      ].join('\n');
       const sent = await sendTelegramMessage({
         chatId: message.chat.id,
         replyToMessageId: message.message_id,
         parseMode: 'HTML',
-        text: [
-          '✨ <b>Krish AI Chat Mode Activated!</b>',
-          '',
-          `Namaste ${senderDisplay}! Ab aap mujhse <b>Hindi</b> ya <b>English</b> mein koi bhi sawal puchh sakte hain — main aapki baat samajhkar real-time jawab dunga.`,
-          '',
-          '• Bas apna message bhejein (normal language mein)',
-          '• <code>/reset</code> — Chat history clear karein',
-          '• <code>/stop</code> — AI Chat Mode band karein',
-        ].join('\n'),
+        text: formatAiBlockquoteResponse(activateText),
       });
       return {
         handled: sent.ok,
@@ -812,7 +828,8 @@ export async function handleIncomingAiChatMessage(message: {
     const sent = await sendTelegramMessage({
       chatId: message.chat.id,
       replyToMessageId: message.message_id,
-      text: aiResult.ok ? aiResult.reply : aiResult.userMessage,
+      parseMode: 'HTML',
+      text: aiResult.ok ? formatAiBlockquoteResponse(aiResult.reply) : `<blockquote>⚠️ ${escapeHtml(aiResult.userMessage)}</blockquote>`,
     });
     return {
       handled: sent.ok,
@@ -890,7 +907,8 @@ export async function handleIncomingAiChatMessage(message: {
   const sent = await sendTelegramMessage({
     chatId: message.chat.id,
     replyToMessageId: message.message_id,
-    text: aiResult.ok ? aiResult.reply : aiResult.userMessage,
+    parseMode: 'HTML',
+    text: aiResult.ok ? formatAiBlockquoteResponse(aiResult.reply) : `<blockquote>⚠️ ${escapeHtml(aiResult.userMessage)}</blockquote>`,
   });
 
   return {
@@ -976,7 +994,8 @@ export async function handleAiChatCommand(params: {
     const sent = await sendTelegramMessage({
       chatId,
       replyToMessageId,
-      text: aiRes.ok ? aiRes.reply : aiRes.userMessage,
+      parseMode: 'HTML',
+      text: aiRes.ok ? formatAiBlockquoteResponse(aiRes.reply) : `<blockquote>⚠️ ${escapeHtml(aiRes.userMessage)}</blockquote>`,
     });
 
     return {

@@ -30,14 +30,17 @@ import {
 } from './platform.ts';
 import { setGroupPointsTransaction } from './ranking.ts';
 import { getTelegramPollerStatus, restartTelegramPollerServices } from './telegram-poller.ts';
+import { formatBotCard } from './bot-reply-formatter.ts';
 import {
   deleteTelegramWebhook,
   getIntegrationStatus,
   getLiveWebhookInfo,
   getPublicWebsiteUrl,
+  getTelegramChatAdministrators,
   getWebhookSecret,
   invalidateIntegrationStatusCache,
   isBotTokenConfigured,
+  isTelegramChatAdministrator,
   registerTelegramWebhook,
   sendTelegramDocumentBuffer,
   sendTelegramMessage,
@@ -96,7 +99,15 @@ export async function handleTelegramAdminCommand(params: {
     message.from?.username
   );
 
-  if (!authCheck.authorized) {
+  let groupAdminAllowed = false;
+  if (!authCheck.authorized && command === 'adminlist' && isGroupChat && message.from?.id) {
+    const grpAdminCheck = await isTelegramChatAdministrator(chatId, message.from.id);
+    if (grpAdminCheck.isAdmin) {
+      groupAdminAllowed = true;
+    }
+  }
+
+  if (!authCheck.authorized && !groupAdminAllowed) {
     await writeAuditLog({
       action: `telegram_admin_denied_${command}`,
       targetType: 'telegram_update',
@@ -114,8 +125,16 @@ export async function handleTelegramAdminCommand(params: {
       chatId,
       parseMode: 'HTML',
       replyToMessageId: replyToId,
-      text:
-        '<b>Administrator Access Required</b>\nThis command is restricted to authorized KRISH GROUP RANKING PRO platform administrators.',
+      text: formatBotCard({
+        theme: 'error',
+        title: 'Administrator Access Required',
+        statusBadge: '403 DENIED',
+        lines: [
+          command === 'adminlist'
+            ? 'This command requires Telegram Group Admin privileges or Platform Admin authorization.'
+            : 'This command is restricted to authorized KRISH GROUP RANKING PRO platform administrators.',
+        ],
+      }),
     });
 
     return {
@@ -715,6 +734,46 @@ export async function handleTelegramAdminCommand(params: {
       }
 
       case 'adminlist': {
+        if (!authCheck.authorized && isGroupChat) {
+          const chatAdminsRes = await getTelegramChatAdministrators(chatId);
+          if (!chatAdminsRes.ok) {
+            replyText = formatBotCard({
+              theme: 'error',
+              title: 'Group Admin Lookup Failed',
+              lines: [
+                `Could not load administrators for <b>${escapeHtml(message.chat.title || 'this group')}</b>.`,
+                `Error: ${escapeHtml(chatAdminsRes.error)}`,
+              ],
+            });
+            break;
+          }
+          const creators = chatAdminsRes.admins.filter((a) => a.status === 'creator');
+          const admins = chatAdminsRes.admins.filter((a) => a.status !== 'creator');
+          const lines: string[] = [
+            `• Group: <b>${escapeHtml(message.chat.title || String(chatId))}</b>`,
+            `• Total Admins: <b>${chatAdminsRes.admins.length}</b>`,
+            '',
+            ...creators.map((c) => {
+              const name = escapeHtml(c.user?.first_name || c.user?.username || 'Owner');
+              const handle = c.user?.username ? ` (@${escapeHtml(c.user.username)})` : '';
+              return `👑 <b>${name}</b>${handle} — <i>Group Owner</i>`;
+            }),
+            ...admins.map((a, idx) => {
+              const name = escapeHtml(a.user?.first_name || a.user?.username || `Admin ${idx + 1}`);
+              const handle = a.user?.username ? ` (@${escapeHtml(a.user.username)})` : '';
+              const customTitle = (a as { custom_title?: string }).custom_title;
+              return `🛡️ ${idx + 1}. <b>${name}</b>${handle}${customTitle ? ` · <i>${escapeHtml(customTitle)}</i>` : ''}`;
+            }),
+          ];
+          replyText = formatBotCard({
+            theme: 'admin',
+            title: 'Group Administrators',
+            statusBadge: `${chatAdminsRes.admins.length} ADMINS`,
+            lines,
+          });
+          break;
+        }
+
         const [allProfiles, storedTgAdmins, allAdminIds] = await Promise.all([
           listAllProfiles(),
           getStoredTelegramAdmins(),

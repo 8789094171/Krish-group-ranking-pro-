@@ -9,7 +9,6 @@ import {
   Megaphone,
   MessageSquare,
   Radio,
-  ShieldCheck,
   TrendingUp,
   Trophy,
   Users,
@@ -396,31 +395,71 @@ export const HomePage: React.FC<HomePageProps> = ({
       </section>
 
       {/* Quick Module Launchers */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-4">
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
+          {
+            route: 'music' as RouteKey,
+            icon: Activity,
+            accent: 'text-purple-400',
+            cardClass: 'neon-card-purple',
+            title: 'Music Center & VC',
+            desc: '/play, /pause, /skip, /queue, /volume, /shuffle, /loop + HTML5 studio player.',
+          },
+          {
+            route: 'video-center' as RouteKey,
+            icon: Flame,
+            accent: 'text-sky-400',
+            cardClass: 'neon-card-blue',
+            title: 'Video Center',
+            desc: '/vplay, /vsearch, /vqueue, /vstop + interactive HTML5 video player & streams.',
+          },
+          {
+            route: 'sticker-tools' as RouteKey,
+            icon: Award,
+            accent: 'text-amber-400',
+            cardClass: 'neon-card-gold',
+            title: 'Sticker Kang Studio',
+            desc: '/kang, /stickerid, /packinfo, /packclone, /addsticker, /delsticker & /renamepack.',
+          },
+          {
+            route: 'donations' as RouteKey,
+            icon: Trophy,
+            accent: 'text-amber-300',
+            cardClass: 'glass-card-3d',
+            title: 'Telegram Stars & Donate',
+            desc: '/donate & /stars official XTR Stars invoices verified on Telegram webhook.',
+          },
           {
             route: 'broadcast' as RouteKey,
             icon: Megaphone,
+            accent: 'text-purple-300',
+            cardClass: 'glass-card-3d',
             title: 'Broadcast Engine',
             desc: '/broadcast, /gcast, /ucast, /ccast, /acast with FloodWait safety & pin support.',
           },
           {
             route: 'bots' as RouteKey,
             icon: Bot,
+            accent: 'text-sky-300',
+            cardClass: 'glass-card-3d',
             title: 'Clone Bot Network',
             desc: 'Deploy & manage isolated Telegram Clone Bots with full command parity.',
           },
           {
-            route: 'command-center' as RouteKey,
-            icon: AtSign,
-            title: 'Bot Command Directory',
-            desc: 'Browse all live Ranking, Economy, Games, Social, Tagging & Moderation commands.',
+            route: 'auto-delete' as RouteKey,
+            icon: MessageSquare,
+            accent: 'text-amber-400',
+            cardClass: 'glass-card-3d',
+            title: 'Auto-Delete & Media Tools',
+            desc: '/autodelete, /cleanup background cleaner & storage audit for groups.',
           },
           {
-            route: 'security-center' as RouteKey,
-            icon: ShieldCheck,
-            title: 'Group Security',
-            desc: `${data?.activeRuleCount ?? 0} anti-spam rules, anti-link, anti-flood, warnings & audit logs.`,
+            route: 'command-center' as RouteKey,
+            icon: AtSign,
+            accent: 'text-sky-400',
+            cardClass: 'glass-card-3d',
+            title: 'Command & Help Directory',
+            desc: `All 10 categorized command menus + ${data?.activeRuleCount ?? 0} live security rules.`,
           },
         ].map((card) => {
           const Icon = card.icon;
@@ -429,9 +468,9 @@ export const HomePage: React.FC<HomePageProps> = ({
               key={card.route}
               type="button"
               onClick={() => onNavigate(card.route)}
-              className="glass-card-3d rounded-2xl p-5 text-left"
+              className={`${card.cardClass} rounded-2xl p-5 text-left transition-transform hover:-translate-y-0.5`}
             >
-              <Icon className="h-5 w-5 text-amber-400" />
+              <Icon className={`h-5 w-5 ${card.accent}`} />
               <h3 className="mt-3 font-display text-sm font-bold text-white">{card.title}</h3>
               <p className="mt-1 text-xs leading-relaxed text-zinc-400">{card.desc}</p>
             </button>

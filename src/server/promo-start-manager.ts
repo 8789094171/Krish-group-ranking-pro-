@@ -28,48 +28,18 @@ export const PROMO_START_COMMAND_NAMES = new Set([
 ]);
 
 const DEFAULT_START_MESSAGE = [
-  '╭━━━━━━━━━━━━━━━━━━━━━━━━━━━━╮',
-  '👑 <b>KRISH GROUP RANKING PRO</b>',
-  '╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯',
+  '<blockquote>',
+  '୨୧ <b>ᴋʀɪsʜ ɢʀᴏᴜᴘ ʀᴀɴᴋɪɴɢ ᴘʀᴏ</b> ୨୧',
   '',
-  '💬 <b>Wanna Talk to Me?</b>',
-  '🤖 <b>Just Type:</b> <code>Krish</code> to start talking naturally with Krish AI (Hindi &amp; English).',
+  '꒰ ✨ ꒱ <b>ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ ᴋʀɪsʜ ɢʀᴏᴜᴘ ʀᴀɴᴋɪɴɢ ᴘʀᴏ!</b>',
   '',
-  '🚀 <b>WELCOME TO KRISH GROUP RANKING PRO</b>',
-  '💎 <b>YOUR ALL-IN-ONE DIGITAL SOLUTIONS &amp; GROUP RANKING PLATFORM</b>',
+  '♡ <b>ʙᴇᴀᴜᴛɪғᴜʟ ɢʀᴏᴜᴘ ᴍᴀɴᴀɢᴇᴍᴇɴᴛ</b>',
+  '♡ <b>ʀᴀɴᴋɪɴɢ ᴀɴᴅ ʀᴇᴡᴀʀᴅs</b>',
+  '♡ <b>ᴍᴜsɪᴄ ᴀɴᴅ ᴇɴᴛᴇʀᴛᴀɪɴᴍᴇɴᴛ</b>',
+  '♡ <b>ᴀɪ ᴀssɪsᴛᴀɴᴛ ᴀɴᴅ ᴜᴛɪʟɪᴛɪᴇs</b>',
   '',
-  '<b>📊 VERIFIED GROUP STATISTICS:</b>',
-  '• Real-time server-verified rankings, member tracking &amp; activity events.',
-  '',
-  '<b>⭐ OUR CORE SERVICES:</b>',
-  '• Telegram Bot Development &amp; Custom Bots',
-  '• Advanced Group Management &amp; Anti-Spam',
-  '• Live Ranking Engines &amp; XP Leveling',
-  '• Broadcast Automation &amp; API Integrations',
-  '• Turnkey Deployment &amp; Setup Support',
-  '',
-  '<b>✨ WHY CHOOSE US:</b>',
-  '• Professional Solutions &amp; Fast Support',
-  '• Secure Server-Verified PostgreSQL &amp; Firebase',
-  '• Reliable 24/7 Uptime Assistance',
-  '',
-  '<b>📌 HOW TO CONNECT YOUR GROUP:</b>',
-  '1. Add <code>@cchatfightbot</code> to your Telegram group or supergroup.',
-  '2. Promote the bot to <b>Administrator</b> so Telegram delivers group messages.',
-  '3. Run <code>/rank</code> or <code>/leaderboard</code> inside your group!',
-  '',
-  '<b>⚡ QUICK START COMMANDS:</b>',
-  '• <code>/menu</code> — Interactive control menu',
-  '• <code>/leaderboard</code> — Global Top 10 / 20 / 50 / 100 rankings',
-  '• <code>/rank</code> &amp; <code>/myrank</code> — Live group &amp; personal ranks',
-  '• <code>/stats</code> &amp; <code>/health</code> — Verified activity &amp; bot diagnostics',
-  '• <code>/promo</code> — Explore premium services &amp; campaigns',
-  '• <code>/help</code> — Browse all commands by category',
-  '',
-  '<b>CONTACT:</b>',
-  '👉 @cchatfightbot',
-  '',
-  '🛡 <i>Powered by KRISH GROUP RANKING PRO</i>',
+  '꒰ 💗 ꒱ <b>sᴇʟᴇᴄᴛ ᴀ cᴀᴛᴇɢᴏʀʏ ʙᴇʟᴏᴡ!</b>',
+  '</blockquote>',
 ].join('\n');
 
 const DEFAULT_PROMO_MESSAGE = [
@@ -232,19 +202,20 @@ export async function incrementPromoStat(type: 'views' | 'clicks'): Promise<void
 export const START_INLINE_KEYBOARD = {
   inline_keyboard: [
     [
-      { text: '🏆 Global Leaderboard', callback_data: 'lb:all:10:global:all' },
-      { text: '📋 Interactive Menu', callback_data: 'menu:main' },
+      { text: '♡ Ranking', callback_data: 'menu:help:ranking' },
+      { text: '♡ Music', callback_data: 'menu:help:music' },
     ],
     [
-      { text: '🌐 Open Platform', url: 'https://ais-dev-ytxf2irrpie6gqbnhcs7mp-935614029815.asia-northeast1.run.app' },
-      { text: '➕ Add to Group', url: 'https://t.me/cchatfightbot?startgroup=true' },
+      { text: '♡ Video', callback_data: 'menu:help:video' },
+      { text: '♡ Games', callback_data: 'menu:help:games' },
     ],
     [
-      { text: '↗️ Share Bot', url: 'https://t.me/share/url?url=https://t.me/cchatfightbot&text=🚀%20Join%20KRISH%20GROUP%20RANKING%20PRO%20-%20The%20Ultimate%20Telegram%20Ranking%20%26%20Digital%20Solutions%20Bot!' },
-      { text: '💎 Premium Services', callback_data: 'promo_view' },
+      { text: '♡ AI Tools', callback_data: 'menu:help:ai' },
+      { text: '♡ Settings', callback_data: 'menu:help:settings' },
     ],
     [
-      { text: '📩 Contact Support', url: 'https://t.me/cchatfightbot' },
+      { text: '♡ Subscription', callback_data: 'sub_plans' },
+      { text: '♡ Help', callback_data: 'menu:help:all' },
     ],
   ],
 };
@@ -591,6 +562,85 @@ export async function handlePromoCallbackQuery(callback: TelegramCallbackQuery):
       replyMarkup: PROMO_INLINE_KEYBOARD,
     });
     return { handled: true, reason: 'promo_callback_viewed' };
+  }
+
+  if (data === 'sub_free') {
+    await answerTelegramCallbackQuery(callback.id, 'Free Plan Selected', false);
+    await editTelegramMessageText({
+      chatId,
+      messageId,
+      parseMode: 'HTML',
+      text: [
+        '♡ <b>KRISH GROUP RANKING PRO — FREE PLAN</b> ♡',
+        '',
+        '• <b>Price:</b> 0 ⭐ / Forever Free',
+        '• <b>Validity:</b> Unlimited',
+        '• <b>Features:</b> Group ranking tracking, basic commands, daily scoreboard, and standard support.',
+        '',
+        '<i>You are currently on the Free Tier! Upgrade anytime to unlock Premium &amp; Voice Chat features.</i>',
+      ].join('\n'),
+      replyMarkup: {
+        inline_keyboard: [
+          [{ text: '✨ View Premium Plans', callback_data: 'sub_plans' }],
+          [{ text: '« Back to Start', callback_data: 'start_view' }],
+        ],
+      },
+    });
+    return { handled: true, reason: 'sub_free_viewed' };
+  }
+
+  if (data === 'sub_plans') {
+    await answerTelegramCallbackQuery(callback.id, 'Loading Premium Plans...', false);
+    await editTelegramMessageText({
+      chatId,
+      messageId,
+      parseMode: 'HTML',
+      text: [
+        '✨ <b>KRISH GROUP RANKING PRO — PREMIUM PLANS</b> ✨',
+        '',
+        '<b>1. Monthly VIP Plan:</b>',
+        '• <b>Price:</b> 150 ⭐ (XTR) / month',
+        '• <b>Features:</b> Full Voice Chat Music, Video Center, Auto-Delete Guard, Priority Ranking Sync &amp; Custom Badge.',
+        '',
+        '<b>2. Yearly Supreme Plan:</b>',
+        '• <b>Price:</b> 1,200 ⭐ (XTR) / year (Save 33%)',
+        '• <b>Features:</b> All VIP features + 2 Clone Bot slots + VIP Support.',
+        '',
+        'Use <code>/donate 150</code> or open the Web Subscription Page to subscribe securely via Telegram Stars (XTR).',
+      ].join('\n'),
+      replyMarkup: {
+        inline_keyboard: [
+          [{ text: '⭐ Subscribe Monthly (150 ⭐)', callback_data: 'sub_free' }, { text: '💎 Subscribe Yearly (1200 ⭐)', callback_data: 'sub_free' }],
+          [{ text: '« Back to Start', callback_data: 'start_view' }],
+        ],
+      },
+    });
+    return { handled: true, reason: 'sub_plans_viewed' };
+  }
+
+  if (data === 'sub_mine' || data === 'sub_history') {
+    await answerTelegramCallbackQuery(callback.id, 'Loading Subscription Status...', false);
+    await editTelegramMessageText({
+      chatId,
+      messageId,
+      parseMode: 'HTML',
+      text: [
+        '💎 <b>Your Subscription &amp; Payment Ledger</b>',
+        '',
+        `• Telegram User ID: <code>${callback.from.id}</code>`,
+        `• Current Tier: <b>Free Plan (Active)</b>`,
+        `• Verified XTR Payments: <b>0 Confirmed</b>`,
+        '',
+        '<i>To upgrade to Premium or view payment history, use /stars or open the Web Subscription Center.</i>',
+      ].join('\n'),
+      replyMarkup: {
+        inline_keyboard: [
+          [{ text: '✨ View Premium Plans', callback_data: 'sub_plans' }],
+          [{ text: '« Back to Start', callback_data: 'start_view' }],
+        ],
+      },
+    });
+    return { handled: true, reason: 'sub_mine_viewed' };
   }
 
   if (data === 'start_view') {

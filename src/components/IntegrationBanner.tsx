@@ -54,13 +54,13 @@ export const IntegrationBanner: React.FC<IntegrationBannerProps> = ({
       }
     : livePollingHealthy
       ? {
-          wrap: 'border-red-600/35 bg-[#09090c] text-white',
-          accentBar: 'bg-red-600',
-          icon: <Activity className="h-4 w-4 shrink-0 text-red-500" />,
+          wrap: 'border-purple-500/40 bg-[#090910] text-white shadow-[0_0_24px_-8px_rgba(168,85,247,0.3)]',
+          accentBar: 'bg-gradient-to-b from-amber-400 via-purple-500 to-sky-400',
+          icon: <Activity className="h-4 w-4 shrink-0 text-sky-400" />,
           label: 'BOT ONLINE · LIVE POLLING',
-          badgeClass: 'border-red-500/40 bg-red-600/15 text-red-300',
+          badgeClass: 'border-sky-400/40 bg-sky-500/15 text-sky-300',
           detail: `${
-            integration?.totalImplementedCommands ?? 208
+            integration?.totalImplementedCommands ?? 240
           } commands active${pendingCount > 0 ? ` · Draining ${pendingCount.toLocaleString()} queued updates` : ' · Queue clear'}${
             poller?.lastPollAt
               ? ` · Last poll ${new Date(poller.lastPollAt).toLocaleTimeString()}`
@@ -70,8 +70,8 @@ export const IntegrationBanner: React.FC<IntegrationBannerProps> = ({
         }
       : status === 'PARTIAL'
         ? {
-            wrap: 'border-amber-500/40 bg-[#0d0b09] text-white',
-            accentBar: 'bg-amber-500',
+            wrap: 'border-amber-400/45 bg-[#0d0b09] text-white',
+            accentBar: 'bg-amber-400',
             icon: <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />,
             label: poller?.pausedForWebhook
               ? 'BOT PAUSED · WEBHOOK RECOVERY PENDING'
@@ -85,11 +85,11 @@ export const IntegrationBanner: React.FC<IntegrationBannerProps> = ({
             setupLabel: 'Setup & Webhook',
           }
         : {
-            wrap: 'border-red-600/60 bg-[#12080a] text-white',
-            accentBar: 'bg-red-600',
-            icon: <XCircle className="h-4 w-4 shrink-0 text-red-500" />,
+            wrap: 'border-rose-500/45 bg-[#12080d] text-white',
+            accentBar: 'bg-rose-500',
+            icon: <XCircle className="h-4 w-4 shrink-0 text-rose-400" />,
             label: 'TELEGRAM OFFLINE',
-            badgeClass: 'border-red-500/50 bg-red-600/20 text-red-200',
+            badgeClass: 'border-rose-500/50 bg-rose-600/20 text-rose-200',
             detail: integration?.reason || 'Bot token not configured or unreachable.',
             setupLabel: 'Setup & Webhook',
           };
@@ -97,11 +97,11 @@ export const IntegrationBanner: React.FC<IntegrationBannerProps> = ({
   return (
     <div className="space-y-2.5">
       {showMaintenance && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/50 bg-red-700 px-4 py-2.5 text-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/45 bg-gradient-to-r from-amber-500/20 via-purple-600/20 to-amber-500/10 px-4 py-2.5 text-amber-100 shadow-sm">
           <div className="flex items-center gap-2.5 text-xs font-medium">
-            <Wrench className="h-4 w-4 shrink-0" />
+            <Wrench className="h-4 w-4 shrink-0 text-amber-400" />
             <span>
-              <strong className="font-bold">Maintenance Mode Active:</strong>{' '}
+              <strong className="font-bold text-amber-300">Maintenance Mode Active:</strong>{' '}
               {maintenanceMode?.message ||
                 'Read-only browsing is available while updates are in progress.'}
             </span>
@@ -111,7 +111,7 @@ export const IntegrationBanner: React.FC<IntegrationBannerProps> = ({
 
       {integration && (
         <div
-          className={`relative overflow-hidden rounded-xl border px-4 py-3 shadow-sm ${statusConfig.wrap}`}
+          className={`relative overflow-hidden rounded-2xl border px-4 py-3 shadow-sm ${statusConfig.wrap}`}
         >
           <div className={`absolute inset-y-0 left-0 w-1 ${statusConfig.accentBar}`} />
           <div className="flex flex-wrap items-center justify-between gap-3 pl-1.5">
@@ -125,12 +125,12 @@ export const IntegrationBanner: React.FC<IntegrationBannerProps> = ({
                     {statusConfig.label}
                   </span>
                   {integration.bot?.username && (
-                    <span className="font-mono text-[11px] font-semibold text-white">
+                    <span className="font-mono text-[11px] font-semibold text-amber-300">
                       @{integration.bot.username}
                     </span>
                   )}
                   <span className="hidden text-white/30 sm:inline">·</span>
-                  <span className="text-neutral-300">{statusConfig.detail}</span>
+                  <span className="text-zinc-300">{statusConfig.detail}</span>
                 </div>
               </div>
             </div>
@@ -140,7 +140,7 @@ export const IntegrationBanner: React.FC<IntegrationBannerProps> = ({
                 <button
                   type="button"
                   onClick={onOpenSetup}
-                  className="rounded-lg border border-red-500/50 bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-red-700"
+                  className="glass-btn-neon-purple rounded-xl px-3 py-1.5 text-xs font-semibold"
                 >
                   {statusConfig.setupLabel}
                 </button>
@@ -150,9 +150,9 @@ export const IntegrationBanner: React.FC<IntegrationBannerProps> = ({
                   type="button"
                   onClick={onRefresh}
                   disabled={refreshing}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-white/15 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/25 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white transition hover:border-amber-400/60 hover:bg-white/10 disabled:opacity-50"
                 >
-                  <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`h-3 w-3 ${refreshing ? 'animate-spin text-sky-400' : 'text-amber-300'}`} />
                   Recheck
                 </button>
               )}

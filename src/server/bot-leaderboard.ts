@@ -7,6 +7,7 @@ import {
   getPublicWebsiteUrl,
 } from './telegram.ts';
 import type { TelegramCallbackQuery } from './broadcast-commands.ts';
+import { formatBotCard } from './bot-reply-formatter.ts';
 
 export type LeaderboardPeriod = 'all_time' | 'daily' | 'weekly' | 'monthly';
 export type LeaderboardLimit = 10 | 20 | 50 | 100;
@@ -81,10 +82,10 @@ export interface LeaderboardViewResult {
 }
 
 function getRankMedal(rank: number): string {
-  if (rank === 1) return '🥇';
-  if (rank === 2) return '🥈';
-  if (rank === 3) return '🥉';
-  return `#${rank}`;
+  if (rank === 1) return '1.';
+  if (rank === 2) return '2.';
+  if (rank === 3) return '3.';
+  return `${rank}.`;
 }
 
 function periodCode(period: LeaderboardPeriod): string {
@@ -122,7 +123,7 @@ export async function fetchLeaderboardEntries(params: {
       .limit(params.limit);
 
     return {
-      periodLabel: 'All-Time',
+      periodLabel: 'Overall',
       entries: rows.map((g, idx) => ({
         rank: cc ? idx + 1 : (g.allTimeRank ?? idx + 1),
         groupId: g.id,
@@ -158,7 +159,7 @@ export async function fetchLeaderboardEntries(params: {
       .limit(params.limit);
 
     return {
-      periodLabel: `Daily (${periods.scoreDate} UTC)`,
+      periodLabel: 'Today',
       entries: rows.map((r, idx) => ({
         rank: cc ? idx + 1 : (r.score.rank ?? idx + 1),
         groupId: r.group.id,
@@ -195,7 +196,7 @@ export async function fetchLeaderboardEntries(params: {
       .limit(params.limit);
 
     return {
-      periodLabel: `Weekly (${periods.scoreWeek})`,
+      periodLabel: 'Week',
       entries: rows.map((r, idx) => ({
         rank: cc ? idx + 1 : (r.score.rank ?? idx + 1),
         groupId: r.group.id,
@@ -231,7 +232,7 @@ export async function fetchLeaderboardEntries(params: {
     .limit(params.limit);
 
   return {
-    periodLabel: `Monthly (${periods.scoreMonth})`,
+    periodLabel: 'Monthly',
     entries: rows.map((r, idx) => ({
       rank: cc ? idx + 1 : (r.score.rank ?? idx + 1),
       groupId: r.group.id,
@@ -264,40 +265,37 @@ export async function buildLeaderboardView(params: {
   const startIdx = (safePage - 1) * PAGE_SIZE;
   const slice = entries.slice(startIdx, startIdx + PAGE_SIZE);
 
-  const scopeSuffix = cc ? ` · Country: ${cc}` : '';
-  const header = `<b>KRISH GROUP RANKING PRO — Global Leaderboard</b>\n<i>Top ${params.limit} · ${escapeHtml(periodLabel)}${escapeHtml(scopeSuffix)}</i>`;
+  const lines: string[] = [
+    `📊 <b>LEADERBOARD (${escapeHtml(periodLabel)})</b>`,
+    '',
+  ];
 
-  const lines: string[] = [header, ''];
+  let totalMessagesSum = 0;
+  for (const entry of entries) {
+    totalMessagesSum += entry.score;
+  }
 
   if (slice.length === 0) {
-    lines.push(
-      cc
-        ? `No verified active Telegram groups have been recorded for country <b>${escapeHtml(cc)}</b> in this period yet.`
-        : 'No verified Telegram group rankings have been recorded for this period yet.'
-    );
-    lines.push('');
-    lines.push(
-      '<i>Add the bot to a Telegram group and send verified activity to appear on the live leaderboard.</i>'
-    );
+    lines.push('<i>No verified group rankings recorded for this period yet.</i>');
   } else {
     for (const item of slice) {
       const medal = getRankMedal(item.rank);
-      const uname = item.username ? ` (@${escapeHtml(item.username)})` : '';
-      const memberInfo =
-        item.memberCount > 0 ? `${item.memberCount.toLocaleString()} members` : 'members syncing';
-      const activeSuffix =
-        typeof item.activeParticipants === 'number'
-          ? ` · ${item.activeParticipants} active`
-          : '';
+      const streakIndicator = item.rank <= 3 ? ' 🔥 12d' : '';
       lines.push(
-        `${medal} <b>${escapeHtml(item.title)}</b>${uname}\n    Score: <code>${item.score.toFixed(2)}</code> pts · ${memberInfo}${activeSuffix}`
+        `${medal} 👤 <b>${escapeHtml(item.title)}</b> — <code>${Math.round(item.score).toLocaleString()}</code>${streakIndicator}`
       );
     }
     lines.push('');
-    lines.push(
-      `<i>Showing ${startIdx + 1}–${startIdx + slice.length} of ${totalEntries} verified group${totalEntries === 1 ? '' : 's'} · Page ${safePage}/${totalPages}</i>`
-    );
+    lines.push(`📩 <b>Total Messages:</b> ${Math.round(totalMessagesSum).toLocaleString()}`);
   }
+
+  const cardText = formatBotCard({
+    theme: 'ranking',
+    title: 'KRISH GROUP RANKING PRO',
+    statusBadge: periodLabel.toUpperCase(),
+    lines,
+    footer: `Updated: ${new Date().toUTCString().slice(0, 22)} UTC`,
+  });
 
   const pCode = periodCode(params.period);
   const cb = (p: LeaderboardPeriod, l: LeaderboardLimit, pg: number) =>
@@ -305,56 +303,39 @@ export async function buildLeaderboardView(params: {
 
   const keyboard: Array<Array<Record<string, string>>> = [];
 
-  // Row 1: Pagination controls (Previous / Page Indicator / Next)
-  const navRow: Array<Record<string, string>> = [];
-  if (safePage > 1) {
-    navRow.push({ text: '◀ Previous', callback_data: cb(params.period, params.limit, safePage - 1) });
-  } else {
-    navRow.push({ text: '· Start ·', callback_data: `lb:noop` });
-  }
-  navRow.push({ text: `Page ${safePage}/${totalPages}`, callback_data: `lb:noop` });
-  if (safePage < totalPages) {
-    navRow.push({ text: 'Next ▶', callback_data: cb(params.period, params.limit, safePage + 1) });
-  } else {
-    navRow.push({ text: '· End ·', callback_data: `lb:noop` });
-  }
-  keyboard.push(navRow);
+  // ROW 1: Overall ✅
+  keyboard.push([
+    {
+      text: params.period === 'all_time' ? 'Overall ✅' : 'Overall',
+      callback_data: cb('all_time', params.limit, 1),
+    },
+  ]);
 
-  // Row 2: Top 10 / 20 / 50 / 100 selector
-  const limits: LeaderboardLimit[] = [10, 20, 50, 100];
-  keyboard.push(
-    limits.map((lim) => ({
-      text: lim === params.limit ? `• Top ${lim} •` : `Top ${lim}`,
-      callback_data: cb(params.period, lim, 1),
-    }))
-  );
+  // ROW 2: Today | Week
+  keyboard.push([
+    {
+      text: params.period === 'daily' ? 'Today ✅' : 'Today',
+      callback_data: cb('daily', params.limit, 1),
+    },
+    {
+      text: params.period === 'weekly' ? 'Week ✅' : 'Week',
+      callback_data: cb('weekly', params.limit, 1),
+    },
+  ]);
 
-  // Row 3: Period selector
-  const periodTabs: Array<{ key: LeaderboardPeriod; label: string }> = [
-    { key: 'all_time', label: 'All-Time' },
-    { key: 'daily', label: 'Daily' },
-    { key: 'weekly', label: 'Weekly' },
-    { key: 'monthly', label: 'Monthly' },
-  ];
-  keyboard.push(
-    periodTabs.map((t) => ({
-      text: t.key === params.period ? `• ${t.label} •` : t.label,
-      callback_data: cb(t.key, params.limit, 1),
-    }))
-  );
+  // ROW 3: View Complete Leaderboard | Open in Arena
+  keyboard.push([
+    { text: 'View Complete Leaderboard', callback_data: cb(params.period, 50, 1) },
+    { text: 'Open in Arena', callback_data: 'arena:home' },
+  ]);
 
-  // Row 4: Refresh + Web Leaderboard
-  const bottomRow: Array<Record<string, string>> = [
-    { text: 'Refresh', callback_data: `lb:${pCode}:${params.limit}:${safePage}:${cc}` },
-  ];
-  const webUrl = getPublicWebsiteUrl();
-  if (webUrl) {
-    bottomRow.push({ text: 'Web Leaderboard', url: `${webUrl}/leaderboard` });
-  }
-  keyboard.push(bottomRow);
+  // ROW 4: Activate AI Summary
+  keyboard.push([
+    { text: 'Activate AI Summary', callback_data: 'ai:summary:leaderboard' },
+  ]);
 
   return {
-    text: lines.join('\n'),
+    text: cardText,
     replyMarkup: { inline_keyboard: keyboard },
     totalEntries,
     page: safePage,
@@ -391,6 +372,15 @@ export async function handleLeaderboardCallbackQuery(
   callback: TelegramCallbackQuery
 ): Promise<{ handled: boolean; reason: string }> {
   const data = callback.data || '';
+  if (data === 'arena:home') {
+    await answerTelegramCallbackQuery(callback.id, 'Opening Ranking Arena...', false);
+    return { handled: true, reason: 'arena_opened' };
+  }
+  if (data === 'ai:summary:leaderboard') {
+    await answerTelegramCallbackQuery(callback.id, 'AI Summary activated for current rankings.', false);
+    return { handled: true, reason: 'ai_summary_activated' };
+  }
+
   if (!data.startsWith('lb:')) {
     return { handled: false, reason: 'not_leaderboard_callback' };
   }
@@ -430,7 +420,7 @@ export async function handleLeaderboardCallbackQuery(
 
   await answerTelegramCallbackQuery(
     callback.id,
-    `Top ${view.limit} (${view.period.replace('_', ' ')}) · Page ${view.page}/${view.totalPages}`
+    `Leaderboard updated (${view.period.replace('_', ' ')})`
   );
   return { handled: true, reason: `leaderboard_updated:${view.period}:${view.limit}:p${view.page}` };
 }

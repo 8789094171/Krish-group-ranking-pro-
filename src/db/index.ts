@@ -24,6 +24,7 @@ const TRANSIENT_PG_ERROR_CODES = new Set([
   'ECONNREFUSED',
   'EAI_AGAIN',
   'ENOTFOUND',
+  'ENOENT',
 ]);
 
 export function isTransientPgError(err: unknown, depth = 0): boolean {
@@ -34,7 +35,7 @@ export function isTransientPgError(err: unknown, depth = 0): boolean {
   }
   const msg = typeof e.message === 'string' ? e.message : '';
   if (
-    /terminating connection due to administrator command|connection terminated|connection timeout|timeout expired|server closed the connection unexpectedly|client has encountered a connection error|Connection ended unexpectedly|remaining connection slots|too many clients|socket hang up|getaddrinfo|write EPIPE|read ECONNRESET|\bEPIPE\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i.test(
+    /terminating connection due to administrator command|connection terminated|connection timeout|timeout expired|server closed the connection unexpectedly|client has encountered a connection error|Connection ended unexpectedly|remaining connection slots|too many clients|socket hang up|getaddrinfo|write EPIPE|read ECONNRESET|\bEPIPE\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOENT|no such file or directory/i.test(
       msg
     )
   ) {
@@ -57,9 +58,11 @@ export async function withDbRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Pro
         throw err;
       }
       const delayMs = attempt * 250;
-      console.warn(
-        `[SQL Pool] Transient connection error on attempt ${attempt}/${maxAttempts}; retrying in ${delayMs}ms`
-      );
+      if (attempt > 1) {
+        console.warn(
+          `[SQL Pool] Transient connection error on attempt ${attempt}/${maxAttempts}; retrying in ${delayMs}ms`
+        );
+      }
       await new Promise((resolve) => setTimeout(resolve, delayMs));
     }
   }
@@ -112,9 +115,11 @@ export const createPool = () => {
             }
             const code = (err as { code?: string }).code ?? 'transient';
             const delayMs = attempt * 200;
-            console.warn(
-              `[SQL Pool] Query hit transient disconnect (${code}) on attempt ${attempt}/${maxAttempts}; retrying on fresh connection in ${delayMs}ms`
-            );
+            if (attempt > 1) {
+              console.warn(
+                `[SQL Pool] Query hit transient disconnect (${code}) on attempt ${attempt}/${maxAttempts}; retrying on fresh connection in ${delayMs}ms`
+              );
+            }
             await new Promise((resolve) => setTimeout(resolve, delayMs));
           }
         }

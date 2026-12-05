@@ -286,7 +286,7 @@ export async function getLiveWebhookInfo(): Promise<TelegramWebhookInfo | null> 
   return res.result;
 }
 
-async function callTelegramMultipartApi<T>(
+export async function callTelegramMultipartApi<T>(
   method: string,
   formData: FormData
 ): Promise<TelegramApiResponse<T>> {
@@ -368,9 +368,14 @@ export async function sendTelegramMessage(params: {
     return { ok: true, messageId: 0 };
   }
 
+  let textToSend = params.text;
+  if (params.parseMode === 'HTML' && textToSend && !textToSend.trim().startsWith('<blockquote>')) {
+    textToSend = `<blockquote>${textToSend}</blockquote>`;
+  }
+
   const payload: Record<string, unknown> = {
     chat_id: params.chatId,
-    text: params.text,
+    text: textToSend,
     disable_web_page_preview: params.disableWebPagePreview ?? true,
   };
 
@@ -890,10 +895,15 @@ export async function editTelegramMessageText(params: {
   parseMode?: 'HTML';
   replyMarkup?: Record<string, unknown>;
 }): Promise<boolean> {
+  let textToSend = params.text;
+  if (params.parseMode === 'HTML' && textToSend && !textToSend.trim().startsWith('<blockquote>')) {
+    textToSend = `<blockquote>${textToSend}</blockquote>`;
+  }
+
   const payload: Record<string, unknown> = {
     chat_id: params.chatId,
     message_id: params.messageId,
-    text: params.text,
+    text: textToSend,
     disable_web_page_preview: true,
   };
   if (params.parseMode) payload.parse_mode = params.parseMode;
@@ -1365,6 +1375,7 @@ export async function fetchPendingTelegramUpdates(offset?: number): Promise<
       'message',
       'edited_message',
       'callback_query',
+      'pre_checkout_query',
       'chat_member',
       'my_chat_member',
     ],
@@ -1521,6 +1532,7 @@ export async function registerTelegramWebhook(customUrl?: string): Promise<{
       'message',
       'edited_message',
       'callback_query',
+      'pre_checkout_query',
       'chat_member',
       'my_chat_member',
     ],
@@ -1831,4 +1843,375 @@ export async function sendTelegramChatAction(params: {
   });
   return Boolean(res.ok);
 }
+
+// ============================================================
+// Media, Sticker Kang & Telegram Stars (XTR) Bot API Helpers
+// ============================================================
+
+export interface TelegramStickerObject {
+  file_id: string;
+  file_unique_id: string;
+  type?: string;
+  width?: number;
+  height?: number;
+  is_animated?: boolean;
+  is_video?: boolean;
+  emoji?: string;
+  set_name?: string;
+}
+
+export interface TelegramStickerSet {
+  name: string;
+  title: string;
+  sticker_type: string;
+  stickers: TelegramStickerObject[];
+}
+
+export async function downloadTelegramFileBuffer(
+  fileId: string,
+  maxBytes = 25 * 1024 * 1024
+): Promise<{ ok: true; buffer: Buffer; filePath: string } | { ok: false; error: string }> {
+  const token = getBotToken();
+  if (!token) return { ok: false, error: 'TELEGRAM_BOT_TOKEN is not configured.' };
+  const fileMeta = await callTelegramApi<{ file_id: string; file_path?: string; file_size?: number }>(
+    'getFile',
+    { file_id: fileId }
+  );
+  if (!fileMeta.ok || !fileMeta.result?.file_path) {
+    return { ok: false, error: fileMeta.description || 'Unable to locate file on Telegram servers.' };
+  }
+  if (fileMeta.result.file_size && fileMeta.result.file_size > maxBytes) {
+    return {
+      ok: false,
+      error: `Telegram file size (${Math.round(fileMeta.result.file_size / (1024 * 1024))} MB) exceeds the ${Math.round(maxBytes / (1024 * 1024))} MB limit.`,
+    };
+  }
+  const url = `${TELEGRAM_API_BASE}/file/bot${token}/${fileMeta.result.file_path}`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const resp = await fetch(url, { signal: controller.signal });
+    if (!resp.ok) {
+      return { ok: false, error: `Telegram file download failed (HTTP ${resp.status}).` };
+    }
+    const arr = await resp.arrayBuffer();
+    if (arr.byteLength > maxBytes) {
+      return { ok: false, error: 'Downloaded file exceeds server memory cap.' };
+    }
+    return { ok: true, buffer: Buffer.from(arr), filePath: fileMeta.result.file_path };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Telegram file download failed.',
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function sendTelegramAudio(params: {
+  chatId: number | string;
+  audioUrlOrFileId?: string;
+  audioBuffer?: Buffer;
+  filename?: string;
+  mimeType?: string;
+  caption?: string;
+  title?: string;
+  performer?: string;
+  duration?: number;
+  replyToMessageId?: number;
+  replyMarkup?: Record<string, unknown>;
+}): Promise<{ ok: true; messageId: number; fileId?: string } | { ok: false; error: string }> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    return { ok: true, messageId: 0 };
+  }
+
+  if (params.audioBuffer) {
+    const fd = new FormData();
+    fd.append('chat_id', String(params.chatId));
+    const blob = new Blob([new Uint8Array(params.audioBuffer)], {
+      type: params.mimeType || 'audio/mpeg',
+    });
+    fd.append('audio', blob, params.filename || 'track.mp3');
+    if (params.caption) {
+      fd.append('caption', params.caption.slice(0, 1024));
+      fd.append('parse_mode', 'HTML');
+    }
+    if (params.title) fd.append('title', params.title.slice(0, 64));
+    if (params.performer) fd.append('performer', params.performer.slice(0, 64));
+    if (params.duration && params.duration > 0) fd.append('duration', String(params.duration));
+    if (params.replyToMessageId) fd.append('reply_to_message_id', String(params.replyToMessageId));
+    if (params.replyMarkup) fd.append('reply_markup', JSON.stringify(params.replyMarkup));
+
+    const res = await callTelegramMultipartApi<{
+      message_id: number;
+      audio?: { file_id: string };
+    }>('sendAudio', fd);
+    if (!res.ok || !res.result) {
+      return { ok: false, error: res.description || 'sendAudio upload failed.' };
+    }
+    return { ok: true, messageId: res.result.message_id, fileId: res.result.audio?.file_id };
+  }
+
+  if (!params.audioUrlOrFileId) {
+    return { ok: false, error: 'Missing audio source.' };
+  }
+  const res = await callTelegramApi<{ message_id: number; audio?: { file_id: string } }>(
+    'sendAudio',
+    {
+      chat_id: params.chatId,
+      audio: params.audioUrlOrFileId,
+      caption: params.caption ? params.caption.slice(0, 1024) : undefined,
+      parse_mode: params.caption ? 'HTML' : undefined,
+      title: params.title?.slice(0, 64),
+      performer: params.performer?.slice(0, 64),
+      duration: params.duration && params.duration > 0 ? params.duration : undefined,
+      reply_to_message_id: params.replyToMessageId,
+      reply_markup: params.replyMarkup,
+    }
+  );
+  if (!res.ok || !res.result) {
+    return { ok: false, error: res.description || 'sendAudio failed.' };
+  }
+  return { ok: true, messageId: res.result.message_id, fileId: res.result.audio?.file_id };
+}
+
+export async function sendTelegramVideo(params: {
+  chatId: number | string;
+  videoUrlOrFileId?: string;
+  videoBuffer?: Buffer;
+  filename?: string;
+  mimeType?: string;
+  caption?: string;
+  duration?: number;
+  replyToMessageId?: number;
+  replyMarkup?: Record<string, unknown>;
+}): Promise<{ ok: true; messageId: number; fileId?: string } | { ok: false; error: string }> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    return { ok: true, messageId: 0 };
+  }
+
+  if (params.videoBuffer) {
+    const fd = new FormData();
+    fd.append('chat_id', String(params.chatId));
+    const blob = new Blob([new Uint8Array(params.videoBuffer)], {
+      type: params.mimeType || 'video/mp4',
+    });
+    fd.append('video', blob, params.filename || 'video.mp4');
+    fd.append('supports_streaming', 'true');
+    if (params.caption) {
+      fd.append('caption', params.caption.slice(0, 1024));
+      fd.append('parse_mode', 'HTML');
+    }
+    if (params.duration && params.duration > 0) fd.append('duration', String(params.duration));
+    if (params.replyToMessageId) fd.append('reply_to_message_id', String(params.replyToMessageId));
+    if (params.replyMarkup) fd.append('reply_markup', JSON.stringify(params.replyMarkup));
+
+    const res = await callTelegramMultipartApi<{
+      message_id: number;
+      video?: { file_id: string };
+    }>('sendVideo', fd);
+    if (!res.ok || !res.result) {
+      return { ok: false, error: res.description || 'sendVideo upload failed.' };
+    }
+    return { ok: true, messageId: res.result.message_id, fileId: res.result.video?.file_id };
+  }
+
+  if (!params.videoUrlOrFileId) {
+    return { ok: false, error: 'Missing video source.' };
+  }
+  const res = await callTelegramApi<{ message_id: number; video?: { file_id: string } }>(
+    'sendVideo',
+    {
+      chat_id: params.chatId,
+      video: params.videoUrlOrFileId,
+      supports_streaming: true,
+      caption: params.caption ? params.caption.slice(0, 1024) : undefined,
+      parse_mode: params.caption ? 'HTML' : undefined,
+      duration: params.duration && params.duration > 0 ? params.duration : undefined,
+      reply_to_message_id: params.replyToMessageId,
+      reply_markup: params.replyMarkup,
+    }
+  );
+  if (!res.ok || !res.result) {
+    return { ok: false, error: res.description || 'sendVideo failed.' };
+  }
+  return { ok: true, messageId: res.result.message_id, fileId: res.result.video?.file_id };
+}
+
+export async function getTelegramStickerSet(
+  name: string
+): Promise<{ ok: true; stickerSet: TelegramStickerSet } | { ok: false; error: string }> {
+  const res = await callTelegramApi<TelegramStickerSet>('getStickerSet', { name });
+  if (!res.ok || !res.result) {
+    return { ok: false, error: res.description || 'Sticker set not found.' };
+  }
+  return { ok: true, stickerSet: res.result };
+}
+
+export async function uploadTelegramStickerFile(params: {
+  userId: number | string;
+  stickerBuffer: Buffer;
+  stickerFormat: 'static' | 'animated' | 'video';
+  filename?: string;
+}): Promise<{ ok: true; fileId: string } | { ok: false; error: string }> {
+  const fd = new FormData();
+  fd.append('user_id', String(params.userId));
+  fd.append('sticker_format', params.stickerFormat);
+  const mime =
+    params.stickerFormat === 'video'
+      ? 'video/webm'
+      : params.stickerFormat === 'animated'
+      ? 'application/x-tgsticker'
+      : 'image/webp';
+  const ext =
+    params.stickerFormat === 'video' ? 'webm' : params.stickerFormat === 'animated' ? 'tgs' : 'webp';
+  const blob = new Blob([new Uint8Array(params.stickerBuffer)], { type: mime });
+  fd.append('sticker', blob, params.filename || `sticker.${ext}`);
+  const res = await callTelegramMultipartApi<{ file_id: string }>('uploadStickerFile', fd);
+  if (!res.ok || !res.result?.file_id) {
+    return { ok: false, error: res.description || 'uploadStickerFile failed.' };
+  }
+  return { ok: true, fileId: res.result.file_id };
+}
+
+function sanitizeUtf8(str: string | undefined, fallback = ''): string {
+  if (!str) return fallback;
+  try {
+    return Buffer.from(String(str), 'utf8').toString('utf8').replace(/[\u0000-\u001F\u007F-\u009F]/g, '').trim() || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function createTelegramNewStickerSet(params: {
+  userId: number | string;
+  name: string;
+  title: string;
+  stickers: Array<{ sticker: string; format: 'static' | 'animated' | 'video'; emoji_list: string[] }>;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const safeName = sanitizeUtf8(params.name, 'krish_pack').replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 64);
+  const safeTitle = sanitizeUtf8(params.title, 'Krish Sticker Pack').slice(0, 64);
+  const safeStickers = params.stickers.map((s) => ({
+    sticker: sanitizeUtf8(s.sticker, ''),
+    format: s.format || 'static',
+    emoji_list: Array.isArray(s.emoji_list) && s.emoji_list.length > 0 ? s.emoji_list.map(e => sanitizeUtf8(e, '✨')) : ['✨'],
+  }));
+
+  const res = await callTelegramApi<boolean>('createNewStickerSet', {
+    user_id: Number(params.userId),
+    name: safeName,
+    title: safeTitle,
+    stickers: safeStickers,
+  });
+  if (!res.ok) {
+    if (res.description?.includes('Stickerpack_name_occupied') || res.description?.includes('name_occupied')) {
+      const retryName = `${safeName.slice(0, 50)}_${crypto.randomBytes(2).toString('hex')}`;
+      const retryRes = await callTelegramApi<boolean>('createNewStickerSet', {
+        user_id: Number(params.userId),
+        name: retryName,
+        title: safeTitle,
+        stickers: safeStickers,
+      });
+      if (retryRes.ok) return { ok: true };
+      return { ok: false, error: retryRes.description || 'createNewStickerSet failed.' };
+    }
+    return { ok: false, error: res.description || 'createNewStickerSet failed.' };
+  }
+  return { ok: true };
+}
+
+export async function addTelegramStickerToSet(params: {
+  userId: number | string;
+  name: string;
+  sticker: { sticker: string; format: 'static' | 'animated' | 'video'; emoji_list: string[] };
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const safeName = sanitizeUtf8(params.name, '').replace(/[^a-zA-Z0-9_]/g, '_').slice(0, 64);
+  const safeSticker = {
+    sticker: sanitizeUtf8(params.sticker.sticker, ''),
+    format: params.sticker.format || 'static',
+    emoji_list: Array.isArray(params.sticker.emoji_list) && params.sticker.emoji_list.length > 0 ? params.sticker.emoji_list.map(e => sanitizeUtf8(e, '✨')) : ['✨'],
+  };
+
+  const res = await callTelegramApi<boolean>('addStickerToSet', {
+    user_id: Number(params.userId),
+    name: safeName,
+    sticker: safeSticker,
+  });
+  if (!res.ok) {
+    return { ok: false, error: res.description || 'addStickerToSet failed.' };
+  }
+  return { ok: true };
+}
+
+export async function deleteTelegramStickerFromSet(
+  stickerFileId: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await callTelegramApi<boolean>('deleteStickerFromSet', {
+    sticker: stickerFileId,
+  });
+  if (!res.ok) {
+    return { ok: false, error: res.description || 'deleteStickerFromSet failed.' };
+  }
+  return { ok: true };
+}
+
+export async function setTelegramStickerSetTitle(
+  name: string,
+  title: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const res = await callTelegramApi<boolean>('setStickerSetTitle', {
+    name,
+    title: title.slice(0, 64),
+  });
+  if (!res.ok) {
+    return { ok: false, error: res.description || 'setStickerSetTitle failed.' };
+  }
+  return { ok: true };
+}
+
+export async function sendTelegramInvoice(params: {
+  chatId: number | string;
+  title: string;
+  description: string;
+  payload: string;
+  starsAmount: number;
+  replyToMessageId?: number;
+}): Promise<{ ok: true; messageId: number } | { ok: false; error: string }> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    return { ok: true, messageId: 0 };
+  }
+  const amount = Math.max(1, Math.min(100_000, Math.round(params.starsAmount)));
+  const res = await callTelegramApi<{ message_id: number }>('sendInvoice', {
+    chat_id: params.chatId,
+    title: params.title.slice(0, 32),
+    description: params.description.slice(0, 255),
+    payload: params.payload.slice(0, 128),
+    provider_token: '',
+    currency: 'XTR',
+    prices: [{ label: `${amount} Telegram Stars`, amount }],
+    reply_to_message_id: params.replyToMessageId,
+  });
+  if (!res.ok || !res.result) {
+    return { ok: false, error: res.description || 'sendInvoice failed.' };
+  }
+  return { ok: true, messageId: res.result.message_id };
+}
+
+export async function answerPreCheckoutQuery(params: {
+  preCheckoutQueryId: string;
+  ok: boolean;
+  errorMessage?: string;
+}): Promise<boolean> {
+  const res = await callTelegramApi<boolean>('answerPreCheckoutQuery', {
+    pre_checkout_query_id: params.preCheckoutQueryId,
+    ok: params.ok,
+    error_message: params.ok ? undefined : (params.errorMessage || 'Payment verification failed.'),
+  });
+  return Boolean(res.ok);
+}
+
 

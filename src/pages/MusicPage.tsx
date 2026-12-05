@@ -1120,16 +1120,16 @@ export const MusicPage: React.FC<MusicPageProps> = ({ onNavigateAuth }) => {
           referrerPolicy="no-referrer"
           className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-25 mix-blend-luminosity"
         />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-black/90 via-[#0C0C10]/85 to-red-950/45" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#060609]/92 via-[#0d0a1a]/88 to-purple-950/55" />
 
         <div className="relative z-10 p-4 sm:p-6 lg:p-7">
           {/* Top Studio Header Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-purple-500/20 pb-4">
             <div className="min-w-0">
-              <p className="text-[11px] font-bold tracking-[0.18em] text-red-500 uppercase">
+              <p className="text-[11px] font-bold tracking-[0.18em] text-amber-400 uppercase">
                 KRISH GROUP RANKING PRO · AUDIO ENGINE
               </p>
-              <h1 className="font-display mt-1 text-xl font-extrabold tracking-tight text-white sm:text-2xl lg:text-3xl">
+              <h1 className="ultra-gradient-text font-display mt-1 text-xl font-extrabold tracking-tight sm:text-2xl lg:text-3xl">
                 Music Studio
               </h1>
             </div>
@@ -1139,15 +1139,15 @@ export const MusicPage: React.FC<MusicPageProps> = ({ onNavigateAuth }) => {
                 type="button"
                 onClick={() => loadAll(true)}
                 disabled={refreshing}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-white/15 bg-white/[0.06] px-3.5 text-xs font-semibold text-white transition-colors hover:bg-white/[0.12] active:scale-[0.98] disabled:opacity-60"
+                className="inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-purple-500/30 bg-white/[0.06] px-3.5 text-xs font-semibold text-white transition-colors hover:border-sky-400/50 hover:bg-white/[0.12] active:scale-[0.98] disabled:opacity-60"
               >
-                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin text-red-400' : ''}`} />
+                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin text-sky-400' : 'text-amber-300'}`} />
                 <span>Refresh Status</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('voice')}
-                className="inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-red-600 px-4 text-xs font-semibold text-white shadow-lg shadow-red-900/30 transition-colors hover:bg-red-500 active:scale-[0.98]"
+                className="glass-btn-neon-purple inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 text-xs font-semibold active:scale-[0.98]"
               >
                 <Radio className="h-4 w-4" />
                 <span>Telegram Voice Chat</span>
@@ -1159,7 +1159,7 @@ export const MusicPage: React.FC<MusicPageProps> = ({ onNavigateAuth }) => {
           <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-center">
             {/* Artwork + Track Metadata */}
             <div className="flex min-w-0 items-center gap-4">
-              <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-white/15 bg-gradient-to-br from-red-900/60 to-neutral-950 shadow-xl sm:h-24 sm:w-24">
+              <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-2xl border border-amber-400/35 bg-gradient-to-br from-purple-900/60 to-neutral-950 shadow-xl sm:h-24 sm:w-24">
                 <img
                   src={currentTrack?.coverUrl || DEFAULT_TRACK_COVER}
                   alt={currentTrack ? currentTrack.title : 'Music Studio artwork'}
@@ -1167,18 +1167,18 @@ export const MusicPage: React.FC<MusicPageProps> = ({ onNavigateAuth }) => {
                   className="h-full w-full object-cover"
                 />
                 {isPlaying && (
-                  <div className="absolute inset-x-0 bottom-0 h-1 bg-red-600" />
+                  <div className="absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-amber-400 via-purple-400 to-sky-400" />
                 )}
               </div>
 
               <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-semibold tracking-wider text-neutral-400 uppercase">
+                <p className="text-[11px] font-semibold tracking-wider text-sky-300 uppercase">
                   Website Audio Player · {isPlaying ? 'Playing' : currentTrack ? 'Paused' : 'Standby'}
                 </p>
                 <h2 className="mt-1 truncate font-display text-lg font-bold text-white sm:text-xl">
                   {currentTrack ? currentTrack.title : 'Select a track to play'}
                 </h2>
-                <p className="mt-0.5 truncate text-sm text-neutral-300">
+                <p className="mt-0.5 truncate text-sm text-zinc-300">
                   {currentTrack
                     ? `${currentTrack.artist} · ${currentTrack.album || 'Single'}`
                     : tracks.length > 0
@@ -1186,7 +1186,7 @@ export const MusicPage: React.FC<MusicPageProps> = ({ onNavigateAuth }) => {
                     : 'Upload an audio file or add an authorized HTTPS stream URL'}
                 </p>
                 {audioError && (
-                  <p className="mt-1.5 text-xs font-medium text-red-400">{audioError}</p>
+                  <p className="mt-1.5 text-xs font-medium text-rose-400">{audioError}</p>
                 )}
               </div>
             </div>
@@ -1209,13 +1209,13 @@ export const MusicPage: React.FC<MusicPageProps> = ({ onNavigateAuth }) => {
                       setCurrentTime(val);
                     }}
                     aria-label="Seek audio position"
-                    className="h-2 w-full cursor-pointer appearance-none rounded-full bg-white/15 accent-red-600 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="h-2 w-full cursor-pointer appearance-none rounded-full bg-white/15 accent-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
                     style={{
-                      background: `linear-gradient(to right, #dc2626 ${progressPercent}%, rgba(255,255,255,0.14) ${progressPercent}%)`,
+                      background: `linear-gradient(to right, #f5c451 ${progressPercent}%, #a855f7 ${Math.min(100, progressPercent + 8)}%, rgba(255,255,255,0.14) ${Math.min(100, progressPercent + 8)}%)`,
                     }}
                   />
                 </div>
-                <div className="flex items-center justify-between font-mono text-[11px] text-neutral-400 tabular-nums">
+                <div className="flex items-center justify-between font-mono text-[11px] text-zinc-400 tabular-nums">
                   <span>{formatTime(currentTime)}</span>
                   <span>{formatTime(duration)}</span>
                 </div>
@@ -1231,8 +1231,8 @@ export const MusicPage: React.FC<MusicPageProps> = ({ onNavigateAuth }) => {
                     title={shuffleOn ? 'Shuffle On' : 'Shuffle Off'}
                     className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border transition-colors ${
                       shuffleOn
-                        ? 'border-red-500/60 bg-red-600/20 text-red-400'
-                        : 'border-white/10 bg-white/[0.04] text-neutral-300 hover:bg-white/10 hover:text-white'
+                        ? 'border-purple-400/70 bg-purple-600/25 text-purple-300'
+                        : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10 hover:text-white'
                     }`}
                   >
                     <Shuffle className="h-4 w-4" />
@@ -1254,7 +1254,7 @@ export const MusicPage: React.FC<MusicPageProps> = ({ onNavigateAuth }) => {
                     onClick={handleTogglePlay}
                     aria-label={isPlaying ? 'Pause' : 'Play'}
                     title={isPlaying ? 'Pause' : 'Play'}
-                    className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-600 text-white shadow-lg shadow-red-900/40 transition-transform hover:bg-red-500 active:scale-95"
+                    className="glass-btn-primary flex h-12 w-12 items-center justify-center rounded-2xl active:scale-95"
                   >
                     {isPlaying ? (
                       <Pause className="h-5 w-5 fill-current" />
@@ -1280,7 +1280,7 @@ export const MusicPage: React.FC<MusicPageProps> = ({ onNavigateAuth }) => {
                     disabled={!currentTrack}
                     aria-label="Stop playback"
                     title="Stop"
-                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-neutral-300 transition-colors hover:border-red-500/40 hover:text-red-400 disabled:opacity-35"
+                    className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-300 transition-colors hover:border-amber-400/50 hover:text-amber-300 disabled:opacity-35"
                   >
                     <Square className="h-4 w-4" />
                   </button>

@@ -37,6 +37,8 @@ import {
   syncChannelStatus,
 } from './broadcast.ts';
 import type { BroadcastCommandMessage } from './broadcast-commands.ts';
+import { handleMessageToolCommand } from './message-tools.ts';
+import { handleWhisperCommand } from './whisper-system.ts';
 import {
   computeGroupHealth,
   computeGroupXpAndLevel,
@@ -333,6 +335,39 @@ export async function handleExtendedBotCommand(params: {
 
   try {
     switch (command) {
+      case 'reply':
+      case 'quote':
+      case 'msginfo':
+      case 'searchmsg':
+      case 'editmsg':
+      case 'delmsg':
+      case 'msgstats':
+      case 'autoresp':
+      case 'msgclean': {
+        return await handleMessageToolCommand({
+          command,
+          args,
+          rawArgsText: params.rawArgsText,
+          chat,
+          from: message.from || { id: 0 },
+          messageId: message.message_id,
+          replyToMessage: message.reply_to_message,
+          isGroup: isGroupChat,
+          ensureGroupRegistered: async (cid) => await ensureGroupRegistered(String(cid)),
+        });
+      }
+      case 'create':
+      case 'list':
+      case 'cancel':
+      case 'privacy':
+      case 'lang': {
+        return await handleWhisperCommand({
+          command,
+          args,
+          rawArgsText: params.rawArgsText,
+          message,
+        });
+      }
       // ============================================================
       // BASIC COMMANDS (6)
       // ============================================================

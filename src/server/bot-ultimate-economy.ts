@@ -88,7 +88,7 @@ export async function ensureTgUserProfile(user: {
       firstName,
       lastName,
       username,
-      coins: 100,
+      coins: 1000000,
       xp: 0,
       level: 1,
       badgesJson: ['✨ Member'],
@@ -153,7 +153,7 @@ export async function awardUserCoinsAndXp(params: {
       .where(eq(tgUserProfiles.telegramUserId, tgId))
       .limit(1);
 
-    const nextCoins = Math.max(0, (current?.coins ?? 100) + params.coinsDelta);
+    const nextCoins = Math.max(0, (current?.coins ?? 1000000) + params.coinsDelta);
     const nextXp = Math.max(0, (current?.xp ?? 0) + params.xpDelta);
     const { level } = calcLevelFromXp(nextXp);
 

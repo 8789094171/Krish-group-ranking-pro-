@@ -8,8 +8,38 @@ export type CommandCategory =
   | 'reports'
   | 'bots'
   | 'music'
+  | 'video'
+  | 'sticker'
+  | 'ai'
+  | 'utility'
+  | 'settings'
   | 'admin'
   | 'updates';
+
+export type MenuCategory10 =
+  | 'Ranking'
+  | 'Music'
+  | 'Video'
+  | 'Sticker'
+  | 'Group Management'
+  | 'Admin'
+  | 'Owner'
+  | 'AI'
+  | 'Utility'
+  | 'Settings';
+
+export const MENU_CATEGORIES_10: readonly MenuCategory10[] = [
+  'Ranking',
+  'Music',
+  'Video',
+  'Sticker',
+  'Group Management',
+  'Admin',
+  'Owner',
+  'AI',
+  'Utility',
+  'Settings',
+] as const;
 
 export type CommandAccessLevel =
   | 'public'
@@ -2345,9 +2375,9 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   { command: 'jtag', category: 'group', description: '[Group Admin] Quick group member tag ping', usage: '/jtag [message]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'all', category: 'group', description: '[Group Admin] Tag all opted-in group members', usage: '/all [message]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'memtag', category: 'group', description: '[Group Admin] Tag non-admin group members', usage: '/memtag [message]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
-  { command: 'stop', category: 'group', description: '[Group Admin] Stop active tagging in this group', usage: '/stop', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
-  { command: 'pause', category: 'group', description: '[Group Admin] Pause active tagging in this group', usage: '/pause', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
-  { command: 'resume', category: 'group', description: '[Group Admin] Resume paused tagging in this group', usage: '/resume', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'stop', category: 'music', description: 'Stop active Music VC playback, AI Chat mode, or tagging', usage: '/stop', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'pause', category: 'music', description: 'Pause Music VC playback or active group tagging', usage: '/pause', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'resume', category: 'music', description: 'Resume Music VC playback or paused group tagging', usage: '/resume', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
   // Moderation Extras
   { command: 'dban', category: 'group', description: '[Group Admin] Delete replied message & ban sender', usage: '/dban (reply)', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'dwarn', category: 'group', description: '[Group Admin] Delete replied message & warn sender', usage: '/dwarn [reason] (reply)', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
@@ -2382,7 +2412,169 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   { command: 'pat', category: 'basic', description: 'Gently pat a replied member', usage: '/pat [reply|name]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
   { command: 'tr', category: 'basic', description: 'Translate text to target language (/tr hi Hello)', usage: '/tr <lang> <text>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
   { command: 'mmf', category: 'basic', description: 'Format meme caption text (/mmf TOP ; BOTTOM)', usage: '/mmf <top ; bottom>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
-  { command: 'font', category: 'basic', description: 'Convert text into stylish Unicode fonts', usage: '/font <text>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'font', category: 'utility', description: 'Convert text into stylish Unicode fonts', usage: '/font <text>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Music & Voice Chat Center (12 new + pause/resume/stop above)
+  { command: 'play', category: 'music', description: 'Play or enqueue track in group Music VC queue', usage: '/play <title | track_id | https_url>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'skip', category: 'music', description: 'Skip to next queued track in group Voice Chat', usage: '/skip', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'queue', category: 'music', description: 'View active per-group Music VC queue', usage: '/queue', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'nowplaying', category: 'music', description: 'Show currently playing track & Voice Chat status', usage: '/nowplaying', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'volume', category: 'music', description: 'Set Voice Chat volume (1-200%)', usage: '/volume <1-200>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'shuffle', category: 'music', description: 'Toggle group Music VC queue shuffle mode', usage: '/shuffle', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'loop', category: 'music', description: 'Set loop mode (off / track / queue)', usage: '/loop [off|track|queue]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'clearqueue', category: 'music', description: 'Clear upcoming queued tracks in this group', usage: '/clearqueue', access: 'public', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'remove', category: 'music', description: 'Remove queued track by position number', usage: '/remove <position>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'musichelp', category: 'music', description: 'Music & Voice Chat command guide & worker status', usage: '/musichelp', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'song', category: 'music', description: 'Download/send an authorized library track audio file', usage: '/song [title | track_id]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Video Center (6)
+  { command: 'vplay', category: 'video', description: 'Play or enqueue video in Video Center & group', usage: '/vplay <title | id | https_mp4_url>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'vsearch', category: 'video', description: 'Search public videos in Video Center library', usage: '/vsearch <query>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'vinfo', category: 'video', description: 'Inspect video metadata, duration & play count', usage: '/vinfo <id | title>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'vqueue', category: 'video', description: 'View active group video queue', usage: '/vqueue', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'vstop', category: 'video', description: 'Stop and clear active group video queue', usage: '/vstop', access: 'public', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'vhelp', category: 'video', description: 'Video Center command guide', usage: '/vhelp', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Sticker Kang Studio (8)
+  { command: 'kang', category: 'sticker', description: 'Kang replied sticker or image into your Telegram pack', usage: '/kang [emoji] (reply)', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'stickerid', category: 'sticker', description: 'Inspect sticker file_id, emoji & pack shortname', usage: '/stickerid (reply)', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'packinfo', category: 'sticker', description: 'Inspect live Telegram sticker pack details', usage: '/packinfo <pack_name_or_link>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'packclone', category: 'sticker', description: 'Clone up to 15 stickers into your own bot pack', usage: '/packclone <source_pack> [title]', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'addsticker', category: 'sticker', description: 'Add replied image/sticker to a specific pack', usage: '/addsticker [pack_name] [emoji]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'delsticker', category: 'sticker', description: 'Delete replied sticker from bot-owned pack', usage: '/delsticker (reply)', access: 'public', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'renamepack', category: 'sticker', description: 'Rename one of your bot-owned sticker packs', usage: '/renamepack <pack_name> <new title>', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'kanghelp', category: 'sticker', description: 'Sticker Kang Studio command guide', usage: '/kanghelp', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Safe Calculator, Telegram Stars & Auto-Delete Utilities (7)
+  // Word Games Suite (19)
+  // Advanced Word Grid & Puzzle Suite
+  { command: 'wordsearch', category: 'rewards', description: 'Start word search puzzle game', usage: '/wordsearch', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordhint', category: 'rewards', description: 'Get hint for active word search puzzle', usage: '/wordhint', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordanswer', category: 'rewards', description: 'Answer word search puzzle', usage: '/wordanswer <word>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordskip', category: 'rewards', description: 'Skip current word puzzle', usage: '/wordskip', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordscore', category: 'rewards', description: 'View word games scoreboard', usage: '/wordscore', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordgrid', category: 'rewards', description: 'Start interactive word grid puzzle', usage: '/wordgrid', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'grid3', category: 'rewards', description: '3 Letter Word Grid puzzle', usage: '/grid3', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'grid4', category: 'rewards', description: '4 Letter Word Grid puzzle', usage: '/grid4', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'grid5', category: 'rewards', description: '5 Letter Word Grid puzzle', usage: '/grid5', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'grid6', category: 'rewards', description: '6 Letter Word Grid puzzle', usage: '/grid6', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'grid7', category: 'rewards', description: '7 Letter Word Grid puzzle', usage: '/grid7', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'grid8', category: 'rewards', description: '8 Letter Word Grid puzzle', usage: '/grid8', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'grid9', category: 'rewards', description: '9 Letter Word Grid puzzle', usage: '/grid9', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'grid10', category: 'rewards', description: '10 Letter Word Grid puzzle', usage: '/grid10', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'gridhint', category: 'rewards', description: 'Get hint for word grid', usage: '/gridhint', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'gridanswer', category: 'rewards', description: 'Answer word grid puzzle', usage: '/gridanswer <word>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'gridnext', category: 'rewards', description: 'Load next word grid puzzle', usage: '/gridnext', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'gridstats', category: 'rewards', description: 'View word grid stats', usage: '/gridstats', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordle', category: 'rewards', description: 'Daily Wordle style challenge', usage: '/wordle', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'guess4', category: 'rewards', description: 'Guess 4-letter word', usage: '/guess4 <word>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'guess5', category: 'rewards', description: 'Guess 5-letter word', usage: '/guess5 <word>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'guess6', category: 'rewards', description: 'Guess 6-letter word', usage: '/guess6 <word>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'guess7', category: 'rewards', description: 'Guess 7-letter word', usage: '/guess7 <word>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'guess8', category: 'rewards', description: 'Guess 8-letter word', usage: '/guess8 <word>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'missingletter', category: 'rewards', description: 'Missing letter challenge', usage: '/missingletter', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'hiddenword', category: 'rewards', description: 'Hidden word challenge', usage: '/hiddenword', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'pictureword', category: 'rewards', description: 'Picture word quiz', usage: '/pictureword', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'emojiword', category: 'rewards', description: 'Emoji to word challenge', usage: '/emojiword', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordscramble', category: 'rewards', description: 'Solve scrambled word puzzle', usage: '/wordscramble', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'oddword', category: 'rewards', description: 'Find the odd word out', usage: '/oddword', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'completeword', category: 'rewards', description: 'Complete the word challenge', usage: '/completeword', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'synonym', category: 'rewards', description: 'Synonym challenge', usage: '/synonym', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'antonym', category: 'rewards', description: 'Antonym challenge', usage: '/antonym', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'speedgrid', category: 'rewards', description: 'Speed word grid challenge', usage: '/speedgrid', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'hardgrid', category: 'rewards', description: 'Hard word grid challenge', usage: '/hardgrid', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'reversegrid', category: 'rewards', description: 'Reverse word grid puzzle', usage: '/reversegrid', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'dailygrid', category: 'rewards', description: 'Daily word grid puzzle', usage: '/dailygrid', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'randomgrid', category: 'rewards', description: 'Random word grid puzzle', usage: '/randomgrid', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordhunt', category: 'rewards', description: 'Hidden word hunt', usage: '/wordhunt', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'letterconnect', category: 'rewards', description: 'Letter connection puzzle', usage: '/letterconnect', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'gridmarathon', category: 'rewards', description: 'Word grid marathon', usage: '/gridmarathon', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordsurvival', category: 'rewards', description: 'Survival word challenge', usage: '/wordsurvival', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordduel', category: 'rewards', description: '1 vs 1 word duel challenge', usage: '/wordduel', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordbattle', category: 'rewards', description: 'Group word battle', usage: '/wordbattle', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordteam', category: 'rewards', description: 'Team word challenge', usage: '/wordteam', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordtournament', category: 'rewards', description: 'Daily group tournament', usage: '/wordtournament', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordjoin', category: 'rewards', description: 'Join word game lobby', usage: '/wordjoin', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordleave', category: 'rewards', description: 'Leave word game lobby', usage: '/wordleave', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordwinner', category: 'rewards', description: 'View tournament winner', usage: '/wordwinner', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordtop', category: 'rewards', description: 'Global word leaderboard', usage: '/wordtop', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordprofile', category: 'rewards', description: 'View word player profile', usage: '/wordprofile', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordstats', category: 'rewards', description: 'View player word statistics', usage: '/wordstats', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordachievements', category: 'rewards', description: 'View player achievements', usage: '/wordachievements', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordstreak', category: 'rewards', description: 'View winning streak', usage: '/wordstreak', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordrewards', category: 'rewards', description: 'Claim word daily rewards', usage: '/wordrewards', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'worddaily', category: 'rewards', description: 'Daily word mission', usage: '/worddaily', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordweekly', category: 'rewards', description: 'Weekly word championship standings', usage: '/wordweekly', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordquiz', category: 'rewards', description: 'Word quiz challenge', usage: '/wordquiz', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wordchain', category: 'rewards', description: 'Multiplayer word chain game', usage: '/wordchain', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'guessword', category: 'rewards', description: 'Guess hidden mystery word', usage: '/guessword <word>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'fasttyping', category: 'rewards', description: 'Fast typing speed challenge', usage: '/fasttyping', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'spellbee', category: 'rewards', description: 'Spelling Bee competition', usage: '/spellbee', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Treasure Kingdom Adventure (10)
+  { command: 'treasure', category: 'rewards', description: 'Start Treasure Kingdom adventure', usage: '/treasure', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'treasurestart', category: 'rewards', description: 'Start treasure hunt session', usage: '/treasurestart', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'treasurehunt', category: 'rewards', description: 'Explore caves for gems and gold', usage: '/treasurehunt', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'treasuremission', category: 'rewards', description: 'Complete daily realm quests', usage: '/treasuremission', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'treasurechest', category: 'rewards', description: 'Open mystery royal treasure chests', usage: '/treasurechest', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'treasurelevel', category: 'rewards', description: 'View adventurer kingdom level', usage: '/treasurelevel', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'treasureinventory', category: 'rewards', description: 'View inventory items', usage: '/treasureinventory', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'treasureupgrade', category: 'rewards', description: 'Upgrade kingdom level and gear', usage: '/treasureupgrade', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'treasurebattle', category: 'rewards', description: 'Battle monsters for gold', usage: '/treasurebattle', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'treasuretop', category: 'rewards', description: 'View Treasure Kingdom leaderboard', usage: '/treasuretop', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Rob or Kill Strategy Game (7)
+  { command: 'rob', category: 'rewards', description: 'Execute a tactical heist', usage: '/rob', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'kill', category: 'rewards', description: 'Strategic tactical raid', usage: '/kill', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'robstatus', category: 'rewards', description: 'Check rob/kill status', usage: '/robstatus', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'robbalance', category: 'rewards', description: 'Check tactical wallet balance', usage: '/robbalance', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'robtop', category: 'rewards', description: 'View heist leaderboard', usage: '/robtop', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'robshop', category: 'rewards', description: 'Tactical upgrade shop', usage: '/robshop', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'robhelp', category: 'rewards', description: 'Rob or Kill guide', usage: '/robhelp', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+   // Cricket Tournament Management (5)
+   { command: 'cricket', category: 'rewards', description: 'Cricket tournament hub', usage: '/cricket', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+   { command: 'cricketmatch', category: 'rewards', description: 'Play virtual cricket match', usage: '/cricketmatch', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+   { command: 'cricketscore', category: 'rewards', description: 'View live cricket score', usage: '/cricketscore', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+   { command: 'crickettop', category: 'rewards', description: 'View cricket tournament leaderboard', usage: '/crickettop', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+   { command: 'crickethelp', category: 'rewards', description: 'Cricket tournament guide', usage: '/crickethelp', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Virtual Coin Economy (10)
+  { command: 'balance', category: 'utility', description: 'Check virtual coin wallet', usage: '/balance', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'coins', category: 'utility', description: 'Check coin balance', usage: '/coins', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'daily', category: 'utility', description: 'Claim daily login coins', usage: '/daily', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'weekly', category: 'utility', description: 'Claim weekly bonus coins', usage: '/weekly', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'claim', category: 'utility', description: 'Claim available rewards', usage: '/claim', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'coinshop', category: 'utility', description: 'Virtual coin item shop', usage: '/coinshop', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'transfer', category: 'utility', description: 'Transfer coins to another player', usage: '/transfer <user> <amount>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'coinhistory', category: 'utility', description: 'View coin transaction history', usage: '/coinhistory', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'richlist', category: 'utility', description: 'Global coin rich list', usage: '/richlist', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'economy', category: 'utility', description: 'Global virtual economy status', usage: '/economy', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Premium Subscription System (15)
+  { command: 'premium', category: 'utility', description: 'View premium membership status', usage: '/premium', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'subscribe', category: 'utility', description: 'Subscribe to VIP membership', usage: '/subscribe', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'plans', category: 'utility', description: 'View VIP subscription plans', usage: '/plans', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'myplan', category: 'utility', description: 'Check your current plan details', usage: '/myplan', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'premiumstatus', category: 'utility', description: 'Check premium activation status', usage: '/premiumstatus', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'premiumfeatures', category: 'utility', description: 'View exclusive VIP perks', usage: '/premiumfeatures', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'premiumusers', category: 'admin', description: 'List premium subscribers', usage: '/premiumusers', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'addpremium', category: 'admin', description: 'Grant VIP to user', usage: '/addpremium <user_id>', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'removepremium', category: 'admin', description: 'Revoke VIP from user', usage: '/removepremium <user_id>', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'premiumlist', category: 'admin', description: 'List active VIP members', usage: '/premiumlist', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'premiumstats', category: 'admin', description: 'View subscription analytics', usage: '/premiumstats', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'setprice', category: 'admin', description: 'Set subscription price', usage: '/setprice <tier> <amount>', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'setduration', category: 'admin', description: 'Set subscription duration', usage: '/setduration <tier> <days>', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'freepremium', category: 'admin', description: 'Grant free lifetime VIP', usage: '/freepremium <user_id>', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'premiumbroadcast', category: 'admin', description: 'Broadcast message to VIPs', usage: '/premiumbroadcast <msg>', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+
+  { command: 'calc', category: 'utility', description: 'Safe recursive math calculator (zero eval)', usage: '/calc <expression>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'scientific', category: 'utility', description: 'Scientific math (sin, cos, sqrt, log, pi, ^)', usage: '/scientific <expression>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'alive', category: 'utility', description: 'System uptime, DB ping & runtime health card', usage: '/alive', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
+  { command: 'donate', category: 'utility', description: 'Send an official Telegram Stars (XTR) support invoice', usage: '/donate [stars]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'stars', category: 'utility', description: 'View official Telegram Stars (XTR) summary & guide', usage: '/stars [amount]', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'autodelete', category: 'settings', description: '[Group Admin] Configure timed bot message auto-delete', usage: '/autodelete [on 5m | off | status]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'cleanup', category: 'group', description: '[Group Admin] Delete queued auto-delete messages now', usage: '/cleanup', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
 ] as const;
 
 export const ALL_BOT_COMMAND_NAMES: ReadonlySet<string> = new Set(
@@ -2392,6 +2584,124 @@ export const ALL_BOT_COMMAND_NAMES: ReadonlySet<string> = new Set(
 export const ADMIN_COMMAND_NAMES: ReadonlySet<string> = new Set(
   BOT_COMMAND_REGISTRY.filter((c) => c.access === 'admin').map((c) => c.command)
 );
+
+const OWNER_COMMAND_SET = new Set([
+  'ownerpanel',
+  'ownerinfo',
+  'ownerstats',
+  'botstats',
+  'broadcastowner',
+  'groupremove',
+  'groupblock',
+  'groupunblock',
+  'groupremoved',
+  'boardrestore',
+  'groupaudit',
+  'groupdelete',
+  'setpromo',
+  'getpromo',
+  'delpromo',
+  'setstart',
+  'getstart',
+  'promoon',
+  'promooff',
+  'promostats',
+  'campaign',
+  'campaignlist',
+  'campaignpause',
+  'campaignresume',
+  'addadmin',
+  'removeadmin',
+  'maintenance',
+  'backup',
+  'restart',
+  'clean',
+  'exportstats',
+]);
+
+const AI_COMMAND_SET = new Set([
+  'ai',
+  'ask',
+  'clearai',
+  'aichat',
+  'setpersona',
+  'chat',
+  'translate',
+  'tr',
+  'summarize',
+  'grammar',
+  'define',
+  'wiki',
+  'code',
+  'caption',
+  'story',
+]);
+
+const SETTINGS_COMMAND_SET = new Set([
+  'settings',
+  'autodelete',
+  'setwelcome',
+  'setgoodbye',
+  'setrules',
+  'setlanguage',
+  'settheme',
+  'setrankstyle',
+  'setprefix',
+  'greeting',
+  'welcome',
+  'goodbye',
+  'rules',
+  'groupbot',
+  'groupmode',
+  'quiet',
+  'chatty',
+  'reactions',
+  'checkins',
+  'tips',
+  'setclone',
+]);
+
+export function mapCommandTo10MenuCategory(spec: BotCommandSpec): MenuCategory10 {
+  if (OWNER_COMMAND_SET.has(spec.command)) return 'Owner';
+  if (AI_COMMAND_SET.has(spec.command)) return 'AI';
+  if (SETTINGS_COMMAND_SET.has(spec.command) || spec.category === 'settings') return 'Settings';
+  if (spec.category === 'music') return 'Music';
+  if (spec.category === 'video') return 'Video';
+  if (spec.category === 'sticker') return 'Sticker';
+  if (spec.category === 'ranking' || spec.category === 'rewards') return 'Ranking';
+  if (spec.category === 'admin' || spec.access === 'admin') return 'Admin';
+  if (
+    spec.category === 'group' ||
+    spec.category === 'channel' ||
+    spec.category === 'broadcast' ||
+    spec.access === 'group_admin'
+  ) {
+    return 'Group Management';
+  }
+  return 'Utility';
+}
+
+const VC_WORKER_DEPENDENT_COMMANDS = new Set([
+  'play',
+  'pause',
+  'resume',
+  'skip',
+  'volume',
+  'loop',
+  'shuffle',
+]);
+
+export function getCommandImplementationStatus(
+  spec: BotCommandSpec
+): 'live' | 'requires_voice_worker' | 'requires_admin_setup' {
+  if (
+    VC_WORKER_DEPENDENT_COMMANDS.has(spec.command) &&
+    !process.env.MUSIC_WORKER_URL?.trim()
+  ) {
+    return 'requires_voice_worker';
+  }
+  return 'live';
+}
 
 const PRIORITY_MENU_COMMANDS: ReadonlySet<string> = new Set([
   'rankings',

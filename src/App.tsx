@@ -47,6 +47,13 @@ import { AllFreeDashboardPage } from './pages/AllFreeDashboardPage';
 import { SystemHealthPage } from './pages/SystemHealthPage';
 import { AiAssistantPage } from './pages/AiAssistantPage';
 import { DatabaseHealthPage } from './pages/DatabaseHealthPage';
+import { MusicPage } from './pages/MusicPage';
+import { VideoCenterPage } from './pages/VideoCenterPage';
+import { StickerToolsPage } from './pages/StickerToolsPage';
+import { AutoDeleteMediaPage } from './pages/AutoDeleteMediaPage';
+import { DonationsPage } from './pages/DonationsPage';
+import { OwnerPanelPage } from './pages/OwnerPanelPage';
+import { SubscriptionPage } from './pages/SubscriptionPage';
 
 function parseLocation(): {
   route: RouteKey;
@@ -103,6 +110,13 @@ function parseLocation(): {
   if (path === '/help' || path === '/setup') {
     return { route: 'help', groupId: null, channelId: null };
   }
+  if (path === '/music') return { route: 'music', groupId: null, channelId: null };
+  if (path === '/video-center') return { route: 'video-center', groupId: null, channelId: null };
+  if (path === '/sticker-tools') return { route: 'sticker-tools', groupId: null, channelId: null };
+  if (path === '/auto-delete') return { route: 'auto-delete', groupId: null, channelId: null };
+  if (path === '/donations') return { route: 'donations', groupId: null, channelId: null };
+  if (path === '/subscriptions') return { route: 'subscriptions', groupId: null, channelId: null };
+  if (path === '/owner') return { route: 'owner-panel', groupId: null, channelId: null };
   if (path === '/admin') return { route: 'admin', groupId: null, channelId: null };
   if (path === '/login') return { route: 'login', groupId: null, channelId: null };
   if (path === '/signup') return { route: 'signup', groupId: null, channelId: null };
@@ -212,6 +226,20 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/settings';
     case 'help':
       return '/help';
+    case 'music':
+      return '/music';
+    case 'video-center':
+      return '/video-center';
+    case 'sticker-tools':
+      return '/sticker-tools';
+    case 'auto-delete':
+      return '/auto-delete';
+    case 'donations':
+      return '/donations';
+    case 'subscriptions':
+      return '/subscriptions';
+    case 'owner-panel':
+      return '/owner';
     case 'admin':
       return '/admin';
     case 'database-health':
@@ -229,6 +257,7 @@ const BREADCRUMBS: Record<RouteKey, string> = {
   home: 'Home',
   dashboard: 'User Dashboard',
   leaderboard: 'Global Leaderboard',
+  subscriptions: 'Kawaii Subscriptions & Pricing',
   top3: 'Top 3 Podium',
   top10: 'Top 10 Leaderboard',
   top20: 'Top 20 Leaderboard',
@@ -270,6 +299,12 @@ const BREADCRUMBS: Record<RouteKey, string> = {
   profile: 'User Profile & Notifications',
   settings: 'Account Settings',
   help: 'Help Center & Bot Setup',
+  music: 'Music Center & Voice Chat',
+  'video-center': 'Video Center',
+  'sticker-tools': 'Sticker Kang Tools',
+  'auto-delete': 'Auto-Delete & Media Tools',
+  donations: 'Telegram Stars & Donations',
+  'owner-panel': 'Owner Panel',
   admin: 'Admin Panel',
   'database-health': 'Database Health & Persistence',
   login: 'Sign In',
@@ -583,6 +618,19 @@ const AppShell: React.FC = () => {
             refreshing={refreshingIntegration}
             onRefresh={() => loadDashboard(true)}
             onOpenConnect={openConnect}
+          />
+        )}
+
+        {route === 'music' && <MusicPage onNavigateAuth={() => navigate('login')} />}
+        {route === 'video-center' && <VideoCenterPage onNavigateAuth={() => navigate('login')} />}
+        {route === 'sticker-tools' && <StickerToolsPage onNavigateAuth={() => navigate('login')} />}
+        {route === 'auto-delete' && <AutoDeleteMediaPage onNavigateAuth={() => navigate('login')} />}
+        {route === 'donations' && <DonationsPage onNavigateAuth={() => navigate('login')} />}
+        {route === 'subscriptions' && <SubscriptionPage onNavigateAuth={() => navigate('login')} />}
+        {route === 'owner-panel' && (
+          <OwnerPanelPage
+            onNavigateAuth={() => navigate('login')}
+            onNavigate={(r) => navigate(r)}
           />
         )}
 

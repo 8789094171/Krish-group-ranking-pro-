@@ -34,6 +34,13 @@ import {
 } from './telegram.ts';
 import { isMemberAllFree } from './free-permissions.ts';
 import { getOrCreateGroupSettings, recordDetectedTelegramDestination, syncGroupXpAndAchievements } from './platform.ts';
+import { enqueueAutoDeleteIfEnabled } from './auto-delete.ts';
+import {
+  handlePreCheckoutQueryUpdate,
+  handleSuccessfulPaymentMessage,
+  type TelegramPreCheckoutQuery,
+  type TelegramSuccessfulPayment,
+} from './telegram-stars.ts';
 export async function recordObservedGroupMember(params: {
   groupId: number;
   telegramChatId: string;
@@ -821,6 +828,7 @@ export async function recalculateAllGroupScores() {
 export interface TelegramWebhookUpdate {
   update_id: number;
   callback_query?: TelegramCallbackQuery;
+  pre_checkout_query?: TelegramPreCheckoutQuery;
   edited_message?: TelegramWebhookUpdate['message'];
   message?: {
     message_id: number;
@@ -832,6 +840,7 @@ export interface TelegramWebhookUpdate {
     document?: { file_id: string; file_name?: string; mime_type?: string };
     sticker?: { file_id: string };
     poll?: { id: string; question?: string };
+    successful_payment?: TelegramSuccessfulPayment;
     forward_from?: { id: number };
     forward_from_chat?: { id: number };
     forward_origin?: Record<string, unknown>;
@@ -1155,6 +1164,18 @@ export async function processTelegramWebhookUpdate(
   console.log(
     `[Telegram Update] Incoming update_id=${update.update_id} keys=${Object.keys(update).filter((k) => k !== 'update_id').join(',')}`
   );
+
+  if (update.pre_checkout_query) {
+    return await handlePreCheckoutQueryUpdate(update.pre_checkout_query);
+  }
+
+  if (update.message?.successful_payment) {
+    return await handleSuccessfulPaymentMessage({
+      chatId: update.message.chat.id,
+      from: update.message.from,
+      payment: update.message.successful_payment,
+    });
+  }
 
   // Route all interactive inline button callbacks (leaderboard pagination, broadcast controls, group settings, menus)
   if (update.callback_query) {
@@ -1520,22 +1541,25 @@ export async function processTelegramWebhookUpdate(
     const periods = getPeriodKeys(eventTime);
     const actorHash = hashTelegramActorId(cm.new_chat_member.user.id);
 
-    await db.insert(activityEvents).values({
-      groupId: group.id,
-      telegramChatId: chatId,
-      telegramUpdateId: update.update_id,
-      telegramMessageId: null,
-      actorHash,
-      eventType,
-      contentLength: 0,
-      pointsAwarded: points.toFixed(2),
-      isAccepted: true,
-      rejectionReason: null,
-      eventDate: periods.scoreDate,
-      eventWeek: periods.scoreWeek,
-      eventMonth: periods.scoreMonth,
-      eventTimestamp: eventTime,
-    });
+    await db
+      .insert(activityEvents)
+      .values({
+        groupId: group.id,
+        telegramChatId: chatId,
+        telegramUpdateId: update.update_id,
+        telegramMessageId: null,
+        actorHash,
+        eventType,
+        contentLength: 0,
+        pointsAwarded: points.toFixed(2),
+        isAccepted: true,
+        rejectionReason: null,
+        eventDate: periods.scoreDate,
+        eventWeek: periods.scoreWeek,
+        eventMonth: periods.scoreMonth,
+        eventTimestamp: eventTime,
+      })
+      .onConflictDoNothing({ target: activityEvents.telegramUpdateId });
 
     const nextMemberCount = Math.max(0, group.memberCount + (isNowIn ? 1 : -1));
     await db
@@ -1664,22 +1688,25 @@ export async function processTelegramWebhookUpdate(
         });
       }
 
-      await db.insert(activityEvents).values({
-        groupId: group.id,
-        telegramChatId: chatId,
-        telegramUpdateId: update.update_id,
-        telegramMessageId: msg.message_id,
-        actorHash: hashTelegramActorId(firstHuman.id),
-        eventType: 'member_join',
-        contentLength: 0,
-        pointsAwarded: totalPoints.toFixed(2),
-        isAccepted: true,
-        rejectionReason: null,
-        eventDate: periods.scoreDate,
-        eventWeek: periods.scoreWeek,
-        eventMonth: periods.scoreMonth,
-        eventTimestamp: eventTime,
-      });
+      await db
+        .insert(activityEvents)
+        .values({
+          groupId: group.id,
+          telegramChatId: chatId,
+          telegramUpdateId: update.update_id,
+          telegramMessageId: msg.message_id,
+          actorHash: hashTelegramActorId(firstHuman.id),
+          eventType: 'member_join',
+          contentLength: 0,
+          pointsAwarded: totalPoints.toFixed(2),
+          isAccepted: true,
+          rejectionReason: null,
+          eventDate: periods.scoreDate,
+          eventWeek: periods.scoreWeek,
+          eventMonth: periods.scoreMonth,
+          eventTimestamp: eventTime,
+        })
+        .onConflictDoNothing({ target: activityEvents.telegramUpdateId });
 
       if (!options?.deferAggregateRecompute) {
         await recomputeGroupAggregates(group.id, periods, rules);
@@ -1709,22 +1736,25 @@ export async function processTelegramWebhookUpdate(
         incrementMessages: false,
       });
 
-      await db.insert(activityEvents).values({
-        groupId: group.id,
-        telegramChatId: chatId,
-        telegramUpdateId: update.update_id,
-        telegramMessageId: msg.message_id,
-        actorHash: hashTelegramActorId(msg.left_chat_member.id),
-        eventType: 'member_leave',
-        contentLength: 0,
-        pointsAwarded: rules.memberLeavePenalty.toFixed(2),
-        isAccepted: true,
-        rejectionReason: null,
-        eventDate: periods.scoreDate,
-        eventWeek: periods.scoreWeek,
-        eventMonth: periods.scoreMonth,
-        eventTimestamp: eventTime,
-      });
+      await db
+        .insert(activityEvents)
+        .values({
+          groupId: group.id,
+          telegramChatId: chatId,
+          telegramUpdateId: update.update_id,
+          telegramMessageId: msg.message_id,
+          actorHash: hashTelegramActorId(msg.left_chat_member.id),
+          eventType: 'member_leave',
+          contentLength: 0,
+          pointsAwarded: rules.memberLeavePenalty.toFixed(2),
+          isAccepted: true,
+          rejectionReason: null,
+          eventDate: periods.scoreDate,
+          eventWeek: periods.scoreWeek,
+          eventMonth: periods.scoreMonth,
+          eventTimestamp: eventTime,
+        })
+        .onConflictDoNothing({ target: activityEvents.telegramUpdateId });
 
       if (!options?.deferAggregateRecompute) {
         await recomputeGroupAggregates(group.id, periods, rules);
@@ -1777,6 +1807,18 @@ export async function processTelegramWebhookUpdate(
     if (protection.blocked) {
       isAccepted = false;
       rejectionReason = protection.reason || 'moderation_blocked';
+    } else if (
+      msg.message_id &&
+      Boolean(msg.photo?.length || msg.video || msg.document || msg.sticker)
+    ) {
+      const ctx = getActiveBotContext();
+      await enqueueAutoDeleteIfEnabled({
+        groupId: group.id,
+        telegramChatId: chatId,
+        telegramMessageId: msg.message_id,
+        kind: 'media',
+        botId: ctx?.isClone ? ctx.botId : null,
+      });
     }
 
     // Group-level Anti-Flood protection (sliding burst window)
@@ -1855,22 +1897,25 @@ export async function processTelegramWebhookUpdate(
 
     const pointsAwarded = isAccepted ? rules.messagePoints : 0;
 
-    await db.insert(activityEvents).values({
-      groupId: group.id,
-      telegramChatId: chatId,
-      telegramUpdateId: update.update_id,
-      telegramMessageId: msg.message_id,
-      actorHash,
-      eventType: 'message',
-      contentLength,
-      pointsAwarded: pointsAwarded.toFixed(2),
-      isAccepted,
-      rejectionReason,
-      eventDate: periods.scoreDate,
-      eventWeek: periods.scoreWeek,
-      eventMonth: periods.scoreMonth,
-      eventTimestamp: eventTime,
-    });
+    await db
+      .insert(activityEvents)
+      .values({
+        groupId: group.id,
+        telegramChatId: chatId,
+        telegramUpdateId: update.update_id,
+        telegramMessageId: msg.message_id,
+        actorHash,
+        eventType: 'message',
+        contentLength,
+        pointsAwarded: pointsAwarded.toFixed(2),
+        isAccepted,
+        rejectionReason,
+        eventDate: periods.scoreDate,
+        eventWeek: periods.scoreWeek,
+        eventMonth: periods.scoreMonth,
+        eventTimestamp: eventTime,
+      })
+      .onConflictDoNothing({ target: activityEvents.telegramUpdateId });
 
     if (msg.chat.title && msg.chat.title !== group.title) {
       await db
