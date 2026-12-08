@@ -44,6 +44,7 @@ export const BROADCAST_COMMAND_NAMES = new Set([
   'gcast',
   'gstats',
   'cbroadcast',
+  'channelbroadcast',
   'ccast',
   'cstats',
   'groups',
@@ -809,9 +810,12 @@ export async function handleAdminBroadcastCommand(params: {
       case 'gbroadcast':
       case 'gcast':
       case 'cbroadcast':
+      case 'channelbroadcast':
       case 'ccast': {
         const targetType: BroadcastTargetType =
-          command === 'cbroadcast' || command === 'ccast' ? 'channel' : 'group';
+          command === 'cbroadcast' || command === 'channelbroadcast' || command === 'ccast'
+            ? 'channel'
+            : 'group';
 
         const parsedPayload = parseBroadcastCommandPayload(rawArgsText);
         if (parsedPayload.parseError) {

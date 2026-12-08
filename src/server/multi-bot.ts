@@ -39,9 +39,11 @@ const TOKEN_FORMAT_REGEX = /^\d{6,16}:[A-Za-z0-9_-]{25,80}$/;
 
 export const CLONE_BOT_COMMAND_NAMES = new Set([
   'addbot',
+  'clonebot',
   'mybots',
   'clones',
   'cloneinfo',
+  'clonestatus',
   'setclone',
   'removeclone',
   'clonehelp',
@@ -1568,6 +1570,19 @@ export async function handleCloneBotCommand(params: {
         break;
       }
 
+      case 'clonebot':
+        if (!rawArgsText.trim()) {
+          replyText = [
+            '<b>KRISH GROUP RANKING PRO — Clone Bot Studio</b>',
+            '',
+            '• <code>/addbot &lt;bot_token&gt;</code> — Connect a new @BotFather bot (Private DM only)',
+            '• <code>/clonestatus [bot_id]</code> — Check live runtime, health &amp; delivery status',
+            '• <code>/mybots</code> · <code>/clones</code> — List all connected bots',
+            '• <code>/setclone &lt;id|@user&gt;</code> · <code>/removeclone &lt;id|@user&gt;</code>',
+          ].join('\n');
+          break;
+        }
+      // falls through to addbot when token provided
       case 'addbot': {
         // Security: NEVER accept bot tokens in public group chats
         if (!isPrivateChat) {
@@ -1715,6 +1730,7 @@ export async function handleCloneBotCommand(params: {
       }
 
       case 'cloneinfo':
+      case 'clonestatus':
       case 'clonestats': {
         const bots = await listBotsForActor(botActor);
         const query = (args[0] || '').trim().replace(/^@/, '').toLowerCase();
@@ -1739,7 +1755,7 @@ export async function handleCloneBotCommand(params: {
           break;
         }
 
-        if (command === 'cloneinfo') {
+        if (command === 'cloneinfo' || command === 'clonestatus') {
           replyText = [
             `<b>Bot Profile — ${escapeHtml(detail.bot.displayName)}</b>`,
             '',

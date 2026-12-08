@@ -126,12 +126,15 @@ import { registerUltraProRoutes } from './src/server/ultra-pro-routes.ts';
 import { registerMusicRoutes } from './src/server/music-vc.ts';
 import { registerVideoRoutes } from './src/server/video-system.ts';
 import { registerStickerRoutes } from './src/server/sticker-kang.ts';
+import { registerPicWorkRoutes } from './src/server/pic-work-bot.ts';
 import { registerStarsRoutes } from './src/server/telegram-stars.ts';
 import {
   registerAutoDeleteRoutes,
   startAutoDeleteScheduler,
   stopAutoDeleteScheduler,
 } from './src/server/auto-delete.ts';
+import { registerMessageControlRoutes } from './src/server/message-control-routes.ts';
+import { recordPendingMigrations } from './src/db/migrations.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -148,7 +151,8 @@ app.use((req, res, next) => {
       req.path === '/api/broadcast/upload' ||
       req.path === '/api/music/tracks/upload' ||
       req.path === '/api/videos/upload' ||
-      req.path === '/api/stickers/kang-upload')
+      req.path === '/api/stickers/kang-upload' ||
+      req.path === '/api/picwork/process')
   ) {
     next();
     return;
@@ -2474,8 +2478,10 @@ registerUltraProRoutes(app);
 registerMusicRoutes(app);
 registerVideoRoutes(app);
 registerStickerRoutes(app);
+registerPicWorkRoutes(app);
 registerStarsRoutes(app);
 registerAutoDeleteRoutes(app);
+registerMessageControlRoutes(app);
 
 // ============================================================
 // Static Assets / Vite Dev Server Middleware
@@ -2483,6 +2489,7 @@ registerAutoDeleteRoutes(app);
 
 async function startServer() {
   await ensureDatabaseTables();
+  await recordPendingMigrations().catch(() => {});
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

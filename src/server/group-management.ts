@@ -683,6 +683,21 @@ export async function handleGroupManagementUpgradeCommand(params: {
           .update(groupSettings)
           .set({ antiLinkEnabled: enabled, updatedAt: new Date() })
           .where(eq(groupSettings.groupId, group.id));
+        const { updateGroupMessagePolicy, logModerationAction } = await import('./message-retention.ts');
+        await updateGroupMessagePolicy({
+          groupId: group.id,
+          telegramChatId: String(chatId),
+          patch: { antiLinkEnabled: enabled, cleanLinks: enabled },
+          updatedByTelegramId: message.from?.id ? String(message.from.id) : null,
+        });
+        await logModerationAction({
+          groupId: group.id,
+          telegramChatId: String(chatId),
+          action: enabled ? 'antilink_on' : 'antilink_off',
+          actorTelegramId: message.from?.id ? String(message.from.id) : null,
+          actorName: message.from?.first_name || 'Admin',
+          reason: `Telegram /antilink ${enabled ? 'on' : 'off'}`,
+        });
 
         replyText = enabled
           ? '🛡️ <b>Anti-Link Enabled</b>\nLinks posted by non-admin members will be automatically deleted (admins are exempt).'

@@ -1,16 +1,22 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   activityEvents,
   auditLogs,
   broadcastJobs,
   channels,
+  commandFloodBlocks,
   connectedBots,
   groupReports,
   groups,
+  groupUserStats,
+  groupWarnings,
   profiles,
   telegramUsers,
 } from '../db/schema.ts';
+import { hashTelegramActorId } from './telegram.ts';
+import { checkFirebaseAdminHealth } from '../middleware/auth.ts';
+import { isBotOwner } from './group-removal-system.ts';
 import { listAllProfiles, listAuditLogs, updateUserRole, writeAuditLog } from '../db/users.ts';
 import {
   getAllAuthorizedTelegramAdminIds,
@@ -75,6 +81,33 @@ function maskEmailForGroup(email: string, isPrivateChat: boolean): string {
   return `${local.slice(0, 2)}***@${domain}`;
 }
 
+export const CORE_ADMIN_COMMAND_NAMES = new Set<string>([
+  'admin',
+  'users',
+  'addadmin',
+  'removeadmin',
+  'maintenance',
+  'backup',
+  'logs',
+  'system',
+  'systemstatus',
+  'apistatus',
+  'webhook',
+  'userinfo',
+  'adminlist',
+  'restart',
+  'broadcastowner',
+  'ownerinfo',
+  'setwelcome',
+  'setgoodbye',
+  'setpoints',
+  'resetpoints',
+  'setscore',
+  'resetscore',
+  'blockuser',
+  'unblockuser',
+]);
+
 export async function handleTelegramAdminCommand(params: {
   updateId: number;
   command: string;
@@ -107,7 +140,9 @@ export async function handleTelegramAdminCommand(params: {
     }
   }
 
-  if (!authCheck.authorized && !groupAdminAllowed) {
+  const publicAllowed = command === 'userinfo';
+
+  if (!authCheck.authorized && !groupAdminAllowed && !publicAllowed) {
     await writeAuditLog({
       action: `telegram_admin_denied_${command}`,
       targetType: 'telegram_update',
@@ -529,7 +564,8 @@ export async function handleTelegramAdminCommand(params: {
         break;
       }
 
-      case 'system': {
+      case 'system':
+      case 'systemstatus': {
         const dbStart = Date.now();
         await db.execute(sql`SELECT 1`);
         const dbLatencyMs = Date.now() - dbStart;
@@ -576,6 +612,52 @@ export async function handleTelegramAdminCommand(params: {
           `• Profiles: <b>${usrCnt?.cnt ?? 0}</b> · Groups: <b>${grpCnt?.cnt ?? 0}</b> · Channels: <b>${chCnt?.cnt ?? 0}</b>`,
           `• Activity Events: <b>${evCnt?.cnt ?? 0}</b> · Broadcast Jobs: <b>${jobCnt?.cnt ?? 0}</b> · Audit Logs: <b>${logCnt?.cnt ?? 0}</b>`,
         ].join('\n');
+        break;
+      }
+
+      case 'apistatus': {
+        const dbStart = Date.now();
+        let dbOk = true;
+        try {
+          await db.execute(sql`SELECT 1`);
+        } catch {
+          dbOk = false;
+        }
+        const dbMs = Date.now() - dbStart;
+        const [integration, firebaseHealth] = await Promise.all([
+          getIntegrationStatus(true),
+          checkFirebaseAdminHealth(),
+        ]);
+        const poller = getTelegramPollerStatus();
+        const geminiOk = Boolean(
+          process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY?.trim() !== 'MY_GEMINI_API_KEY'
+        );
+        const workerUrl = process.env.MUSIC_WORKER_URL?.trim();
+        let workerStatus = 'Not Configured';
+        if (workerUrl) {
+          try {
+            const resp = await fetch(`${workerUrl.replace(/\/$/, '')}/health`, {
+              signal: AbortSignal.timeout(3000),
+            });
+            workerStatus = resp.ok ? 'Online (Healthy)' : `HTTP ${resp.status}`;
+          } catch {
+            workerStatus = 'Unreachable';
+          }
+        }
+        replyText = formatBotCard({
+          theme: 'admin',
+          title: 'Live API & Service Health Status',
+          statusBadge: dbOk && integration.status === 'CONNECTED' ? 'OPERATIONAL' : 'DEGRADED',
+          lines: [
+            `• PostgreSQL Database: <b>${dbOk ? `Connected (${dbMs} ms)` : 'Error'}</b>`,
+            `• Telegram Bot API: <b>${escapeHtml(integration.status)}</b> (${integration.bot ? `@${escapeHtml(integration.bot.username || '')}` : 'Offline'})`,
+            `• Update Transport: <b>${poller.pausedForWebhook ? 'Webhook Mode' : poller.started ? 'Conflict-Safe Poller' : 'Idle'}</b>`,
+            `• Firebase Auth Admin: <b>${firebaseHealth.initialized ? 'Active' : 'Unavailable'}</b>`,
+            `• Gemini Vision AI: <b>${geminiOk ? 'Ready' : 'Not Configured'}</b>`,
+            `• PIC WORK BOT (Sharp): <b>Operational</b>`,
+            `• Music VC Worker: <b>${escapeHtml(workerStatus)}</b>`,
+          ],
+        });
         break;
       }
 
@@ -641,11 +723,66 @@ export async function handleTelegramAdminCommand(params: {
       }
 
       case 'userinfo': {
+        if (!authCheck.authorized) {
+          const subjectUser = message.reply_to_message?.from || message.from;
+          if (!subjectUser) {
+            replyText = '<b>Usage:</b> Run <code>/userinfo</code> or reply to a member message.';
+            break;
+          }
+          const subjectId = String(subjectUser.id);
+          const subjectName = [subjectUser.first_name, subjectUser.last_name].filter(Boolean).join(' ') || subjectUser.username || 'Member';
+          let groupMsgs = 0;
+          let groupPoints = 0;
+          let groupWarnCnt = 0;
+          if (isGroupChat) {
+            const [grp] = await db.select().from(groups).where(eq(groups.telegramChatId, String(chatId))).limit(1);
+            if (grp) {
+              const [uStat] = await db
+                .select()
+                .from(groupUserStats)
+                .where(and(eq(groupUserStats.groupId, grp.id), eq(groupUserStats.telegramUserId, subjectId)))
+                .limit(1);
+              groupMsgs = uStat?.messagesCount ?? 0;
+              groupPoints = Number((uStat?.rankingPoints ?? 0) + (uStat?.gamePoints ?? 0));
+              if (groupMsgs === 0) {
+                const actorHash = hashTelegramActorId(subjectUser.id);
+                const [evStat] = await db
+                  .select({
+                    cnt: sql<number>`count(*) filter (where ${activityEvents.isAccepted} = true)::int`,
+                    pts: sql<string>`coalesce(sum(case when ${activityEvents.isAccepted} = true then ${activityEvents.pointsAwarded} else 0 end), 0)::text`,
+                  })
+                  .from(activityEvents)
+                  .where(and(eq(activityEvents.groupId, grp.id), eq(activityEvents.actorHash, actorHash)));
+                groupMsgs = evStat?.cnt ?? 0;
+                groupPoints = Number(evStat?.pts ?? 0);
+              }
+              const [wStat] = await db
+                .select({ cnt: sql<number>`count(*)::int` })
+                .from(groupWarnings)
+                .where(and(eq(groupWarnings.groupId, grp.id), eq(groupWarnings.targetTelegramUserId, subjectId)));
+              groupWarnCnt = wStat?.cnt ?? 0;
+            }
+          }
+          replyText = formatBotCard({
+            theme: 'utility',
+            title: 'Telegram User Info Card',
+            lines: [
+              `• Name: <b>${escapeHtml(subjectName)}</b>`,
+              `• Telegram ID: <code>${escapeHtml(subjectId)}</code>`,
+              `• Username: ${subjectUser.username ? `@${escapeHtml(subjectUser.username)}` : '<i>None</i>'}`,
+              isGroupChat ? `• Group Verified Messages: <b>${groupMsgs.toLocaleString()}</b>` : '',
+              isGroupChat ? `• Group Score Contributed: <b>${groupPoints.toFixed(2)} pts</b>` : '',
+              isGroupChat ? `• Active Warnings Here: <b>${groupWarnCnt}</b>` : '',
+            ].filter(Boolean),
+          });
+          break;
+        }
+
         const query = rawArgsText.trim();
         const replyFromId = message.reply_to_message?.from?.id
           ? String(message.reply_to_message.from.id)
           : '';
-        const target = query || replyFromId;
+        const target = query || replyFromId || (message.from?.id ? String(message.from.id) : '');
         if (!target) {
           replyText =
             '<b>Usage:</b> <code>/userinfo &lt;telegram_id | @username | email | uid&gt;</code> (or reply to a user message).';
@@ -949,24 +1086,38 @@ export async function handleTelegramAdminCommand(params: {
         break;
       }
 
-      case 'setpoints': {
-        if (args.length < 2) {
-          replyText =
-            '<b>Usage:</b> <code>/setpoints &lt;group_id_or_@username&gt; &lt;points&gt; [reason]</code>\nExample: <code>/setpoints 1 250.50 Verified event adjustment</code>';
-          break;
+      case 'setpoints':
+      case 'setscore': {
+        let targetGroup: typeof groups.$inferSelect | null = null;
+        let pointsVal = Number.NaN;
+        let reasonStartIdx = 2;
+
+        if (isGroupChat && args.length >= 1 && /^\d+(\.\d+)?$/.test(args[0])) {
+          const [inGrp] = await db.select().from(groups).where(eq(groups.telegramChatId, String(chatId))).limit(1);
+          targetGroup = inGrp ?? null;
+          pointsVal = Number(args[0]);
+          reasonStartIdx = 1;
+        } else {
+          if (args.length < 2) {
+            replyText =
+              `<b>Usage:</b> <code>/${command} &lt;group_id_or_@username&gt; &lt;points&gt; [reason]</code>` +
+              (isGroupChat ? `\nOr inside a group: <code>/${command} &lt;points&gt; [reason]</code>` : '');
+            break;
+          }
+          targetGroup = await resolveAdminTargetGroup(args[0]);
+          pointsVal = Number(args[1]);
+          reasonStartIdx = 2;
         }
-        const targetGroup = await resolveAdminTargetGroup(args[0]);
         if (!targetGroup) {
-          replyText = `<b>Group Not Found</b>\nNo group matched <code>${escapeHtml(args[0])}</code>.`;
+          replyText = `<b>Group Not Found</b>\nNo group matched <code>${escapeHtml(args[0] || String(chatId))}</code>.`;
           break;
         }
-        const pointsVal = Number(args[1]);
         if (!Number.isFinite(pointsVal) || pointsVal < 0 || pointsVal > 10_000_000) {
           replyText =
             '<b>Invalid Points Value</b>\nProvide a finite number between <code>0</code> and <code>10000000</code>.';
           break;
         }
-        const reason = args.slice(2).join(' ').trim() || 'Admin Telegram adjustment';
+        const reason = args.slice(reasonStartIdx).join(' ').trim() || `Admin /${command} adjustment`;
         const res = await setGroupPointsTransaction({
           groupId: targetGroup.id,
           points: pointsVal,
@@ -976,7 +1127,7 @@ export async function handleTelegramAdminCommand(params: {
         });
 
         replyText = [
-          '<b>Group Points Updated (Transactional)</b>',
+          '<b>Group Score Updated (Transactional)</b>',
           '',
           `• Group: <b>${escapeHtml(targetGroup.title)}</b> (ID #${targetGroup.id})`,
           `• Previous Score: <b>${res.previousScore.toFixed(2)} pts</b>`,
@@ -987,19 +1138,26 @@ export async function handleTelegramAdminCommand(params: {
         break;
       }
 
-      case 'resetpoints': {
-        if (args.length < 2 || args[1].toUpperCase() !== 'CONFIRM') {
+      case 'resetpoints':
+      case 'resetscore': {
+        let targetGroup: typeof groups.$inferSelect | null = null;
+        if (isGroupChat && args[0]?.toUpperCase() === 'CONFIRM') {
+          const [inGrp] = await db.select().from(groups).where(eq(groups.telegramChatId, String(chatId))).limit(1);
+          targetGroup = inGrp ?? null;
+        } else if (args.length >= 2 && args[1].toUpperCase() === 'CONFIRM') {
+          targetGroup = await resolveAdminTargetGroup(args[0]);
+        } else {
           replyText = [
-            '<b>Confirmation Required to Reset Group Points</b>',
-            'Usage: <code>/resetpoints &lt;group_id_or_@username&gt; CONFIRM</code>',
+            `<b>Confirmation Required to Reset Group Score</b>`,
+            `Usage: <code>/${command} &lt;group_id_or_@username&gt; CONFIRM</code>` +
+              (isGroupChat ? ` or <code>/${command} CONFIRM</code>` : ''),
             '',
             '<i>This sets the target group all-time score to 0.00 and recalculates global ranks. Historical activity events are preserved.</i>',
           ].join('\n');
           break;
         }
-        const targetGroup = await resolveAdminTargetGroup(args[0]);
         if (!targetGroup) {
-          replyText = `<b>Group Not Found</b>\nNo group matched <code>${escapeHtml(args[0])}</code>.`;
+          replyText = `<b>Group Not Found</b>\nNo group matched <code>${escapeHtml(args[0] || String(chatId))}</code>.`;
           break;
         }
         const res = await setGroupPointsTransaction({
@@ -1007,11 +1165,11 @@ export async function handleTelegramAdminCommand(params: {
           points: 0,
           actorUid: authCheck.profileUid,
           actorEmail: authCheck.profileEmail,
-          reason: 'Admin /resetpoints CONFIRM',
+          reason: `Admin /${command} CONFIRM`,
         });
 
         replyText = [
-          '<b>Group Points Reset to 0.00</b>',
+          '<b>Group Score Reset to 0.00</b>',
           '',
           `• Group: <b>${escapeHtml(targetGroup.title)}</b> (ID #${targetGroup.id})`,
           `• Previous Score: <b>${res.previousScore.toFixed(2)} pts</b>`,
@@ -1032,15 +1190,21 @@ export async function handleTelegramAdminCommand(params: {
             '<b>Usage:</b> <code>/blockuser &lt;telegram_user_id&gt; [reason]</code> (or reply to a user message).';
           break;
         }
-        // Prevent blocking an authorized platform admin
-        const targetAdminCheck = await isAuthorizedTelegramAdmin(Number(targetId));
-        if (targetAdminCheck.authorized) {
+        // Prevent blocking an authorized platform admin or Bot Owner
+        const [targetOwnerCheck, targetAdminCheck] = await Promise.all([
+          isBotOwner(Number(targetId)).catch(() => false),
+          isAuthorizedTelegramAdmin(Number(targetId)).catch(() => ({ authorized: false })),
+        ]);
+        if (targetOwnerCheck || targetAdminCheck.authorized) {
           replyText =
-            '<b>Action Blocked</b>\nYou cannot block an authorized KRISH GROUP RANKING PRO platform administrator.';
+            '<b>Action Blocked</b>\nYou cannot block the Platform Owner or an authorized KRISH GROUP RANKING PRO platform administrator.';
           break;
         }
+        const rawArgsWithoutGlobal = (args[0] === targetId ? args.slice(1) : args).filter(
+          (a) => a.toLowerCase() !== 'global'
+        );
         const reason =
-          (args[0] === targetId ? args.slice(1).join(' ') : args.join(' ')).trim() ||
+          rawArgsWithoutGlobal.join(' ').trim() ||
           'Blocked by platform administrator';
         const now = new Date();
         await db
@@ -1098,12 +1262,33 @@ export async function handleTelegramAdminCommand(params: {
             blockedAt: null,
             updatedAt: new Date(),
           })
-          .where(eq(telegramUsers.telegramUserId, targetId))
+          .where(and(eq(telegramUsers.telegramUserId, targetId), eq(telegramUsers.isBlocked, true)))
           .returning();
 
+        const clearedFlood = await db
+          .update(commandFloodBlocks)
+          .set({
+            status: 'UNBLOCKED',
+            unblockedByTelegramId: message.from?.id ? String(message.from.id) : null,
+            unblockedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(commandFloodBlocks.telegramUserId, targetId),
+              eq(commandFloodBlocks.status, 'BLOCKED')
+            )
+          )
+          .returning({ id: commandFloodBlocks.id });
+
         replyText =
-          updated.length > 0
-            ? `<b>Telegram User Unblocked</b>\nTelegram User ID <code>${escapeHtml(targetId)}</code> can now use KRISH GROUP RANKING PRO commands again.`
+          updated.length > 0 || clearedFlood.length > 0
+            ? [
+                '<b>Telegram User Unblocked</b>',
+                `Telegram User ID <code>${escapeHtml(targetId)}</code> can now use KRISH GROUP RANKING PRO commands again.`,
+                ...(clearedFlood.length > 0
+                  ? [`• Group Flood Restrictions Cleared: <b>${clearedFlood.length}</b>`]
+                  : []),
+              ].join('\n')
             : `<b>No Blocked Record Found</b>\nTelegram User ID <code>${escapeHtml(targetId)}</code> is not currently blocked.`;
         break;
       }

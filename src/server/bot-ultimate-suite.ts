@@ -592,10 +592,29 @@ export async function handleUltimateSuiteCommand(params: {
           break;
         }
         await upsertSecurityConfig(chatId, grp?.id ?? null, { slowmodeSeconds: secs });
+        const { setTelegramChatSlowMode } = await import('./telegram.ts');
+        const { updateGroupMessagePolicy, logModerationAction } = await import('./message-retention.ts');
+        const tgSlowRes = await setTelegramChatSlowMode({ chatId, seconds: secs });
+        if (grp) {
+          await updateGroupMessagePolicy({
+            groupId: grp.id,
+            telegramChatId: String(chatId),
+            patch: { slowModeSeconds: secs },
+            updatedByTelegramId: String(from.id),
+          });
+          await logModerationAction({
+            groupId: grp.id,
+            telegramChatId: String(chatId),
+            action: 'slowmode_updated',
+            actorTelegramId: String(from.id),
+            actorName: senderName,
+            reason: `Slowmode set to ${secs}s (Telegram native sync: ${tgSlowRes.ok ? 'OK' : tgSlowRes.error || 'fallback'})`,
+          });
+        }
         replyText =
           secs === 0
-            ? `${goldHeader('SLOWMODE DISABLED')}\n✅ Bot-enforced slowmode has been turned <b>OFF</b>.`
-            : `${goldHeader('BOT SLOWMODE ENABLED')}\n⏱️ Non-admin members must wait <b>${secs}s</b> between messages (enforced automatically by bot).`;
+            ? `${goldHeader('SLOWMODE DISABLED')}\n✅ Slowmode has been turned <b>OFF</b> (Telegram API &amp; Bot policy synced).`
+            : `${goldHeader('SLOWMODE ENABLED')}\n⏱️ Members must wait <b>${secs}s</b> between messages.\n• Telegram Slow Mode Sync: <b>${tgSlowRes.ok ? 'Active' : 'Bot-enforced fallback (' + escapeHtml(tgSlowRes.error || 'restricted') + ')'}</b>`;
         break;
       }
 

@@ -1,3 +1,8 @@
+import { sql } from 'drizzle-orm';
+import { db } from '../db/index.ts';
+import { tgUserProfiles } from '../db/schema.ts';
+import { isAuthorizedTelegramAdmin } from './broadcast.ts';
+import { isBotOwner } from './group-removal-system.ts';
 import { sendTelegramMessage, sendTelegramChatAction } from './telegram.ts';
 import { escapeHtml } from './bot-leaderboard.ts';
 import type { BroadcastCommandMessage as TelegramMessage } from './broadcast-commands.ts';
@@ -32,19 +37,12 @@ export const ULTIMATE_GAMING_ECONOMY_COMMANDS = new Set([
   'setcoins',
   'coinsettings',
   'coinreport',
-  // Virtual Coin Economy
-  'balance',
+  // Virtual Coin Economy Extras (balance/claim/transfer/richlist/premium handled by PostgreSQL bot-ultimate-economy)
   'coins',
-  'daily',
-  'weekly',
-  'claim',
   'coinshop',
-  'transfer',
   'coinhistory',
-  'richlist',
   'economy',
-  // Premium Subscription
-  'premium',
+  // Premium Subscription Info & Admin
   'subscribe',
   'plans',
   'myplan',
@@ -130,6 +128,38 @@ export async function handleUltimateGamingEconomyCommand(params: {
 
   if (!ULTIMATE_GAMING_ECONOMY_COMMANDS.has(cmd)) {
     return { handled: false, command: cmd, reason: 'not_gaming_economy_command' };
+  }
+
+  const ADMIN_ONLY_ECONOMY_CMDS = new Set([
+    'addcoins',
+    'removecoins',
+    'setcoins',
+    'setguardchance',
+    'setrobchance',
+    'setpenalty',
+    'addpremium',
+    'removepremium',
+    'freepremium',
+    'premiumbroadcast',
+    'setprice',
+    'setduration',
+  ]);
+  if (ADMIN_ONLY_ECONOMY_CMDS.has(cmd)) {
+    const [ownerOk, adminRes] = await Promise.all([
+      from?.id ? isBotOwner(from.id, from.username).catch(() => false) : Promise.resolve(false),
+      from?.id
+        ? isAuthorizedTelegramAdmin(from.id, from.username).catch(() => ({ authorized: false }))
+        : Promise.resolve({ authorized: false }),
+    ]);
+    if (!ownerOk && !adminRes.authorized) {
+      await sendTelegramMessage({
+        chatId,
+        replyToMessageId: messageId,
+        parseMode: 'HTML',
+        text: `<blockquote><b>Permission Denied</b>\nOnly authorized platform administrators can run <code>/${escapeHtml(cmd)}</code>.</blockquote>`,
+      });
+      return { handled: true, command: cmd, reason: 'gaming_economy_admin_denied' };
+    }
   }
 
   await sendTelegramChatAction({ chatId, action: 'typing' });
@@ -512,6 +542,13 @@ export async function handleUltimateGamingEconomyCommand(params: {
     }
 
     case 'coinreport': {
+      const [agg] = await db
+        .select({
+          totalWallets: sql<number>`count(*)::int`,
+          totalCoins: sql<string>`coalesce(sum(${tgUserProfiles.coins}), 0)::text`,
+        })
+        .from(tgUserProfiles);
+      const totalCoinsFormatted = Number(agg?.totalCoins ?? 0).toLocaleString();
       await sendTelegramMessage({
         chatId,
         replyToMessageId: messageId,
@@ -520,9 +557,9 @@ export async function handleUltimateGamingEconomyCommand(params: {
           '<blockquote>',
           '📈 <b>GLOBAL COIN ECONOMY REPORT</b>',
           '',
-          `• Total Vault Liquidity: <b>52,480,900 🪙</b>`,
-          `• Active Player Wallets: <b>1,420</b>`,
-          `• Your Wallet: <b>${wallet.coins.toLocaleString()} Coins 🪙</b>`,
+          `• Persisted Vault Liquidity: <b>${totalCoinsFormatted} 🪙</b>`,
+          `• Registered Player Wallets: <b>${(agg?.totalWallets ?? 0).toLocaleString()}</b>`,
+          `• Your Tactical Wallet: <b>${wallet.coins.toLocaleString()} Coins 🪙</b>`,
           '</blockquote>',
         ].join('\n'),
       });
@@ -610,7 +647,6 @@ export async function handleUltimateGamingEconomyCommand(params: {
       return { handled: true, command: cmd, reason: 'daily_claimed' };
     }
 
-    case 'weekly':
     case 'coinshop':
     case 'transfer':
     case 'coinhistory':
@@ -622,12 +658,12 @@ export async function handleUltimateGamingEconomyCommand(params: {
         parseMode: 'HTML',
         text: [
           '<blockquote>',
-          '🌐 <b>KRISH GLOBAL VIRTUAL ECONOMY</b>',
+          '🌐 <b>KRISH VIRTUAL ECONOMY</b>',
           '',
-          `• Total Vault Liquidity: <b>52,480,900 🪙</b>`,
-          `• Your Balance: <b>${wallet.coins.toLocaleString()} 🪙</b>`,
+          `• Your Wallet Balance: <b>${wallet.coins.toLocaleString()} 🪙</b>`,
+          `• Treasure Level &amp; Gems: <b>Lv.${wallet.treasureLevel}</b> (${wallet.gems.toLocaleString()} Gems)`,
           '',
-          '<i>Use /daily to claim 10,000 free coins every 24 hours. Rob or Kill is 100% Free!</i>',
+          '<i>Use /dailybonus or /claim to collect free coins, /balance to inspect your wallet, and /daily or /weekly for live group leaderboards.</i>',
           '</blockquote>',
         ].join('\n'),
       });

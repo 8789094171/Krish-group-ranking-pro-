@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity,
   Award,
@@ -30,6 +30,7 @@ import {
   Shield,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   Star,
   Sticker,
@@ -40,8 +41,10 @@ import {
   User as UserIcon,
   UserPlus,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
+import crownAvatar from '../assets/images/krish_avatar_crown_1796667193837.jpg';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/api';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -102,7 +105,10 @@ export type RouteKey =
   | 'login'
   | 'signup'
   | 'forgot-password'
-  | 'subscriptions';
+  | 'subscriptions'
+  | 'pic-work'
+  | 'android-app'
+  | 'message-control';
 
 interface LayoutProps {
   currentRoute: RouteKey;
@@ -130,10 +136,12 @@ const OVERVIEW_NAV: NavItem[] = [
 ];
 
 const MEDIA_TOOLS_NAV: NavItem[] = [
+  { key: 'pic-work', label: 'PIC WORK BOT Studio', icon: Wand2, accent: 'purple' },
+  { key: 'android-app', label: 'Android App Hub', icon: Smartphone, accent: 'blue' },
   { key: 'music', label: 'Music Center', icon: Music, accent: 'purple' },
   { key: 'video-center', label: 'Video Center', icon: Film, accent: 'blue' },
   { key: 'sticker-tools', label: 'Sticker Tools', icon: Sticker, accent: 'gold' },
-  { key: 'subscriptions', label: 'Kawaii Subscriptions', icon: Sparkles, accent: 'gold' },
+  { key: 'subscriptions', label: 'VIP Subscriptions', icon: Sparkles, accent: 'gold' },
   { key: 'ai-assistant', label: 'AI Assistant', icon: MessageSquare, accent: 'purple' },
   { key: 'auto-delete', label: 'Auto-Delete & Media', icon: Trash2, accent: 'blue' },
   { key: 'donations', label: 'Telegram Stars', icon: Star, accent: 'gold' },
@@ -141,6 +149,7 @@ const MEDIA_TOOLS_NAV: NavItem[] = [
 
 const WORKSPACE_NAV: NavItem[] = [
   { key: 'my-groups', label: 'Group Management', icon: Users, accent: 'gold' },
+  { key: 'message-control', label: 'Message Control Center', icon: MessageSquare, accent: 'purple' },
   { key: 'all-free', label: 'ALL FREE Manager', icon: Crown, accent: 'gold' },
   { key: 'security-center', label: 'Security Center', icon: ShieldCheck, accent: 'blue' },
   { key: 'broadcast', label: 'Broadcast Center', icon: Megaphone, accent: 'purple' },
@@ -187,10 +196,20 @@ const MOBILE_BOTTOM_NAV: Array<{
 }> = [
   { key: 'home', label: 'Home', icon: Home },
   { key: 'leaderboard', label: 'Ranks', icon: Trophy },
+  { key: 'pic-work', label: 'PIC WORK', icon: Wand2 },
   { key: 'music', label: 'Music', icon: Music },
-  { key: 'video-center', label: 'Video', icon: Film },
-  { key: 'command-center', label: 'Commands', icon: Terminal },
+  { key: 'android-app', label: 'Android', icon: Smartphone },
 ];
+
+interface HeaderNotificationItem {
+  id: number;
+  type: string;
+  title: string;
+  message: string;
+  linkPath: string | null;
+  isRead: boolean;
+  createdAt: string;
+}
 
 export const Layout: React.FC<LayoutProps> = ({
   currentRoute,
@@ -204,27 +223,93 @@ export const Layout: React.FC<LayoutProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notificationsList, setNotificationsList] = useState<HeaderNotificationItem[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifBusy, setNotifBusy] = useState(false);
+  const notifContainerRef = useRef<HTMLDivElement | null>(null);
+  const [emblemFailed, setEmblemFailed] = useState(false);
+
+  const fetchNotifications = useCallback(async () => {
+    if (!user) {
+      setUnreadCount(0);
+      setNotificationsList([]);
+      return;
+    }
+    try {
+      const token = await getIdToken();
+      const data = await apiRequest<{ items?: HeaderNotificationItem[]; unreadCount: number }>(
+        '/api/notifications',
+        { token }
+      );
+      setUnreadCount(data.unreadCount || 0);
+      if (Array.isArray(data.items)) {
+        setNotificationsList(data.items);
+      }
+    } catch {
+      // Ignore silent badge refresh error
+    }
+  }, [user, getIdToken]);
 
   useEffect(() => {
-    let active = true;
-    const loadUnread = async () => {
-      if (!user) {
-        setUnreadCount(0);
-        return;
+    fetchNotifications();
+  }, [fetchNotifications, currentRoute]);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (notifContainerRef.current && !notifContainerRef.current.contains(e.target as Node)) {
+        setNotifOpen(false);
       }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotifOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [notifOpen]);
+
+  const handleMarkOneRead = async (item: HeaderNotificationItem) => {
+    if (!item.isRead) {
       try {
         const token = await getIdToken();
-        const data = await apiRequest<{ unreadCount: number }>('/api/notifications', { token });
-        if (active) setUnreadCount(data.unreadCount || 0);
+        await apiRequest(`/api/notifications/${item.id}/read`, { method: 'POST', token });
+        setNotificationsList((prev) =>
+          prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n))
+        );
+        setUnreadCount((c) => Math.max(0, c - 1));
       } catch {
-        // Ignore silent badge refresh error
+        // Ignore non-blocking mark-read failure
       }
-    };
-    loadUnread();
-    return () => {
-      active = false;
-    };
-  }, [user, getIdToken, currentRoute]);
+    }
+    setNotifOpen(false);
+    if (item.linkPath === '/messages') {
+      onNavigate('message-control');
+    } else if (item.linkPath === '/admin') {
+      onNavigate('admin');
+    } else if (item.linkPath === '/leaderboard') {
+      onNavigate('leaderboard');
+    } else {
+      onNavigate('profile');
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    setNotifBusy(true);
+    try {
+      const token = await getIdToken();
+      await apiRequest('/api/notifications/read-all', { method: 'POST', token });
+      setNotificationsList((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setUnreadCount(0);
+    } catch {
+      // Ignore silent failure
+    } finally {
+      setNotifBusy(false);
+    }
+  };
 
   const isNavActive = (key: RouteKey) => {
     if (currentRoute === key) return true;
@@ -304,8 +389,18 @@ export const Layout: React.FC<LayoutProps> = ({
           onClick={() => onNavigate('home')}
           className="flex items-center gap-3 border-b border-amber-400/15 bg-gradient-to-r from-[#0d0c14] via-[#090910] to-[#0b0b12] px-5 py-4 text-left"
         >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/50 bg-gradient-to-br from-amber-500/25 via-purple-600/20 to-[#0b0b12] text-amber-400 shadow-[0_0_22px_rgba(245,196,81,0.28)]">
-            <Trophy className="h-5 w-5" />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-amber-400/50 bg-gradient-to-br from-amber-500/25 via-purple-600/20 to-[#0b0b12] text-amber-400 shadow-[0_0_22px_rgba(245,196,81,0.28)]">
+            {!emblemFailed ? (
+              <img
+                src={crownAvatar}
+                alt="KRISH GROUP RANKING PRO"
+                referrerPolicy="no-referrer"
+                onError={() => setEmblemFailed(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <Trophy className="h-5 w-5" />
+            )}
           </div>
           <div className="min-w-0">
             <p className="font-display truncate text-xs font-extrabold tracking-tight text-white">
@@ -466,20 +561,97 @@ export const Layout: React.FC<LayoutProps> = ({
             </form>
 
             {user && (
-              <button
-                type="button"
-                onClick={() => onNavigate('profile')}
-                className="relative rounded-xl border border-purple-500/30 bg-[#11111d] p-2 text-zinc-300 transition-colors hover:border-sky-400/60 hover:text-sky-300"
-                title="Notification Center"
-                aria-label="Notifications"
-              >
-                <Bell className="h-4 w-4" />
-                {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-r from-amber-400 to-purple-500 px-1 text-[10px] font-bold text-black tabular-nums">
-                    {unreadCount > 9 ? '9+' : unreadCount}
-                  </span>
+              <div ref={notifContainerRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !notifOpen;
+                    setNotifOpen(next);
+                    if (next) fetchNotifications();
+                  }}
+                  className="relative rounded-xl border border-purple-500/30 bg-[#11111d] p-2 text-zinc-300 transition-colors hover:border-sky-400/60 hover:text-sky-300"
+                  title="Notification Center"
+                  aria-label="Notifications"
+                  aria-expanded={notifOpen}
+                >
+                  <Bell className="h-4 w-4" />
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-r from-amber-400 to-purple-500 px-1 text-[10px] font-bold text-black tabular-nums">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                {notifOpen && (
+                  <div className="glass-panel absolute right-0 top-12 z-50 w-80 rounded-2xl p-4 sm:w-96">
+                    <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2.5">
+                      <div>
+                        <p className="font-display text-sm font-bold text-white">Notifications</p>
+                        <p className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                          {unreadCount} unread alert{unreadCount === 1 ? '' : 's'}
+                        </p>
+                      </div>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          disabled={notifBusy}
+                          onClick={handleMarkAllRead}
+                          className="text-xs font-semibold text-amber-300 hover:text-amber-200 disabled:opacity-50"
+                        >
+                          {notifBusy ? 'Marking...' : 'Mark all read'}
+                        </button>
+                      )}
+                    </div>
+
+                    {notificationsList.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-zinc-400">
+                        No notifications yet. Activity alerts appear here automatically.
+                      </p>
+                    ) : (
+                      <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                        {notificationsList.slice(0, 8).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleMarkOneRead(item)}
+                            className={`w-full rounded-xl border p-2.5 text-left transition-colors ${
+                              item.isRead
+                                ? 'border-white/5 bg-white/[0.02] hover:bg-white/[0.05]'
+                                : 'border-purple-400/35 bg-purple-500/10 hover:bg-purple-500/15'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="text-xs font-semibold text-white">{item.title}</p>
+                              {!item.isRead && (
+                                <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-amber-400" />
+                              )}
+                            </div>
+                            <p className="mt-0.5 line-clamp-2 text-[11px] text-zinc-300">
+                              {item.message}
+                            </p>
+                            <p className="mt-1 font-mono text-[10px] text-zinc-500 tabular-nums">
+                              {new Date(item.createdAt).toLocaleString()}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="mt-3 border-t border-white/10 pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNotifOpen(false);
+                          onNavigate('profile');
+                        }}
+                        className="w-full rounded-xl border border-white/10 bg-white/[0.04] py-2 text-center text-xs font-semibold text-sky-300 transition-colors hover:bg-white/[0.08]"
+                      >
+                        Open Notification History
+                      </button>
+                    </div>
+                  </div>
                 )}
-              </button>
+              </div>
             )}
 
             <button
@@ -496,7 +668,9 @@ export const Layout: React.FC<LayoutProps> = ({
 
         {/* Main Workspace */}
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 pb-24 lg:px-7 lg:pb-10">
-          {children}
+          <div key={currentRoute} className="page-transition-enter">
+            {children}
+          </div>
         </main>
       </div>
 

@@ -360,7 +360,11 @@ export async function handleExtendedBotCommand(params: {
       case 'list':
       case 'cancel':
       case 'privacy':
-      case 'lang': {
+      case 'lang':
+      case 'whisper':
+      case 'whisperstats':
+      case 'deletewhisper':
+      case 'whispersystemaudit': {
         return await handleWhisperCommand({
           command,
           args,

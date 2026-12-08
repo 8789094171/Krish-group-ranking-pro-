@@ -29,16 +29,17 @@ export const PROMO_START_COMMAND_NAMES = new Set([
 
 const DEFAULT_START_MESSAGE = [
   '<blockquote>',
-  '୨୧ <b>ᴋʀɪsʜ ɢʀᴏᴜᴘ ʀᴀɴᴋɪɴɢ ᴘʀᴏ</b> ୨୧',
+  '👑 <b>KRISH GROUP RANKING PRO</b>',
+  '<i>Royal Obsidian · Purple · Gold Ecosystem</i>',
   '',
-  '꒰ ✨ ꒱ <b>ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ ᴋʀɪsʜ ɢʀᴏᴜᴘ ʀᴀɴᴋɪɴɢ ᴘʀᴏ!</b>',
+  '⚡ <b>Live Community Intelligence &amp; Studio:</b>',
+  '• 🏆 <b>Ranking &amp; Leaderboards</b> — Daily, Weekly, Monthly &amp; Global',
+  '• 🎨 <b>PIC WORK BOT Studio</b> — AI Edit, Remove BG, Stickers &amp; Filters',
+  '• 🛡️ <b>Group Protection</b> — Anti-Spam, Tags, Locks &amp; Moderation',
+  '• 🎵 <b>Music, Video &amp; Games</b> — Voice Chat Audio, Trivia &amp; Economy',
+  '• 🤖 <b>Krish AI &amp; Tools</b> — Bilingual Assistant, Calculator &amp; Clones',
   '',
-  '♡ <b>ʙᴇᴀᴜᴛɪғᴜʟ ɢʀᴏᴜᴘ ᴍᴀɴᴀɢᴇᴍᴇɴᴛ</b>',
-  '♡ <b>ʀᴀɴᴋɪɴɢ ᴀɴᴅ ʀᴇᴡᴀʀᴅs</b>',
-  '♡ <b>ᴍᴜsɪᴄ ᴀɴᴅ ᴇɴᴛᴇʀᴛᴀɪɴᴍᴇɴᴛ</b>',
-  '♡ <b>ᴀɪ ᴀssɪsᴛᴀɴᴛ ᴀɴᴅ ᴜᴛɪʟɪᴛɪᴇs</b>',
-  '',
-  '꒰ 💗 ꒱ <b>sᴇʟᴇᴄᴛ ᴀ cᴀᴛᴇɢᴏʀʏ ʙᴇʟᴏᴡ!</b>',
+  '✨ <b>Choose a module below or run</b> <code>/help</code> <b>to explore:</b>',
   '</blockquote>',
 ].join('\n');
 
@@ -202,20 +203,24 @@ export async function incrementPromoStat(type: 'views' | 'clicks'): Promise<void
 export const START_INLINE_KEYBOARD = {
   inline_keyboard: [
     [
-      { text: '♡ Ranking', callback_data: 'menu:help:ranking' },
-      { text: '♡ Music', callback_data: 'menu:help:music' },
+      { text: '🏆 Ranking', callback_data: 'menu:help:ranking' },
+      { text: '📊 Leaderboard', callback_data: 'lb:a:10:1:' },
     ],
     [
-      { text: '♡ Video', callback_data: 'menu:help:video' },
-      { text: '♡ Games', callback_data: 'menu:help:games' },
+      { text: '🎨 PIC WORK BOT', callback_data: 'menu:help:picwork' },
+      { text: '🛡️ Group Mgmt', callback_data: 'menu:help:group' },
     ],
     [
-      { text: '♡ AI Tools', callback_data: 'menu:help:ai' },
-      { text: '♡ Settings', callback_data: 'menu:help:settings' },
+      { text: '🎮 Games', callback_data: 'menu:help:games' },
+      { text: '🎵 Music & Video', callback_data: 'menu:help:music' },
     ],
     [
-      { text: '♡ Subscription', callback_data: 'sub_plans' },
-      { text: '♡ Help', callback_data: 'menu:help:all' },
+      { text: '🧰 AI & Tools', callback_data: 'menu:help:ai' },
+      { text: '⚙️ Settings', callback_data: 'menu:help:settings' },
+    ],
+    [
+      { text: '💎 VIP Plans', callback_data: 'sub_plans' },
+      { text: '📖 Full Help', callback_data: 'menu:help:all' },
     ],
   ],
 };

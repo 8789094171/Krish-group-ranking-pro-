@@ -146,3 +146,46 @@ bash deploy/deploy-cloudrun.sh
 - `GET <WEB_URL>/api/music/voice/health` -> reports `"assistantAuthorized": true` and `"ready": true` **only** once your Telegram Assistant session is verified live by `pyro_client.get_me()`.
 - Never treat 24/7 uptime or voice playback as active until those live endpoints confirm it.
 
+---
+
+## 8. v5.3.0 Expansion — PIC WORK Studio, 741 Bot Commands, Group Systems & Native Android Companion
+
+### Database Schema, Migrations & Firestore Rules
+- Sync PostgreSQL tables (including `pic_work_edits`, `pic_work_saved_projects`, `pic_work_usage_stats`, `group_event_logs`, and `command_activity_logs`) with:
+  ```bash
+  npx drizzle-kit push
+  ```
+- Deploy `firestore.rules` (which includes owner-scoped RBAC for `/picwork_projects/{docId}` along with existing ranking/settings collections) via the Firebase Console or AI Studio Firebase Deploy action.
+
+### Sync All 741 Telegram Bot Commands
+- Trigger `/api/telegram/sync-commands` from **Admin Panel** (or `POST /api/telegram/sync-commands`) after setting `TELEGRAM_BOT_TOKEN` so Telegram command menus update with the full 741-command registry (including all 28 PIC WORK Studio tools and 34 Group Systems/Translation/QR/Utility commands).
+- Build and run the full-stack server in production:
+  ```bash
+  npm run build
+  npm start
+  ```
+
+### PIC WORK BOT — 26-Tool AI Photo Studio Configuration
+- **Local Sharp Engine (24 Studio Tools Active Without External Keys)**:
+  `remove_bg`, `bg_blur`, `bg_color`, `upscale`, `denoise`, `sharpen`, `restore`, `colorize`, `cartoon`, `avatar`, `logo`, `thumbnail`, `collage`, `meme`, `watermark`, `compress`, `rotate`, `flip`, `border`, `frame`, `shadow`, `brightness`, `contrast`, `saturation`, `palette`, `img_info`, `enhance`, `filter`, `crop_resize`, `to_sticker`, `text_overlay`, `convert`.
+- **AI Prompt Engine (`gemini-4-hydrogen`)**:
+  Set `GEMINI_API_KEY` on the backend server environment to enable `/aiimg`, `ai_edit`, `ai_tools`, and smart AI translation. If `GEMINI_API_KEY` is omitted, AI-dependent endpoints return an explicit `503 Service Unavailable` error rather than fake outputs.
+- **Safety, Quotas & Privacy**:
+  - Upload validation caps images at 12 MB (`jpg`, `jpeg`, `png`, `webp`, `avif`, `tiff`), enforces a 28s processing timeout, persists editing history (`GET/DELETE /api/picwork/history`) and saved projects (`GET/POST/DELETE /api/picwork/projects` + Firestore `picwork_projects`), and enforces free daily usage limits (`50/day` UTC, `500/day` for Admins).
+  - Verify studio health anytime via `GET /api/picwork/status` and `GET /api/picwork/tools`.
+
+### Group Systems, Reminders, QR Codes & Utilities
+- Overview & configuration endpoints are mounted under `/api/group-systems/overview`, `/api/group-systems/config/:groupId`, `/api/group-systems/reminders`, `/api/group-systems/reports/:id/resolve`, `/api/group-systems/tools/qr`, `/api/group-systems/tools/translate`, and `/api/group-systems/tools/utility`.
+
+### Native Android App (`/android/` — Jetpack Compose Client)
+1. Download `google-services.json` from Firebase Console (`phonic-insight-401dl`) and save it at `android/app/google-services.json`. Do not embed `GEMINI_API_KEY` or `TELEGRAM_BOT_TOKEN` in Android source code; all AI and Telegram calls route securely through `KrishApiClient.kt` to your backend server.
+2. Verify all Compose modules in `DashboardScreen.kt` (including the 26-tool **PIC WORK BOT** studio with before/after comparison, daily quota & editing history, plus **Tools & Systems** with QR Code PNG generator, Multi-Language Translator, Event Logs & Group Reminders) target your live `KRISH_API_BASE_URL`.
+3. Build the signed release APK/AAB targeting your live backend URL:
+   ```bash
+   cd android
+   KRISH_API_BASE_URL="https://your-deployed-service.run.app" ./gradlew assembleRelease
+   ```
+4. The compiled APK will be generated under `android/app/build/outputs/apk/release/`.
+
+
+

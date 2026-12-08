@@ -35,7 +35,7 @@ export function isTransientPgError(err: unknown, depth = 0): boolean {
   }
   const msg = typeof e.message === 'string' ? e.message : '';
   if (
-    /terminating connection due to administrator command|connection terminated|connection timeout|timeout expired|server closed the connection unexpectedly|client has encountered a connection error|Connection ended unexpectedly|remaining connection slots|too many clients|socket hang up|getaddrinfo|write EPIPE|read ECONNRESET|\bEPIPE\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOENT|no such file or directory/i.test(
+    /terminating connection due to administrator command|connection terminated|connection timeout|timeout expired|server closed the connection unexpectedly|client has encountered a connection error|is not queryable|Connection ended unexpectedly|remaining connection slots|too many clients|socket hang up|getaddrinfo|write EPIPE|read ECONNRESET|\bEPIPE\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOENT|no such file or directory/i.test(
       msg
     )
   ) {

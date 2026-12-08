@@ -199,7 +199,7 @@ async function callTelegramApi<T>(
   }
 
   const isBackgroundPollMethod = method === 'getUpdates' || method === 'getWebhookInfo';
-  const maxAttempts = 2;
+  const maxAttempts = 3;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const controller = new AbortController();
@@ -216,6 +216,23 @@ async function callTelegramApi<T>(
       const data = (await response.json()) as TelegramApiResponse<T>;
       if (!data.ok) {
         const errCode = data.error_code ?? response.status;
+        const retryAfterSec = data.parameters?.retry_after;
+        if (
+          errCode === 429 &&
+          typeof retryAfterSec === 'number' &&
+          retryAfterSec > 0 &&
+          retryAfterSec <= 15 &&
+          attempt < maxAttempts &&
+          !isBackgroundPollMethod
+        ) {
+          const waitMs = Math.min(16000, Math.ceil((retryAfterSec + 0.5) * 1000));
+          console.warn(
+            `[Telegram API FloodWait] method=${method} code=429 retry_after=${retryAfterSec}s waiting=${waitMs}ms (attempt ${attempt}/${maxAttempts})`
+          );
+          clearTimeout(timeout);
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+          continue;
+        }
         if (method === 'getUpdates' && errCode === 409) {
           console.warn(
             `[Telegram API Conflict] method=getUpdates code=409 description=${data.description ?? 'conflict'}`
@@ -223,6 +240,15 @@ async function callTelegramApi<T>(
         } else if (isExpectedTelegramChatInaccessibleError(errCode, data.description)) {
           console.warn(
             `[Telegram API Chat Unavailable] method=${method} code=${errCode} description=${data.description ?? 'chat unavailable'}`
+          );
+        } else if (
+          method === 'deleteMessage' &&
+          /message to delete not found|message can't be deleted|message identifier is not specified|message to delete is too old/i.test(
+            data.description || ''
+          )
+        ) {
+          console.warn(
+            `[Telegram API Expected Deletion Notice] method=${method} code=${errCode} description=${data.description}`
           );
         } else {
           console.error(
@@ -580,7 +606,15 @@ export async function deleteTelegramMessage(params: {
     message_id: params.messageId,
   });
   if (!res.ok) {
-    return { ok: false, error: res.description || 'Failed to delete message.' };
+    const desc = res.description || 'Failed to delete message.';
+    if (
+      /message to delete not found|message can't be deleted|message identifier is not specified|message to delete is too old/i.test(
+        desc
+      )
+    ) {
+      return { ok: true };
+    }
+    return { ok: false, error: desc };
   }
   return { ok: true };
 }
@@ -2214,4 +2248,256 @@ export async function answerPreCheckoutQuery(params: {
   return Boolean(res.ok);
 }
 
+export async function sendTelegramPhoto(params: {
+  chatId: number | string;
+  photoBuffer: Buffer;
+  filename?: string;
+  mimeType?: string;
+  caption?: string;
+  replyToMessageId?: number;
+  replyMarkup?: Record<string, unknown>;
+}): Promise<{ ok: true; messageId: number; fileId?: string } | { ok: false; error: string }> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    return { ok: true, messageId: 0 };
+  }
+  const token = getBotToken();
+  if (!token) return { ok: false, error: 'TELEGRAM_BOT_TOKEN is not configured.' };
+
+  const fd = new FormData();
+  fd.append('chat_id', String(params.chatId));
+  const blob = new Blob([new Uint8Array(params.photoBuffer)], {
+    type: params.mimeType || 'image/png',
+  });
+  fd.append('photo', blob, params.filename || 'picwork_output.png');
+  if (params.caption) {
+    fd.append('caption', params.caption.slice(0, 1024));
+    fd.append('parse_mode', 'HTML');
+  }
+  if (params.replyToMessageId) {
+    fd.append('reply_to_message_id', String(params.replyToMessageId));
+  }
+  if (params.replyMarkup) {
+    fd.append('reply_markup', JSON.stringify(params.replyMarkup));
+  }
+
+  try {
+    const resp = await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendPhoto`, {
+      method: 'POST',
+      body: fd,
+    });
+    const data = (await resp.json()) as TelegramApiResponse<{
+      message_id: number;
+      photo?: Array<{ file_id: string }>;
+    }>;
+    if (!data.ok || !data.result) {
+      return { ok: false, error: data.description || 'sendPhoto upload failed.' };
+    }
+    const photos = data.result.photo || [];
+    return {
+      ok: true,
+      messageId: data.result.message_id,
+      fileId: photos[photos.length - 1]?.file_id,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'sendPhoto failed.' };
+  }
+}
+
+export async function sendTelegramSticker(params: {
+  chatId: number | string;
+  stickerBuffer: Buffer;
+  filename?: string;
+  emoji?: string;
+  replyToMessageId?: number;
+}): Promise<{ ok: true; messageId: number; fileId?: string } | { ok: false; error: string }> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    return { ok: true, messageId: 0 };
+  }
+  const token = getBotToken();
+  if (!token) return { ok: false, error: 'TELEGRAM_BOT_TOKEN is not configured.' };
+
+  const fd = new FormData();
+  fd.append('chat_id', String(params.chatId));
+  const blob = new Blob([new Uint8Array(params.stickerBuffer)], {
+    type: 'image/webp',
+  });
+  fd.append('sticker', blob, params.filename || 'krish_sticker.webp');
+  if (params.emoji) fd.append('emoji', params.emoji);
+  if (params.replyToMessageId) {
+    fd.append('reply_to_message_id', String(params.replyToMessageId));
+  }
+
+  try {
+    const resp = await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendSticker`, {
+      method: 'POST',
+      body: fd,
+    });
+    const data = (await resp.json()) as TelegramApiResponse<{
+      message_id: number;
+      sticker?: { file_id: string };
+    }>;
+    if (!data.ok || !data.result) {
+      return { ok: false, error: data.description || 'sendSticker upload failed.' };
+    }
+    return {
+      ok: true,
+      messageId: data.result.message_id,
+      fileId: data.result.sticker?.file_id,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'sendSticker failed.' };
+  }
+}
+
+export async function sendTelegramDocument(params: {
+  chatId: number | string;
+  documentBuffer: Buffer;
+  filename: string;
+  mimeType: string;
+  caption?: string;
+  replyToMessageId?: number;
+}): Promise<{ ok: true; messageId: number; fileId?: string } | { ok: false; error: string }> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    return { ok: true, messageId: 0 };
+  }
+  const token = getBotToken();
+  if (!token) return { ok: false, error: 'TELEGRAM_BOT_TOKEN is not configured.' };
+
+  const fd = new FormData();
+  fd.append('chat_id', String(params.chatId));
+  const blob = new Blob([new Uint8Array(params.documentBuffer)], {
+    type: params.mimeType,
+  });
+  fd.append('document', blob, params.filename);
+  if (params.caption) {
+    fd.append('caption', params.caption.slice(0, 1024));
+    fd.append('parse_mode', 'HTML');
+  }
+  if (params.replyToMessageId) {
+    fd.append('reply_to_message_id', String(params.replyToMessageId));
+  }
+
+  try {
+    const resp = await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendDocument`, {
+      method: 'POST',
+      body: fd,
+    });
+    const data = (await resp.json()) as TelegramApiResponse<{
+      message_id: number;
+      document?: { file_id: string };
+    }>;
+    if (!data.ok || !data.result) {
+      return { ok: false, error: data.description || 'sendDocument upload failed.' };
+    }
+    return {
+      ok: true,
+      messageId: data.result.message_id,
+      fileId: data.result.document?.file_id,
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'sendDocument failed.' };
+  }
+}
+
+export async function forwardTelegramMessage(params: {
+  chatId: number | string;
+  fromChatId: number | string;
+  messageId: number;
+  disableNotification?: boolean;
+}): Promise<{ ok: true; messageId: number } | { ok: false; error: string }> {
+  const res = await callTelegramApi<{ message_id: number }>('forwardMessage', {
+    chat_id: params.chatId,
+    from_chat_id: params.fromChatId,
+    message_id: params.messageId,
+    disable_notification: Boolean(params.disableNotification),
+  });
+  if (!res.ok || !res.result) {
+    return { ok: false, error: res.description || 'forwardMessage failed.' };
+  }
+  return { ok: true, messageId: res.result.message_id };
+}
+
+export async function copyTelegramMessage(params: {
+  chatId: number | string;
+  fromChatId: number | string;
+  messageId: number;
+  caption?: string;
+}): Promise<{ ok: true; messageId: number } | { ok: false; error: string }> {
+  const payload: Record<string, unknown> = {
+    chat_id: params.chatId,
+    from_chat_id: params.fromChatId,
+    message_id: params.messageId,
+  };
+  if (params.caption !== undefined) {
+    payload.caption = params.caption.slice(0, 1024);
+    payload.parse_mode = 'HTML';
+  }
+  const res = await callTelegramApi<{ message_id: number }>('copyMessage', payload);
+  if (!res.ok || !res.result) {
+    return { ok: false, error: res.description || 'copyMessage failed.' };
+  }
+  return { ok: true, messageId: res.result.message_id };
+}
+
+export async function getTelegramUserBio(userId: number | string): Promise<{
+  ok: boolean;
+  bio: string | null;
+  error?: string;
+}> {
+  const res = await callTelegramApi<{ id: number; bio?: string }>('getChat', {
+    chat_id: userId,
+  });
+  if (!res.ok || !res.result) {
+    return { ok: false, bio: null, error: res.description };
+  }
+  return { ok: true, bio: typeof res.result.bio === 'string' ? res.result.bio : null };
+}
+
+export async function setTelegramChatSlowMode(params: {
+  chatId: number | string;
+  seconds: number;
+}): Promise<{ ok: boolean; error?: string }> {
+  const allowed = [0, 10, 30, 60, 300, 900, 3600];
+  const target = allowed.reduce((prev, curr) =>
+    Math.abs(curr - params.seconds) < Math.abs(prev - params.seconds) ? curr : prev
+  );
+  const res = await callTelegramApi<boolean>('setChatSlowModeDelay', {
+    chat_id: params.chatId,
+    slow_mode_delay: target,
+  });
+  if (!res.ok) {
+    return { ok: false, error: res.description || 'setChatSlowModeDelay failed (Bot API / supergroup admin right required).' };
+  }
+  return { ok: true };
+}
+
+export async function sendTelegramDice(params: {
+  chatId: number | string;
+  emoji?: '🎲' | '🎯' | '🏀' | '⚽' | '🎳' | '🎰';
+  replyToMessageId?: number;
+}): Promise<{ ok: true; messageId: number; value: number; emoji: string } | { ok: false; error: string }> {
+  const payload: Record<string, unknown> = {
+    chat_id: params.chatId,
+    emoji: params.emoji || '🎲',
+  };
+  if (params.replyToMessageId) {
+    payload.reply_to_message_id = params.replyToMessageId;
+  }
+  const res = await callTelegramApi<{
+    message_id: number;
+    dice?: { emoji?: string; value?: number };
+  }>('sendDice', payload);
+  if (!res.ok || !res.result) {
+    return { ok: false, error: res.description || 'Telegram sendDice failed.' };
+  }
+  return {
+    ok: true,
+    messageId: res.result.message_id,
+    value: res.result.dice?.value ?? 1,
+    emoji: res.result.dice?.emoji || params.emoji || '🎲',
+  };
+}
 

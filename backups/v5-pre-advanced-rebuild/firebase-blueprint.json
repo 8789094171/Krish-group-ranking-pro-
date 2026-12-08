@@ -1,0 +1,102 @@
+{
+  "entities": {
+    "VerifiedGroup": {
+      "title": "VerifiedGroup",
+      "description": "Verified Telegram group membership record mirrored from real Telegram my_chat_member updates for KRISH GROUP RANKING PRO.",
+      "type": "object",
+      "properties": {
+        "telegramChatId": {
+          "type": "string",
+          "description": "Real Telegram chat ID (e.g. -1001234567890)",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^-?[0-9]{2,30}$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Verified Telegram group title",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "username": {
+          "type": "string",
+          "description": "Optional public Telegram group username without @",
+          "maxLength": 64
+        },
+        "chatType": {
+          "type": "string",
+          "description": "Telegram chat type",
+          "enum": ["group", "supergroup"]
+        },
+        "memberCount": {
+          "type": "number",
+          "description": "Verified member count from Telegram API"
+        },
+        "botStatus": {
+          "type": "string",
+          "description": "Bot membership status reported by Telegram my_chat_member",
+          "enum": ["creator", "administrator", "member", "restricted", "left", "kicked"]
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the bot is currently an active member in the group"
+        },
+        "isVerified": {
+          "type": "boolean",
+          "description": "Whether membership has been confirmed by Telegram Bot API"
+        },
+        "syncedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the authorized admin who synced this record",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp when first synced"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp of last membership sync"
+        }
+      },
+      "required": [
+        "telegramChatId",
+        "title",
+        "username",
+        "chatType",
+        "memberCount",
+        "botStatus",
+        "isActive",
+        "isVerified",
+        "syncedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Server-managed administrator role marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/verified_groups/{groupDocId}": {
+      "schema": { "$ref": "#/entities/VerifiedGroup" },
+      "description": "Verified Telegram groups keyed deterministically by tg_<sanitizedChatId> to prevent duplicate group records."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Trusted administrator lookup documents."
+    }
+  }
+}

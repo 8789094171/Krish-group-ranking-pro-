@@ -2247,25 +2247,14 @@ export async function getBroadcastJobDetail(jobId: number) {
 
 export async function runBroadcastSchedulerTick() {
   const pool = createPool();
-  let client: PoolClient | null = null;
-  let clientBroken = false;
-  let onClientError: ((err: Error) => void) | undefined;
   let lockAcquired = false;
   try {
-    client = await withDbRetry(() => pool.connect(), 3);
-    onClientError = (err: Error) => {
-      clientBroken = true;
-      console.warn(`[Broadcast Scheduler] Lock connection interrupted: ${err.message}`);
-    };
-    client.on('error', onClientError);
-
-    const activeClient = client;
     const lockRes = await withDbRetry(
       () =>
-        activeClient.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1) AS locked', [
+        pool.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1) AS locked', [
           BROADCAST_SCHEDULER_LOCK_KEY,
         ]),
-      2
+      3
     );
     if (!lockRes.rows[0]?.locked) {
       return;
@@ -2338,7 +2327,6 @@ export async function runBroadcastSchedulerTick() {
       }
     }
   } catch (err) {
-    clientBroken = true;
     const msg = err instanceof Error ? err.message : String(err);
     if (isTransientPgError(err)) {
       console.warn(`[Broadcast Scheduler] Tick skipped (transient DB): ${msg}`);
@@ -2346,16 +2334,11 @@ export async function runBroadcastSchedulerTick() {
       console.warn(`[Broadcast Scheduler] Tick skipped: ${msg}`);
     }
   } finally {
-    if (client) {
+    if (lockAcquired) {
       try {
-        if (lockAcquired && !clientBroken) {
-          await client.query('SELECT pg_advisory_unlock($1)', [BROADCAST_SCHEDULER_LOCK_KEY]);
-        }
+        await pool.query('SELECT pg_advisory_unlock($1)', [BROADCAST_SCHEDULER_LOCK_KEY]);
       } catch {
-        clientBroken = true;
-      } finally {
-        if (onClientError) client.off('error', onClientError);
-        client.release(clientBroken);
+        // Ignore unlock error if connection dropped
       }
     }
   }

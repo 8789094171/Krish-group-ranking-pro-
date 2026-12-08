@@ -1,7 +1,12 @@
 import type { NextFunction, Request, Response } from 'express';
+import { getApps } from 'firebase-admin/app';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { getOrCreateProfile } from '../db/users.ts';
 import { adminAuth } from '../lib/firebase-admin.ts';
+
+export async function checkFirebaseAdminHealth(): Promise<{ initialized: boolean }> {
+  return { initialized: getApps().length > 0 && Boolean(adminAuth) };
+}
 
 export interface ProfileRecord {
   id: number;

@@ -427,20 +427,6 @@ export async function runSingleConflictSafePollCycle(options?: {
       const cmdText = (msg?.text ?? msg?.caption ?? '').trim();
       const isCommand = cmdText.startsWith('/');
       const isGroupService = Boolean(msg?.new_chat_members?.length || msg?.left_chat_member);
-      const isEditedOnly = Boolean(update.edited_message && !msg && !isCallback && !isMembership);
-
-      if (isEditedOnly) {
-        slotByUpdateId.set(update.update_id, {
-          updateId: update.update_id,
-          retryNeeded: false,
-          outcome: {
-            updateId: update.update_id,
-            handled: false,
-            reason: 'edited_message_ignored',
-          },
-        });
-        continue;
-      }
 
       const isStaleGroupChatter =
         isBacklogDrainBatch &&

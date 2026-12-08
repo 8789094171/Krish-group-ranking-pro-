@@ -102,6 +102,14 @@ export async function recordObservedGroupMember(params: {
   }
 }
 import { enforceGroupIncomingProtections } from './group-management.ts';
+import {
+  enforceAdvancedAutoModeration,
+  getOrCreateGroupMessagePolicy,
+  handleEditedGroupMessage,
+  logModerationAction,
+  markRetainedMessageDeleted,
+  recordRetainedMessage,
+} from './message-retention.ts';
 import { handleIncomingAiChatMessage } from './ai-chatbot.ts';
 import {
   handleIncomingHangmanGuess,
@@ -849,6 +857,7 @@ export interface TelegramWebhookUpdate {
     chat: { id: number; type: string; title?: string; username?: string };
     new_chat_members?: Array<{ id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string }>;
     left_chat_member?: { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
+    pinned_message?: { message_id: number };
   };
   chat_join_request?: {
     chat: { id: number; type: string; title?: string; username?: string };
@@ -1207,9 +1216,12 @@ export async function processTelegramWebhookUpdate(
     }
   }
 
-  // Cleanly ignore edited messages without unnecessary database round-trips
+  // Handle edited_message updates for message retention & /cleanedited / anti-link protection
   if (update.edited_message && !update.message && !update.my_chat_member && !update.chat_member) {
-    return { handled: false, reason: 'edited_message_ignored' };
+    return await handleEditedGroupMessage({
+      editedMessage: update.edited_message,
+      ensureGroupRegistered: ensureVerifiedGroupRegistered,
+    });
   }
 
   // Handle chat_join_request updates by ensuring group is active without approval gating
@@ -1659,6 +1671,33 @@ export async function processTelegramWebhookUpdate(
 
     // Handle service message: new_chat_members
     if (Array.isArray(msg.new_chat_members) && msg.new_chat_members.length > 0) {
+      await recordRetainedMessage({
+        groupId: group.id,
+        telegramChatId: chatId,
+        telegramMessageId: msg.message_id,
+        senderTelegramId: msg.from?.id,
+        senderUsername: msg.from?.username,
+        senderName: msg.from?.first_name || 'Service',
+        messageType: 'service',
+        textContent: `Joined: ${msg.new_chat_members.map((u) => u.first_name || u.username || u.id).join(', ')}`,
+        isService: true,
+      });
+
+      const policy = await getOrCreateGroupMessagePolicy(group.id, chatId);
+      if (policy.cleanService && group.canDeleteMessages && msg.message_id) {
+        const del = await deleteTelegramMessage({ chatId, messageId: msg.message_id });
+        if (del.ok) {
+          await markRetainedMessageDeleted(chatId, msg.message_id);
+          await logModerationAction({
+            groupId: group.id,
+            telegramChatId: chatId,
+            action: 'clean_service_join',
+            reason: 'Service join message removed by /cleanservice policy',
+            telegramMessageId: msg.message_id,
+          });
+        }
+      }
+
       const botInfo = await getVerifiedBotInfo().catch(() => null);
       const botWasAdded = Boolean(
         botInfo && msg.new_chat_members.some((u) => u.id === botInfo.id)
@@ -1723,6 +1762,33 @@ export async function processTelegramWebhookUpdate(
 
     // Handle service message: left_chat_member
     if (msg.left_chat_member) {
+      await recordRetainedMessage({
+        groupId: group.id,
+        telegramChatId: chatId,
+        telegramMessageId: msg.message_id,
+        senderTelegramId: msg.left_chat_member.id,
+        senderUsername: msg.left_chat_member.username,
+        senderName: msg.left_chat_member.first_name || 'Service',
+        messageType: 'service',
+        textContent: `Left: ${msg.left_chat_member.first_name || msg.left_chat_member.username || msg.left_chat_member.id}`,
+        isService: true,
+      });
+
+      const policy = await getOrCreateGroupMessagePolicy(group.id, chatId);
+      if (policy.cleanService && group.canDeleteMessages && msg.message_id) {
+        const del = await deleteTelegramMessage({ chatId, messageId: msg.message_id });
+        if (del.ok) {
+          await markRetainedMessageDeleted(chatId, msg.message_id);
+          await logModerationAction({
+            groupId: group.id,
+            telegramChatId: chatId,
+            action: 'clean_service_leave',
+            reason: 'Service leave message removed by /cleanservice policy',
+            telegramMessageId: msg.message_id,
+          });
+        }
+      }
+
       if (msg.left_chat_member.is_bot) {
         return { handled: false, reason: 'bot_left_ignored' };
       }
@@ -1769,6 +1835,36 @@ export async function processTelegramWebhookUpdate(
       };
     }
 
+    // Handle service message: pinned_message
+    if (msg.pinned_message) {
+      await recordRetainedMessage({
+        groupId: group.id,
+        telegramChatId: chatId,
+        telegramMessageId: msg.message_id,
+        senderTelegramId: msg.from?.id,
+        senderUsername: msg.from?.username,
+        senderName: msg.from?.first_name || 'Service',
+        messageType: 'service',
+        textContent: `Pinned message #${msg.pinned_message.message_id}`,
+        isService: true,
+      });
+      const policy = await getOrCreateGroupMessagePolicy(group.id, chatId);
+      if (policy.cleanService && group.canDeleteMessages && msg.message_id) {
+        const del = await deleteTelegramMessage({ chatId, messageId: msg.message_id });
+        if (del.ok) {
+          await markRetainedMessageDeleted(chatId, msg.message_id);
+          await logModerationAction({
+            groupId: group.id,
+            telegramChatId: chatId,
+            action: 'clean_service_pin',
+            reason: 'Pinned service message removed by /cleanservice policy',
+            telegramMessageId: msg.message_id,
+          });
+        }
+      }
+      return { handled: true, reason: 'pinned_service_message' };
+    }
+
     if (!msg.from || msg.from.is_bot) {
       return { handled: false, reason: 'bot_or_anonymous_sender' };
     }
@@ -1784,6 +1880,30 @@ export async function processTelegramWebhookUpdate(
       telegramChatId: chatId,
       user: msg.from,
       incrementMessages: true,
+    });
+
+    // Record retained message so history/search/audit tools query real observed messages
+    const msgKind: 'text' | 'photo' | 'video' | 'document' | 'sticker' | 'other' = msg.photo?.length
+      ? 'photo'
+      : msg.video
+        ? 'video'
+        : msg.document
+          ? 'document'
+          : msg.sticker
+            ? 'sticker'
+            : textContent
+              ? 'text'
+              : 'other';
+
+    await recordRetainedMessage({
+      groupId: group.id,
+      telegramChatId: chatId,
+      telegramMessageId: msg.message_id,
+      senderTelegramId: msg.from.id,
+      senderUsername: msg.from.username,
+      senderName: msg.from.first_name || msg.from.username || 'Member',
+      messageType: msgKind,
+      textContent: textContent || `[${msgKind}]`,
     });
 
     // Enforce anti-link, locks (stickers/forwards/media/polls), and custom keyword /filter replies
@@ -1807,18 +1927,40 @@ export async function processTelegramWebhookUpdate(
     if (protection.blocked) {
       isAccepted = false;
       rejectionReason = protection.reason || 'moderation_blocked';
-    } else if (
-      msg.message_id &&
-      Boolean(msg.photo?.length || msg.video || msg.document || msg.sticker)
-    ) {
-      const ctx = getActiveBotContext();
-      await enqueueAutoDeleteIfEnabled({
+      await markRetainedMessageDeleted(chatId, msg.message_id);
+      await logModerationAction({
         groupId: group.id,
         telegramChatId: chatId,
+        action: protection.reason || 'moderation_blocked',
+        targetTelegramId: msg.from.id,
+        targetName: msg.from.first_name || msg.from.username || 'Member',
+        reason: `Blocked by group protection rule: ${protection.reason}`,
         telegramMessageId: msg.message_id,
-        kind: 'media',
-        botId: ctx?.isClone ? ctx.botId : null,
       });
+    } else {
+      const advMod = await enforceAdvancedAutoModeration({
+        group,
+        chatId,
+        messageId: msg.message_id,
+        fromUser: msg.from,
+        text: textContent,
+      });
+      if (advMod.blocked) {
+        isAccepted = false;
+        rejectionReason = advMod.reason || 'advanced_automod';
+      } else if (
+        msg.message_id &&
+        Boolean(msg.photo?.length || msg.video || msg.document || msg.sticker)
+      ) {
+        const ctx = getActiveBotContext();
+        await enqueueAutoDeleteIfEnabled({
+          groupId: group.id,
+          telegramChatId: chatId,
+          telegramMessageId: msg.message_id,
+          kind: 'media',
+          botId: ctx?.isClone ? ctx.botId : null,
+        });
+      }
     }
 
     // Group-level Anti-Flood protection (sliding burst window)

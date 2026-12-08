@@ -2186,4 +2186,213 @@ export const userPreferences = pgTable(
   (table) => [index('idx_user_preferences_tg').on(table.telegramUserId)]
 );
 
+// ============================================================
+// KRISH GROUP RANKING PRO — MESSAGE CONTROL CENTER & AUTO MODERATION
+// ============================================================
 
+export const retainedMessages = pgTable(
+  'retained_messages',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    telegramMessageId: bigint('telegram_message_id', { mode: 'number' }).notNull(),
+    senderTelegramId: text('sender_telegram_id'),
+    senderUsername: text('sender_username'),
+    senderName: text('sender_name').notNull().default(''),
+    senderIsAdmin: boolean('sender_is_admin').notNull().default(false),
+    sentByBot: boolean('sent_by_bot').notNull().default(false),
+    messageType: text('message_type').notNull().default('text'), // 'text' | 'photo' | 'video' | 'document' | 'sticker' | 'service' | 'other'
+    textContent: text('text_content').notNull().default(''),
+    hasLink: boolean('has_link').notNull().default(false),
+    isEdited: boolean('is_edited').notNull().default(false),
+    editCount: integer('edit_count').notNull().default(0),
+    isService: boolean('is_service').notNull().default(false),
+    isDeleted: boolean('is_deleted').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_retained_chat_msg').on(table.telegramChatId, table.telegramMessageId),
+    index('idx_retained_chat_created').on(table.telegramChatId, table.createdAt),
+    index('idx_retained_group_created').on(table.groupId, table.createdAt),
+  ]
+);
+
+export const groupMessagePolicies = pgTable(
+  'group_message_policies',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull()
+      .unique(),
+    telegramChatId: text('telegram_chat_id').notNull().unique(),
+    cleanService: boolean('clean_service').notNull().default(false),
+    cleanEdited: boolean('clean_edited').notNull().default(false),
+    cleanLinks: boolean('clean_links').notNull().default(false),
+    cleanBio: boolean('clean_bio').notNull().default(false),
+    protectAdmins: boolean('protect_admins').notNull().default(true),
+    antiSpamEnabled: boolean('anti_spam_enabled').notNull().default(true),
+    antiLinkEnabled: boolean('anti_link_enabled').notNull().default(false),
+    antiFloodEnabled: boolean('anti_flood_enabled').notNull().default(false),
+    badwordAction: text('badword_action').notNull().default('delete'), // 'delete' | 'warn' | 'mute'
+    messagesLocked: boolean('messages_locked').notNull().default(false),
+    slowModeSeconds: integer('slow_mode_seconds').notNull().default(0),
+    autoCleanEnabled: boolean('auto_clean_enabled').notNull().default(false),
+    updatedByUid: text('updated_by_uid').references(() => profiles.uid, { onDelete: 'set null' }),
+    updatedByTelegramId: text('updated_by_telegram_id'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_group_msg_policies_chat').on(table.telegramChatId)]
+);
+
+export const groupKeywords = pgTable(
+  'group_keywords',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    kind: text('kind').notNull().default('keyword'), // 'keyword' | 'autoresp' | 'badword'
+    triggerText: text('trigger_text').notNull(),
+    responseText: text('response_text').notNull().default(''),
+    action: text('action').notNull().default('reply'), // 'reply' | 'delete' | 'warn' | 'mute'
+    matchCount: integer('match_count').notNull().default(0),
+    createdByTelegramId: text('created_by_telegram_id'),
+    createdByUid: text('created_by_uid').references(() => profiles.uid, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_group_keywords_group_kind_trigger').on(
+      table.groupId,
+      table.kind,
+      table.triggerText
+    ),
+    index('idx_group_keywords_chat_kind').on(table.telegramChatId, table.kind),
+  ]
+);
+
+export const moderationLogs = pgTable(
+  'moderation_logs',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    action: text('action').notNull(),
+    targetTelegramId: text('target_telegram_id'),
+    targetName: text('target_name').notNull().default(''),
+    actorTelegramId: text('actor_telegram_id'),
+    actorName: text('actor_name').notNull().default('System'),
+    reason: text('reason').notNull().default(''),
+    telegramMessageId: bigint('telegram_message_id', { mode: 'number' }),
+    details: jsonb('details').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_moderation_logs_chat_created').on(table.telegramChatId, table.createdAt),
+    index('idx_moderation_logs_group_created').on(table.groupId, table.createdAt),
+  ]
+);
+
+// ============================================================
+// KRISH SECURITY SYSTEM — COMMAND ANTI-FLOOD PROTECTION
+// ============================================================
+
+export const groupFloodConfigs = pgTable(
+  'group_flood_configs',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    telegramChatId: text('telegram_chat_id').notNull().unique(),
+    groupTitle: text('group_title').notNull().default(''),
+    enabled: boolean('enabled').notNull().default(true),
+    maxCommands: integer('max_commands').notNull().default(5),
+    windowSeconds: integer('window_seconds').notNull().default(10),
+    blockMinutes: integer('block_minutes').notNull().default(20),
+    exemptAdmins: boolean('exempt_admins').notNull().default(true),
+    updatedByTelegramId: text('updated_by_telegram_id'),
+    updatedByName: text('updated_by_name'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_group_flood_configs_group').on(table.groupId),
+    index('idx_group_flood_configs_enabled').on(table.enabled),
+  ]
+);
+
+export const commandFloodWindows = pgTable(
+  'command_flood_windows',
+  {
+    id: serial('id').primaryKey(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    telegramUserId: text('telegram_user_id').notNull(),
+    attemptTimestamps: jsonb('attempt_timestamps').$type<number[]>().notNull().default([]),
+    lastCommand: text('last_command').notNull().default(''),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_cmd_flood_window_chat_user').on(table.telegramChatId, table.telegramUserId),
+    index('idx_cmd_flood_window_updated').on(table.updatedAt),
+  ]
+);
+
+export const commandFloodBlocks = pgTable(
+  'command_flood_blocks',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    groupName: text('group_name').notNull().default('Unknown Group'),
+    telegramUserId: text('telegram_user_id').notNull(),
+    fullName: text('full_name').notNull().default('Unknown User'),
+    username: text('username'),
+    triggeredCommand: text('triggered_command').notNull(),
+    attemptCount: integer('attempt_count').notNull(),
+    reason: text('reason').notNull().default('Command Flooding'),
+    status: text('status').notNull().default('BLOCKED'), // 'BLOCKED' | 'EXPIRED' | 'UNBLOCKED' | 'CLEARED'
+    blockDurationMinutes: integer('block_duration_minutes').notNull().default(20),
+    violatedAt: timestamp('violated_at', { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    notifiedAt: timestamp('notified_at', { withTimezone: true }),
+    unblockedByTelegramId: text('unblocked_by_telegram_id'),
+    unblockedAt: timestamp('unblocked_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('idx_cmd_flood_blocks_active').on(
+      table.telegramChatId,
+      table.telegramUserId,
+      table.status,
+      table.expiresAt
+    ),
+    index('idx_cmd_flood_blocks_chat_violated').on(table.telegramChatId, table.violatedAt),
+    index('idx_cmd_flood_blocks_status_exp').on(table.status, table.expiresAt),
+  ]
+);
+
+export const commandFloodEvents = pgTable(
+  'command_flood_events',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    groupName: text('group_name').notNull().default('Unknown Group'),
+    telegramUserId: text('telegram_user_id').notNull(),
+    fullName: text('full_name').notNull().default('Unknown User'),
+    username: text('username'),
+    triggeredCommand: text('triggered_command').notNull(),
+    attemptCount: integer('attempt_count').notNull(),
+    reason: text('reason').notNull().default('Command Flooding'),
+    blockDurationMinutes: integer('block_duration_minutes').notNull().default(20),
+    violatedAt: timestamp('violated_at', { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    alertMessageId: integer('alert_message_id'),
+  },
+  (table) => [
+    index('idx_cmd_flood_events_chat_violated').on(table.telegramChatId, table.violatedAt),
+    index('idx_cmd_flood_events_user_violated').on(table.telegramUserId, table.violatedAt),
+  ]
+);

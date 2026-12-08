@@ -54,6 +54,9 @@ import { AutoDeleteMediaPage } from './pages/AutoDeleteMediaPage';
 import { DonationsPage } from './pages/DonationsPage';
 import { OwnerPanelPage } from './pages/OwnerPanelPage';
 import { SubscriptionPage } from './pages/SubscriptionPage';
+import { PicWorkBotPage } from './pages/PicWorkBotPage';
+import { AndroidAppPage } from './pages/AndroidAppPage';
+import { MessageControlCenterPage } from './pages/MessageControlCenterPage';
 
 function parseLocation(): {
   route: RouteKey;
@@ -116,6 +119,11 @@ function parseLocation(): {
   if (path === '/auto-delete') return { route: 'auto-delete', groupId: null, channelId: null };
   if (path === '/donations') return { route: 'donations', groupId: null, channelId: null };
   if (path === '/subscriptions') return { route: 'subscriptions', groupId: null, channelId: null };
+  if (path === '/pic-work') return { route: 'pic-work', groupId: null, channelId: null };
+  if (path === '/android-app') return { route: 'android-app', groupId: null, channelId: null };
+  if (path === '/messages' || path === '/message-control') {
+    return { route: 'message-control', groupId: null, channelId: null };
+  }
   if (path === '/owner') return { route: 'owner-panel', groupId: null, channelId: null };
   if (path === '/admin') return { route: 'admin', groupId: null, channelId: null };
   if (path === '/login') return { route: 'login', groupId: null, channelId: null };
@@ -238,6 +246,12 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/donations';
     case 'subscriptions':
       return '/subscriptions';
+    case 'pic-work':
+      return '/pic-work';
+    case 'android-app':
+      return '/android-app';
+    case 'message-control':
+      return '/messages';
     case 'owner-panel':
       return '/owner';
     case 'admin':
@@ -304,6 +318,9 @@ const BREADCRUMBS: Record<RouteKey, string> = {
   'sticker-tools': 'Sticker Kang Tools',
   'auto-delete': 'Auto-Delete & Media Tools',
   donations: 'Telegram Stars & Donations',
+  'pic-work': 'PIC WORK BOT Studio',
+  'android-app': 'Android App Companion',
+  'message-control': 'Message Control Center',
   'owner-panel': 'Owner Panel',
   admin: 'Admin Panel',
   'database-health': 'Database Health & Persistence',
@@ -371,9 +388,9 @@ const AppShell: React.FC = () => {
     if (!user || !user.emailVerified) return;
     const isAdminUser =
       profile?.role === 'admin' || user.email?.toLowerCase() === 'sp.nke21@gmail.com';
-    if (!isAdminUser || !dashboardData) return;
+    if (!isAdminUser || !dashboardData || !dashboardData.kpis) return;
 
-    const triggerKey = `${dashboardData.kpis.registeredGroups}:${dashboardData.kpis.totalGroupMembers}:${dashboardData.kpis.totalVerifiedEventsAllTime}`;
+    const triggerKey = `${dashboardData.kpis.registeredGroups ?? 0}:${dashboardData.kpis.totalGroupMembers ?? 0}:${dashboardData.kpis.totalVerifiedEventsAllTime ?? 0}`;
     if (firestoreSyncInFlightRef.current || lastFirestoreSignatureRef.current === triggerKey) {
       return;
     }
@@ -627,6 +644,14 @@ const AppShell: React.FC = () => {
         {route === 'auto-delete' && <AutoDeleteMediaPage onNavigateAuth={() => navigate('login')} />}
         {route === 'donations' && <DonationsPage onNavigateAuth={() => navigate('login')} />}
         {route === 'subscriptions' && <SubscriptionPage onNavigateAuth={() => navigate('login')} />}
+        {route === 'pic-work' && <PicWorkBotPage />}
+        {route === 'android-app' && <AndroidAppPage onNavigate={(r) => navigate(r)} />}
+        {route === 'message-control' && (
+          <MessageControlCenterPage
+            onNavigateAuth={() => navigate('login')}
+            onOpenConnect={() => openConnect('group')}
+          />
+        )}
         {route === 'owner-panel' && (
           <OwnerPanelPage
             onNavigateAuth={() => navigate('login')}

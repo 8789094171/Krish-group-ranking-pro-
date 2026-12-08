@@ -24,6 +24,7 @@ export type ReplyThemeKey =
   | 'security'
   | 'tag'
   | 'statistics'
+  | 'picwork'
   | 'error';
 
 const THEME_HEADERS: Record<ReplyThemeKey, { emoji: string; label: string }> = {
@@ -46,6 +47,7 @@ const THEME_HEADERS: Record<ReplyThemeKey, { emoji: string; label: string }> = {
   security: { emoji: '🔐', label: '𝑺𝑬𝑪𝑼𝑹𝑰𝑻𝒀 & 𝑷𝑹𝑶𝑻𝑬𝑪𝑻𝑰𝑶𝑵' },
   tag: { emoji: '🏷️', label: '𝑴𝑬𝑵𝑻𝑰𝑶𝑵 & 𝑻𝑨𝑮 𝑪𝑬𝑵𝑻𝑬𝑹' },
   statistics: { emoji: '📊', label: '𝑨𝑵𝑨𝑳𝒀𝑻𝑰𝑪𝑺 & 𝑺𝑻𝑨𝑻𝑺' },
+  picwork: { emoji: '🖼️', label: '𝑷𝑰𝑪 𝑾𝑶𝑹𝑲 𝑩𝑶𝑻 𝑺𝑻𝑼𝑫𝑰𝑶' },
   error: { emoji: '⚠️', label: '𝑨𝑪𝑻𝑰𝑶𝑵 𝑹𝑬𝑸𝑼𝑰𝑹𝑬𝑫' },
 };
 

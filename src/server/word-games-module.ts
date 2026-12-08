@@ -16,6 +16,7 @@ export const WORD_GAMES_COMMAND_NAMES = new Set([
   'gridnext',
   'gridstats',
   'gridtop',
+  'wordtop',
   'wordle',
   'guess4',
   'guess5',

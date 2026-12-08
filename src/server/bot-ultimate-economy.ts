@@ -269,7 +269,7 @@ const COMPLIMENTS = [
 
 const FORTUNES = [
   '🔮 A surprise win is heading your way — try your luck in a group game today!',
-  '🌟 Consistency beats luck: keep your /daily streak alive for golden rewards!',
+  '🌟 Consistency beats luck: keep your /dailybonus streak alive for golden rewards!',
   '💎 An unexpected friendship in this group will bring great conversations this week.',
   '⚡ Bold ideas pay off soon — take the initiative on something you postponed.',
   '🏆 Your leaderboard rank is destined to climb higher than you expect!',
@@ -330,7 +330,6 @@ export const ULTIMATE_ECONOMY_COMMAND_NAMES = new Set([
   'streaktop',
   // User Profile Extras (11 — level/xp/badges/achievements preserved in bot-commands.ts)
   'inventory',
-  'daily',
   'claim',
   'balance',
   'wallet',
@@ -716,7 +715,7 @@ export async function handleUltimateEconomyCommand(params: {
           .limit(15);
         const lines = [goldHeader('TOP DAILY STREAK CHAMPIONS'), ''];
         if (leaders.length === 0) {
-          lines.push('<i>No daily streaks recorded yet. Run <code>/daily</code> to start yours!</i>');
+          lines.push('<i>No daily streaks recorded yet. Run <code>/dailybonus</code> to start yours!</i>');
         } else {
           leaders.forEach((u, idx) => {
             lines.push(
@@ -828,7 +827,6 @@ export async function handleUltimateEconomyCommand(params: {
         break;
       }
 
-      case 'daily':
       case 'claim':
       case 'dailybonus': {
         const today = getUtcDateStr();
@@ -1293,7 +1291,7 @@ export async function handleUltimateEconomyCommand(params: {
           .limit(15);
         const lines = [goldHeader('GLOBAL RICH LIST — VIRTUAL COINS'), ''];
         if (richest.length === 0) {
-          lines.push('<i>No wallets active yet. Run <code>/daily</code> or <code>/work</code>!</i>');
+          lines.push('<i>No wallets active yet. Run <code>/dailybonus</code> or <code>/work</code>!</i>');
         } else {
           richest.forEach((u, idx) => {
             const medal = idx === 0 ? '👑' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `<b>#${idx + 1}</b>`;
@@ -1368,7 +1366,7 @@ export async function handleUltimateEconomyCommand(params: {
           .limit(12);
         const lines = [goldHeader('REWARD & TRANSACTION HISTORY', userLabel), ''];
         if (txs.length === 0) {
-          lines.push('<i>No transactions yet. Try <code>/daily</code> or <code>/work</code>!</i>');
+          lines.push('<i>No transactions yet. Try <code>/dailybonus</code> or <code>/work</code>!</i>');
         } else {
           for (const t of txs) {
             const sign = t.fromTelegramId === userId && t.txType === 'transfer' ? '-' : t.amount >= 0 ? '+' : '';

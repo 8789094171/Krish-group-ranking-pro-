@@ -14,6 +14,7 @@ import {
   Sliders,
   Sparkles,
   Users,
+  Wand2,
   Webhook,
   Wrench,
 } from 'lucide-react';
@@ -37,7 +38,29 @@ interface AdminPageProps {
   onNavigate?: (route: RouteKey) => void;
 }
 
-type AdminTab = 'overview' | 'users' | 'bots' | 'rankings' | 'reports' | 'audit';
+type AdminTab = 'overview' | 'users' | 'bots' | 'picwork' | 'rankings' | 'reports' | 'audit';
+
+interface PicWorkAdminStatus {
+  ok: boolean;
+  engine: string;
+  aiAvailable: boolean;
+  aiError: string | null;
+  tools: string[];
+  recentOperationsCount: number;
+}
+
+interface PicWorkTelemetryLog {
+  id: string;
+  tool: string;
+  source: string;
+  status: 'success' | 'error';
+  inputBytes: number;
+  outputBytes: number;
+  format: string;
+  durationMs: number;
+  summary: string;
+  createdAt: string;
+}
 
 export const AdminPage: React.FC<AdminPageProps> = ({
   integration,
@@ -53,6 +76,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [rules, setRules] = useState<ScoreRuleRecord[]>([]);
   const [reports, setReports] = useState<GroupReportRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [picWorkStatus, setPicWorkStatus] = useState<PicWorkAdminStatus | null>(null);
+  const [picWorkLogs, setPicWorkLogs] = useState<PicWorkTelemetryLog[]>([]);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,13 +94,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setError(null);
     try {
       const token = await getIdToken();
-      const [ov, usr, bts, rl, rep, aud] = await Promise.all([
+      const [ov, usr, bts, rl, rep, aud, pwStat, pwLog] = await Promise.all([
         apiRequest<AdminOverviewResponse>('/api/admin/overview', { token }),
         apiRequest<{ users: AdminUserWithPermissions[] }>('/api/admin/users-permissions', { token }),
         apiRequest<{ bots: ConnectedBotRecord[] }>('/api/admin/bots', { token }),
         apiRequest<{ rules: ScoreRuleRecord[] }>('/api/admin/score-rules', { token }),
         apiRequest<{ reports: GroupReportRecord[] }>('/api/admin/reports?status=all', { token }),
         apiRequest<{ logs: AuditLogRecord[] }>('/api/admin/audit-logs', { token }),
+        apiRequest<PicWorkAdminStatus>('/api/picwork/status', { token }).catch(() => null),
+        apiRequest<{ recent: PicWorkTelemetryLog[] }>('/api/picwork/logs', { token }).catch(() => null),
       ]);
       setOverview(ov);
       setUsers(usr.users || []);
@@ -83,6 +110,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       setRules(rl.rules || []);
       setReports(rep.reports || []);
       setAuditLogs(aud.logs || []);
+      setPicWorkStatus(pwStat);
+      setPicWorkLogs(pwLog?.recent || []);
       setMaintEnabled(ov.maintenanceMode.enabled);
       setMaintMessage(ov.maintenanceMode.message || '');
       if (ov.integration.expectedWebhookUrl && !webhookUrl) {
@@ -101,16 +130,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   if (!user) {
     return (
-      <div className="mx-auto max-w-md rounded-2xl border border-neutral-200 bg-white p-8 text-center">
-        <Shield className="mx-auto h-10 w-10 text-red-600" />
-        <h1 className="mt-3 font-display text-lg font-bold text-neutral-900">Admin Sign In Required</h1>
-        <p className="mt-1 text-xs text-neutral-500">
+      <div className="glass-panel mx-auto max-w-md rounded-3xl p-8 text-center">
+        <Shield className="mx-auto h-10 w-10 text-amber-400" />
+        <h1 className="mt-3 font-display text-lg font-bold text-white">Admin Sign In Required</h1>
+        <p className="mt-1 text-xs text-zinc-400">
           Sign in with an administrator account to access platform controls, user permissions, and backups.
         </p>
         <button
           type="button"
           onClick={onNavigateAuth}
-          className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
+          className="glass-btn-primary mt-4 inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold"
         >
           <LogIn className="h-3.5 w-3.5" /> Sign In
         </button>
@@ -120,11 +149,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   if (profile?.role !== 'admin') {
     return (
-      <div className="mx-auto max-w-md rounded-2xl border border-red-200 bg-red-50 p-8 text-center">
-        <Shield className="mx-auto h-10 w-10 text-red-600" />
-        <h1 className="mt-3 font-display text-lg font-bold text-red-900">Admin Access Restricted</h1>
-        <p className="mt-1 text-xs text-red-800">
-          Your current account role is <strong className="uppercase">{profile?.role || 'member'}</strong>. Only platform administrators can access this console.
+      <div className="glass-panel mx-auto max-w-md rounded-3xl border border-rose-500/40 p-8 text-center">
+        <Shield className="mx-auto h-10 w-10 text-rose-400" />
+        <h1 className="mt-3 font-display text-lg font-bold text-white">Admin Access Restricted</h1>
+        <p className="mt-1 text-xs text-zinc-300">
+          Your current account role is <strong className="uppercase text-amber-300">{profile?.role || 'member'}</strong>. Only authorized administrators can access this console.
         </p>
       </div>
     );
@@ -174,7 +203,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4 rounded-3xl border border-amber-400/25 bg-[#080912] p-6 text-white shadow-[0_24px_60px_-28px_rgba(139,92,246,0.35)] sm:p-8">
+      <div className="glass-panel flex flex-wrap items-end justify-between gap-4 rounded-3xl p-6 text-white sm:p-8">
         <div>
           <p className="font-mono text-[11px] font-bold tracking-[0.2em] text-amber-400 uppercase">
             KRISH GROUP RANKING PRO · SUPER ADMIN CONTROL CENTER
@@ -182,8 +211,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
             Super Admin Control Center
           </h1>
-          <p className="mt-2 max-w-2xl text-xs leading-relaxed text-slate-300">
-            Platform governance console for KRISH GROUP RANKING PRO. Manage users, broadcast permissions, scoring rules, moderation reports, webhooks, maintenance mode, and database backups.
+          <p className="mt-2 max-w-2xl text-xs leading-relaxed text-zinc-300">
+            Platform governance console for KRISH GROUP RANKING PRO. Manage users, broadcast permissions, PIC WORK BOT telemetry, scoring rules, moderation reports, webhooks, maintenance mode, and database backups.
           </p>
         </div>
 
@@ -192,9 +221,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('updates')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+              className="glass-btn-secondary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Sparkles className="h-3.5 w-3.5 text-purple-300" />
               Release Publisher
             </button>
           )}
@@ -202,7 +231,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             type="button"
             onClick={handleDownloadBackup}
             disabled={busy === 'backup'}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+            className="glass-btn-primary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold whitespace-nowrap disabled:opacity-50"
           >
             <Download className="h-3.5 w-3.5" />
             {busy === 'backup' ? 'Exporting…' : 'Database Backup (JSON)'}
@@ -211,7 +240,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             type="button"
             onClick={loadAdminData}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
+            className="glass-btn-secondary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -220,39 +249,41 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+        <div className="rounded-2xl border border-rose-500/40 bg-rose-950/35 px-4 py-3 text-xs text-rose-200">
           {error}
         </div>
       )}
       {notice && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+        <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/35 bg-emerald-950/30 px-4 py-3 text-xs text-emerald-200">
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{notice}</span>
         </div>
       )}
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-1 rounded-xl border border-neutral-200 bg-white p-1.5">
+      <div className="glass-panel flex flex-wrap gap-1.5 rounded-2xl p-2">
         {(
           [
             { id: 'overview', label: 'Overview & Health', icon: Activity },
             { id: 'users', label: `Users & Permissions (${users.length})`, icon: Users },
             { id: 'bots', label: `Connected Bots (${bots.length})`, icon: Bot },
+            { id: 'picwork', label: 'PIC WORK BOT Engine', icon: Wand2 },
             { id: 'rankings', label: 'Rankings & Rules', icon: Sliders },
             { id: 'reports', label: `Reports (${overview?.counts.openReports ?? 0} open)`, icon: Flag },
             { id: 'audit', label: 'Audit Logs', icon: Database },
           ] as const
         ).map((t) => {
           const Icon = t.icon;
+          const active = tab === t.id;
           return (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${
-                tab === t.id
-                  ? 'bg-red-600 text-white'
-                  : 'text-neutral-600 hover:bg-neutral-50 hover:text-neutral-900'
+              className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition ${
+                active
+                  ? 'bg-gradient-to-r from-amber-400 to-yellow-300 text-[#07070c] font-bold shadow'
+                  : 'text-zinc-400 hover:bg-white/5 hover:text-white'
               }`}
             >
               <Icon className="h-3.5 w-3.5" />
@@ -266,56 +297,56 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       {tab === 'overview' && overview && (
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <div className="rounded-xl border border-neutral-200 bg-white p-4">
-              <p className="text-[11px] font-semibold text-neutral-500">
+            <div className="glass-card-3d rounded-2xl p-4">
+              <p className="text-[11px] font-semibold text-zinc-400">
                 Users / Groups / Channels / Bots
               </p>
-              <p className="mt-1 font-display text-2xl font-bold text-neutral-900 tabular-nums">
+              <p className="mt-1 font-display text-2xl font-bold text-white tabular-nums">
                 {overview.counts.users} / {overview.counts.groups} / {overview.counts.channels} /{' '}
                 {overview.counts.connectedBots ?? bots.length}
               </p>
             </div>
-            <div className="rounded-xl border border-neutral-200 bg-white p-4">
-              <p className="text-[11px] font-semibold text-neutral-500">PostgreSQL Health</p>
-              <p className="mt-1 font-display text-2xl font-bold text-emerald-700 tabular-nums">
+            <div className="glass-card-3d rounded-2xl p-4">
+              <p className="text-[11px] font-semibold text-zinc-400">PostgreSQL Health</p>
+              <p className="mt-1 font-display text-2xl font-bold text-emerald-400 tabular-nums">
                 {overview.systemHealth.dbLatencyMs} ms
               </p>
-              <p className="text-[11px] text-neutral-500">Cloud SQL connected</p>
+              <p className="text-[11px] text-zinc-400">Cloud SQL connected</p>
             </div>
-            <div className="rounded-xl border border-neutral-200 bg-white p-4">
-              <p className="text-[11px] font-semibold text-neutral-500">Server Runtime</p>
-              <p className="mt-1 font-display text-2xl font-bold text-neutral-900 tabular-nums">
+            <div className="glass-card-3d rounded-2xl p-4">
+              <p className="text-[11px] font-semibold text-zinc-400">Server Runtime</p>
+              <p className="mt-1 font-display text-2xl font-bold text-amber-300 tabular-nums">
                 {overview.systemHealth.memoryMb} MB
               </p>
-              <p className="text-[11px] text-neutral-500 tabular-nums">
+              <p className="text-[11px] text-zinc-400 tabular-nums">
                 Uptime {Math.floor(overview.systemHealth.uptimeSeconds / 60)}m · {overview.systemHealth.nodeVersion}
               </p>
             </div>
-            <div className="rounded-xl border border-neutral-200 bg-white p-4">
-              <p className="text-[11px] font-semibold text-neutral-500">Broadcasts Sent / Failed</p>
-              <p className="mt-1 font-display text-2xl font-bold text-neutral-900 tabular-nums">
+            <div className="glass-card-3d rounded-2xl p-4">
+              <p className="text-[11px] font-semibold text-zinc-400">Broadcasts Sent / Failed</p>
+              <p className="mt-1 font-display text-2xl font-bold text-purple-300 tabular-nums">
                 {overview.counts.broadcastSent} / {overview.counts.broadcastFailed}
               </p>
-              <p className="text-[11px] text-neutral-500">{overview.counts.broadcastJobs} total jobs</p>
+              <p className="text-[11px] text-zinc-400">{overview.counts.broadcastJobs} total jobs</p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* Maintenance Mode */}
-            <div className="rounded-xl border border-neutral-200 bg-white p-5 space-y-4">
+            <div className="glass-panel rounded-2xl p-5 space-y-4">
               <div className="flex items-center gap-2">
-                <Wrench className="h-4.5 w-4.5 text-red-600" />
-                <h2 className="font-display text-base font-bold text-neutral-900">
+                <Wrench className="h-4.5 w-4.5 text-amber-400" />
+                <h2 className="font-display text-base font-bold text-white">
                   Maintenance Mode
                 </h2>
               </div>
-              <label className="flex items-center justify-between rounded-lg border border-neutral-200 p-3 text-xs font-semibold">
+              <label className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b0b14] p-3 text-xs font-semibold text-zinc-200">
                 <span>Enable Maintenance Mode (Blocks non-admin writes)</span>
                 <input
                   type="checkbox"
                   checked={maintEnabled}
                   onChange={(e) => setMaintEnabled(e.target.checked)}
-                  className="h-4 w-4 accent-red-600"
+                  className="h-4 w-4 accent-amber-400"
                 />
               </label>
               <input
@@ -323,7 +354,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 value={maintMessage}
                 onChange={(e) => setMaintMessage(e.target.value)}
                 placeholder="Maintenance notice displayed to users…"
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-xs"
+                className="glass-input w-full rounded-xl px-3 py-2 text-xs"
               />
               <button
                 type="button"
@@ -342,34 +373,34 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     `Maintenance mode ${maintEnabled ? 'enabled' : 'disabled'}.`
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                className="glass-btn-primary inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" /> Save Maintenance State
               </button>
             </div>
 
             {/* Webhook Management */}
-            <div className="rounded-xl border border-neutral-200 bg-white p-5 space-y-4">
+            <div className="glass-panel rounded-2xl p-5 space-y-4">
               <div className="flex items-center gap-2">
-                <Webhook className="h-4.5 w-4.5 text-red-600" />
-                <h2 className="font-display text-base font-bold text-neutral-900">
+                <Webhook className="h-4.5 w-4.5 text-sky-400" />
+                <h2 className="font-display text-base font-bold text-white">
                   Telegram Webhook Control
                 </h2>
               </div>
-              <p className="text-xs text-neutral-600">
-                Status: <strong className="text-red-700">{overview.integration.status}</strong> ·{' '}
+              <p className="text-xs text-zinc-300">
+                Status: <strong className="text-amber-300">{overview.integration.status}</strong> ·{' '}
                 {overview.integration.reason}
               </p>
               {overview.integration.poller && (
-                <div className="rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-[11px] text-neutral-600 tabular-nums">
-                  <span className="font-semibold text-neutral-800">Poller:</span>{' '}
+                <div className="rounded-xl border border-white/10 bg-[#0b0b14] px-3 py-2 text-[11px] text-zinc-300 tabular-nums">
+                  <span className="font-semibold text-white">Poller:</span>{' '}
                   {overview.integration.poller.started
                     ? overview.integration.poller.pausedForWebhook
                       ? 'Paused (Webhook active)'
                       : 'Active'
                     : 'Stopped'}{' '}
                   · Offset:{' '}
-                  <span className="font-mono">
+                  <span className="font-mono text-amber-300">
                     {overview.integration.poller.lastAcknowledgedOffset ?? '—'}
                   </span>{' '}
                   · Dead-lettered: {overview.integration.poller.deadLetteredCount}
@@ -387,7 +418,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 value={webhookUrl}
                 onChange={(e) => setWebhookUrl(e.target.value)}
                 placeholder="https://your-public-domain/api/telegram/webhook"
-                className="w-full rounded-lg border border-neutral-300 px-3 py-2 font-mono text-xs"
+                className="glass-input w-full rounded-xl px-3 py-2 font-mono text-xs"
               />
               <div className="flex flex-wrap gap-2">
                 <button
@@ -407,7 +438,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       'Telegram webhook registered.'
                     )
                   }
-                  className="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
+                  className="glass-btn-primary rounded-xl px-3.5 py-2 text-xs font-bold"
                 >
                   Register Webhook
                 </button>
@@ -427,7 +458,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       'Webhook removed (polling mode active).'
                     )
                   }
-                  className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                  className="glass-btn-secondary rounded-xl px-3.5 py-2 text-xs font-semibold"
                 >
                   Switch to Polling
                 </button>
@@ -447,9 +478,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       'Pending Telegram updates polled and processed.'
                     )
                   }
-                  className="rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                  className="glass-btn-secondary rounded-xl px-3.5 py-2 text-xs font-semibold"
                 >
-                  Poll Pending Updates Now
+                  Poll Pending Updates
                 </button>
                 <button
                   type="button"
@@ -467,9 +498,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       'Scoped Telegram bot command menus synced.'
                     )
                   }
-                  className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+                  className="glass-btn-secondary rounded-xl px-3.5 py-2 text-xs font-semibold text-amber-300"
                 >
-                  Sync Scoped Bot Menus
+                  Sync Scoped Menus
                 </button>
               </div>
             </div>
@@ -479,30 +510,30 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
       {/* TAB 2: Users, Roles & Per-User Broadcast Permissions */}
       {tab === 'users' && (
-        <div className="rounded-xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-4 font-display text-base font-bold text-neutral-900">
-            Users, Roles & Broadcast Permissions
+        <div className="glass-panel rounded-2xl p-5">
+          <h2 className="mb-4 font-display text-base font-bold text-white">
+            Users, Roles &amp; Broadcast Permissions
           </h2>
           <div className="space-y-3">
             {users.map((u) => (
               <div
                 key={u.uid}
-                className="flex flex-col justify-between gap-3 rounded-lg border border-neutral-200 p-4 lg:flex-row lg:items-center"
+                className="flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-[#0b0b14] p-4 lg:flex-row lg:items-center"
               >
                 <div>
-                  <p className="text-sm font-bold text-neutral-900">
+                  <p className="text-sm font-bold text-white">
                     {u.displayName}{' '}
-                    <span className="ml-1 font-mono text-[11px] font-semibold text-red-600 uppercase">
+                    <span className="ml-1 font-mono text-[11px] font-semibold text-amber-300 uppercase">
                       {u.role}
                     </span>
                   </p>
-                  <p className="text-xs text-neutral-500">
+                  <p className="text-xs text-zinc-400">
                     {u.email}
                     {u.telegramUserId ? ` · TG ID: ${u.telegramUserId}` : ''}
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-200">
                   <select
                     value={u.role}
                     onChange={(e) =>
@@ -518,7 +549,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         `Updated role for ${u.email}.`
                       )
                     }
-                    className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1.5 font-semibold"
+                    className="glass-input rounded-lg px-2.5 py-1.5 font-semibold"
                   >
                     <option value="member">member</option>
                     <option value="moderator">moderator</option>
@@ -542,7 +573,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           `Updated group broadcast access for ${u.email}.`
                         )
                       }
-                      className="accent-red-600"
+                      className="accent-amber-400"
                     />
                     Group Cast
                   </label>
@@ -564,12 +595,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           `Updated channel broadcast access for ${u.email}.`
                         )
                       }
-                      className="accent-red-600"
+                      className="accent-purple-400"
                     />
                     Channel Cast
                   </label>
 
-                  <span className="font-mono text-[11px] text-neutral-500">
+                  <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
                     Quota: {u.permissions.dailyBroadcastLimit}/day
                   </span>
                 </div>
@@ -581,13 +612,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
       {/* TAB 2B: Connected Multi-Bots Oversight */}
       {tab === 'bots' && (
-        <div className="rounded-xl border border-neutral-200 bg-white p-5">
+        <div className="glass-panel rounded-2xl p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="font-display text-base font-bold text-neutral-900">
+              <h2 className="font-display text-base font-bold text-white">
                 All Connected Telegram Bots ({bots.length})
               </h2>
-              <p className="text-xs text-neutral-500">
+              <p className="text-xs text-zinc-400">
                 Server-verified @BotFather tokens encrypted with AES-256-GCM. Tokens are never exposed in responses or logs.
               </p>
             </div>
@@ -595,21 +626,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('bots')}
-                className="rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                className="glass-btn-secondary rounded-xl px-3.5 py-2 text-xs font-semibold"
               >
                 Open Bot Manager
               </button>
             )}
           </div>
           {bots.length === 0 ? (
-            <p className="text-xs text-neutral-500">
-              No additional user-owned bots connected yet.
-            </p>
+            <p className="text-xs text-zinc-400">No additional user-owned bots connected yet.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold text-neutral-500 uppercase">
+                  <tr className="border-b border-white/10 text-[11px] font-semibold text-zinc-400 uppercase">
                     <th className="px-3 py-2">Bot</th>
                     <th className="px-3 py-2">Health</th>
                     <th className="px-3 py-2">Fingerprint</th>
@@ -618,12 +647,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <th className="px-3 py-2 text-right">Last Verified</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-neutral-100 tabular-nums">
+                <tbody className="divide-y divide-white/10 tabular-nums">
                   {bots.map((b) => (
                     <tr key={b.id}>
                       <td className="px-3 py-2.5">
-                        <p className="font-semibold text-neutral-900">{b.displayName}</p>
-                        <p className="font-mono text-[11px] text-neutral-500">
+                        <p className="font-semibold text-white">{b.displayName}</p>
+                        <p className="font-mono text-[11px] text-zinc-400">
                           {b.username ? `@${b.username}` : `ID ${b.telegramBotId}`}
                           {b.ownerUid ? ` · Owner: ${b.ownerUid.slice(0, 8)}…` : ''}
                         </p>
@@ -631,22 +660,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <td className="px-3 py-2.5">
                         <span
                           className={`font-mono text-[11px] font-bold uppercase ${
-                            b.healthStatus === 'healthy' ? 'text-emerald-700' : 'text-amber-700'
+                            b.healthStatus === 'healthy' ? 'text-emerald-400' : 'text-amber-400'
                           }`}
                         >
                           {b.healthStatus}
                         </span>
                       </td>
-                      <td className="px-3 py-2.5 font-mono text-[11px] text-neutral-500">
+                      <td className="px-3 py-2.5 font-mono text-[11px] text-zinc-400">
                         {b.tokenFingerprint}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono">
+                      <td className="px-3 py-2.5 text-right font-mono text-zinc-200">
                         {b.groupsCount} / {b.channelsCount}
                       </td>
-                      <td className="px-3 py-2.5 text-right font-mono">
+                      <td className="px-3 py-2.5 text-right font-mono text-zinc-200">
                         {b.totalBroadcasts} / {b.totalDeliveries}
                       </td>
-                      <td className="px-3 py-2.5 text-right text-neutral-500">
+                      <td className="px-3 py-2.5 text-right text-zinc-400">
                         {b.lastVerifiedAt ? new Date(b.lastVerifiedAt).toLocaleString() : '—'}
                       </td>
                     </tr>
@@ -658,10 +687,99 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         </div>
       )}
 
+      {/* TAB 2C: PIC WORK BOT Management & Telemetry */}
+      {tab === 'picwork' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="glass-card-3d rounded-2xl p-4">
+              <p className="text-[11px] font-semibold text-zinc-400">Processing Engine</p>
+              <p className="mt-1 font-display text-base font-bold text-white">
+                {picWorkStatus?.engine || 'PIC WORK BOT v4.0'}
+              </p>
+            </div>
+            <div className="glass-card-3d rounded-2xl p-4">
+              <p className="text-[11px] font-semibold text-zinc-400">Gemini Vision AI Key</p>
+              <p
+                className={`mt-1 font-display text-base font-bold ${
+                  picWorkStatus?.aiAvailable ? 'text-emerald-400' : 'text-amber-300'
+                }`}
+              >
+                {picWorkStatus?.aiAvailable ? 'Configured & Live' : 'Unavailable (Local Sharp Only)'}
+              </p>
+            </div>
+            <div className="glass-card-3d rounded-2xl p-4 flex items-center justify-between">
+              <div>
+                <p className="text-[11px] font-semibold text-zinc-400">Active Tools</p>
+                <p className="mt-1 font-display text-base font-bold text-purple-300 tabular-nums">
+                  {picWorkStatus?.tools?.length ?? 9} Studio Endpoints
+                </p>
+              </div>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('pic-work')}
+                  className="glass-btn-primary rounded-xl px-3 py-1.5 text-xs font-bold"
+                >
+                  Open Studio
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="glass-panel rounded-2xl p-5">
+            <h2 className="mb-3 font-display text-base font-bold text-white">
+              Recent PIC WORK BOT Operations ({picWorkLogs.length})
+            </h2>
+            {picWorkLogs.length === 0 ? (
+              <p className="text-xs text-zinc-400">
+                No image operations recorded in this server session yet. Process a photo in PIC WORK BOT Studio or via Telegram to inspect live timings and byte deltas.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-white/10 text-[11px] font-semibold text-zinc-400 uppercase">
+                      <th className="px-3 py-2">Tool</th>
+                      <th className="px-3 py-2">Source</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2">Format / Size</th>
+                      <th className="px-3 py-2 text-right">Duration</th>
+                      <th className="px-3 py-2">Summary</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/10 tabular-nums">
+                    {picWorkLogs.map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-3 py-2 font-mono font-semibold text-amber-300">{item.tool}</td>
+                        <td className="px-3 py-2 text-zinc-300 uppercase">{item.source}</td>
+                        <td
+                          className={`px-3 py-2 font-mono font-bold uppercase ${
+                            item.status === 'success' ? 'text-emerald-400' : 'text-rose-400'
+                          }`}
+                        >
+                          {item.status}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-zinc-300">
+                          {item.format} · {Math.round(item.outputBytes / 1024)} KB
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-sky-300">
+                          {item.durationMs} ms
+                        </td>
+                        <td className="px-3 py-2 text-zinc-300">{item.summary}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* TAB 3: Rankings, Scoring Rules & XP/Achievements Sync */}
       {tab === 'rankings' && (
         <div className="space-y-6">
-          <div className="flex flex-wrap gap-2 rounded-xl border border-neutral-200 bg-white p-5">
+          <div className="glass-panel flex flex-wrap gap-2.5 rounded-2xl p-5">
             <button
               type="button"
               disabled={Boolean(busy)}
@@ -674,7 +792,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   'All rankings recalculated from verified activity events.'
                 )
               }
-              className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700"
+              className="glass-btn-primary rounded-xl px-4 py-2 text-xs font-bold"
             >
               Recalculate All Rankings
             </button>
@@ -694,7 +812,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   'All-time ranking snapshot captured.'
                 )
               }
-              className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+              className="glass-btn-secondary rounded-xl px-4 py-2 text-xs font-semibold"
             >
               Capture Ranking Snapshot
             </button>
@@ -710,22 +828,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   'Synced XP, levels, and verified milestone badges for all groups.'
                 )
               }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+              className="glass-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-amber-300"
             >
-              <Award className="h-3.5 w-3.5" /> Sync XP & Achievements
+              <Award className="h-3.5 w-3.5" /> Sync XP &amp; Achievements
             </button>
           </div>
 
-          <div className="rounded-xl border border-neutral-200 bg-white p-5">
-            <h2 className="mb-3 font-display text-base font-bold text-neutral-900">
+          <div className="glass-panel rounded-2xl p-5">
+            <h2 className="mb-3 font-display text-base font-bold text-white">
               Transparent Server Scoring Rules
             </h2>
-            <div className="divide-y divide-neutral-100">
+            <div className="divide-y divide-white/10">
               {rules.map((r) => (
                 <div key={r.ruleKey} className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs">
                   <div>
-                    <p className="font-bold text-neutral-900">{r.label}</p>
-                    <p className="text-neutral-500">{r.description}</p>
+                    <p className="font-bold text-white">{r.label}</p>
+                    <p className="text-zinc-400">{r.description}</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <input
@@ -747,9 +865,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           `Updated scoring rule "${r.label}" to ${nextVal}.`
                         );
                       }}
-                      className="w-24 rounded-lg border border-neutral-300 px-2.5 py-1.5 font-mono text-xs"
+                      className="glass-input w-24 rounded-lg px-2.5 py-1.5 font-mono text-xs tabular-nums"
                     />
-                    <span className="font-mono text-[11px] text-neutral-500">{r.unit}</span>
+                    <span className="font-mono text-[11px] text-zinc-400">{r.unit}</span>
                   </div>
                 </div>
               ))}
@@ -760,32 +878,32 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
       {/* TAB 4: Group Reports Moderation */}
       {tab === 'reports' && (
-        <div className="rounded-xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-display text-base font-bold text-neutral-900">
+        <div className="glass-panel rounded-2xl p-5">
+          <h2 className="mb-3 font-display text-base font-bold text-white">
             Submitted Group Reports ({reports.length})
           </h2>
           {reports.length === 0 ? (
-            <p className="text-xs text-neutral-500">No group reports submitted.</p>
+            <p className="text-xs text-zinc-400">No group reports submitted.</p>
           ) : (
             <div className="space-y-3">
               {reports.map((rep) => (
-                <div key={rep.id} className="rounded-lg border border-neutral-200 p-4 text-xs">
+                <div key={rep.id} className="rounded-xl border border-white/10 bg-[#0b0b14] p-4 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="font-bold text-neutral-900">
+                      <span className="font-bold text-white">
                         #{rep.id} · {rep.groupTitle}
                       </span>
-                      <span className="mx-2 text-neutral-300">·</span>
-                      <span className="font-mono font-semibold text-red-600 uppercase">
+                      <span className="mx-2 text-zinc-500">·</span>
+                      <span className="font-mono font-semibold text-rose-400 uppercase">
                         {rep.reason}
                       </span>
                     </div>
-                    <span className="font-mono text-[11px] font-bold uppercase text-neutral-700">
+                    <span className="font-mono text-[11px] font-bold uppercase text-amber-300">
                       {rep.status}
                     </span>
                   </div>
-                  <p className="mt-2 text-neutral-700">{rep.details}</p>
-                  <p className="mt-1 text-[11px] text-neutral-400">
+                  <p className="mt-2 text-zinc-300">{rep.details}</p>
+                  <p className="mt-1 text-[11px] text-zinc-400">
                     By {rep.reporterEmail || 'user'} · {new Date(rep.createdAt).toLocaleString()}
                   </p>
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -806,7 +924,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             `Report #${rep.id} marked as ${nextStatus}.`
                           )
                         }
-                        className="rounded-lg border border-neutral-300 bg-white px-2.5 py-1 text-[11px] font-semibold capitalize hover:border-red-400 hover:text-red-700"
+                        className="glass-btn-secondary rounded-lg px-2.5 py-1 text-[11px] font-semibold capitalize"
                       >
                         Mark {nextStatus}
                       </button>
@@ -819,16 +937,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         </div>
       )}
 
-      {/* TAB 5: Audit Logs */}
+      {/* TAB 5: Audit & Error Logs */}
       {tab === 'audit' && (
-        <div className="rounded-xl border border-neutral-200 bg-white p-5">
-          <h2 className="mb-3 font-display text-base font-bold text-neutral-900">
-            Security & Activity Audit Logs
+        <div className="glass-panel rounded-2xl p-5">
+          <h2 className="mb-3 font-display text-base font-bold text-white">
+            Security, Error &amp; Activity Audit Logs
           </h2>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold text-neutral-500 uppercase">
+                <tr className="border-b border-white/10 text-[11px] font-semibold text-zinc-400 uppercase">
                   <th className="px-3 py-2">Action</th>
                   <th className="px-3 py-2">Actor</th>
                   <th className="px-3 py-2">Target</th>
@@ -836,19 +954,23 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <th className="px-3 py-2 text-right">Time</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-neutral-100 tabular-nums">
+              <tbody className="divide-y divide-white/10 tabular-nums">
                 {auditLogs.slice(0, 60).map((log) => (
                   <tr key={log.id}>
-                    <td className="px-3 py-2 font-mono font-semibold text-neutral-900">{log.action}</td>
-                    <td className="px-3 py-2 text-neutral-600">{log.actorEmail || 'system'}</td>
-                    <td className="px-3 py-2 font-mono text-neutral-500">
+                    <td className="px-3 py-2 font-mono font-semibold text-white">{log.action}</td>
+                    <td className="px-3 py-2 text-zinc-300">{log.actorEmail || 'system'}</td>
+                    <td className="px-3 py-2 font-mono text-zinc-400">
                       {log.targetType}
                       {log.targetId ? `:${log.targetId}` : ''}
                     </td>
-                    <td className="px-3 py-2 font-mono font-bold uppercase text-emerald-700">
+                    <td
+                      className={`px-3 py-2 font-mono font-bold uppercase ${
+                        log.status === 'success' ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
                       {log.status}
                     </td>
-                    <td className="px-3 py-2 text-right text-neutral-500">
+                    <td className="px-3 py-2 text-right text-zinc-400">
                       {new Date(log.createdAt).toLocaleString()}
                     </td>
                   </tr>

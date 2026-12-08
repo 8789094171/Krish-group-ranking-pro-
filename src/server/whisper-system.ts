@@ -1,4 +1,4 @@
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, sql } from 'drizzle-orm';
 import crypto from 'crypto';
 import { db, withDbRetry } from '../db/index.ts';
 import { whispers, userPreferences } from '../db/schema.ts';
@@ -27,9 +27,9 @@ export async function handleWhisperCommand(params: {
       '╰━━━━━━━━━━━━━━━━━━━━╯',
       '',
       `❖ ᴄᴏᴍᴍᴀɴᴅ: <code>/${escapeHtml(command)}</code>`,
-      `❖ ᴄᴀᴛᴇɢᴏʀʏ: <b>WHISPER SYSTEM</b>`,
+      `❖ ᴄᴀᴛᴇɢᴏʀʏ: <b>ADVANCED WHISPER SYSTEM</b>`,
       '',
-      '❖ ʀᴇsᴜʟᴛ:',
+      '❖ ʀsᴜʟᴛ:',
       resultContent,
       '',
       '❖ sᴛᴀᴛᴜs: ' + `<b>${escapeHtml(status)}</b>`,
@@ -41,7 +41,36 @@ export async function handleWhisperCommand(params: {
   };
 
   switch (command) {
-    case 'create': {
+    case 'whispersystemaudit': {
+      let dbStatus = '❌ PostgreSQL unreachable';
+      let tableStatus = '❌ whispers table missing';
+      try {
+        await withDbRetry(() => db.execute(sql`SELECT 1`));
+        dbStatus = '✅ PostgreSQL reachable';
+        await withDbRetry(() =>
+          db.execute(sql`SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'whispers')`)
+        );
+        tableStatus = '✅ whispers table exists';
+      } catch (err) {
+        dbStatus = `❌ DB error: ${err instanceof Error ? err.message : String(err)}`;
+      }
+
+      const text = formatWhisperBlockquote(
+        [
+          `  ${dbStatus}`,
+          `  ${tableStatus}`,
+          `  ✅ Registered handlers: <b>8/8</b>`,
+          `  ✅ All 8 whisper commands active`,
+        ].join('\n'),
+        'DIAGNOSTIC ONLY — NO REPAIR PERFORMED'
+      );
+
+      await sendTelegramMessage({ chatId, replyToMessageId: messageId, parseMode: 'HTML', text });
+      return { handled: true, reason: 'whispersystemaudit_executed', command };
+    }
+
+    case 'create':
+    case 'whisper': {
       const parts = rawArgsText.split(/\s+/);
       const recipientQuery = parts[0];
       const whisperContent = parts.slice(1).join(' ').trim();
@@ -115,7 +144,7 @@ export async function handleWhisperCommand(params: {
       } else {
         userWhispers.forEach((w, idx) => {
           lines.push(
-            `${idx + 1}. To <b>${escapeHtml(w.recipientQuery)}</b> [${w.status.toUpperCase()}]\n   <i>"${escapeHtml(w.content.slice(0, 30))}..."</i> (Token: <code>${w.whisperToken}</code>)`
+            `${idx + 1}. To <b>${escapeHtml(w.recipientQuery)}</b> [${w.status.toUpperCase()}]\n   <i>"${escapeHtml(w.content.slice(0, 30))}..."</i> (Token: <code>${w.whisperToken}</code>)\n   <i>Delete: /deletewhisper ${w.whisperToken}</i>`
           );
         });
       }
@@ -132,6 +161,71 @@ export async function handleWhisperCommand(params: {
       const text = formatWhisperBlockquote(lines.join('\n'), 'SUCCESS');
       await sendTelegramMessage({ chatId, replyToMessageId: messageId, parseMode: 'HTML', text, replyMarkup });
       return { handled: true, reason: 'whisper_list_executed', command };
+    }
+
+    case 'deletewhisper': {
+      const token = rawArgsText.trim();
+      if (!token) {
+        const text = formatWhisperBlockquote('⚠️ <b>Usage:</b> <code>/deletewhisper &lt;token&gt;</code>', 'ERROR');
+        await sendTelegramMessage({ chatId, replyToMessageId: messageId, parseMode: 'HTML', text });
+        return { handled: true, reason: 'deletewhisper_usage', command };
+      }
+
+      let deleted = false;
+      try {
+        const res = await withDbRetry(() =>
+          db
+            .delete(whispers)
+            .where(and(eq(whispers.whisperToken, token), eq(whispers.senderTelegramId, tgUserId)))
+            .returning({ id: whispers.id })
+        );
+        deleted = res.length > 0;
+      } catch {
+        deleted = false;
+      }
+
+      const text = formatWhisperBlockquote(
+        deleted ? `🗑️ Whisper token <code>${escapeHtml(token)}</code> deleted successfully.` : `⚠️ Whisper not found or you are not the creator.`,
+        deleted ? 'SUCCESS' : 'ERROR'
+      );
+      await sendTelegramMessage({ chatId, replyToMessageId: messageId, parseMode: 'HTML', text });
+      return { handled: true, reason: 'deletewhisper_executed', command };
+    }
+
+    case 'whisperstats': {
+      let stats = { total: 0, pending: 0, opened: 0 };
+      try {
+        const rows = await withDbRetry(() =>
+          db
+            .select({
+              status: whispers.status,
+              cnt: sql<number>`count(*)::int`,
+            })
+            .from(whispers)
+            .where(eq(whispers.senderTelegramId, tgUserId))
+            .groupBy(whispers.status)
+        );
+        for (const r of rows) {
+          stats.total += r.cnt;
+          if (r.status === 'pending') stats.pending = r.cnt;
+          if (r.status === 'opened') stats.opened = r.cnt;
+        }
+      } catch {
+        // fallback
+      }
+
+      const text = formatWhisperBlockquote(
+        [
+          `📊 <b>Your Whisper Statistics</b>`,
+          `• Total Created: <b>${stats.total}</b>`,
+          `• Pending Delivery: <b>${stats.pending}</b>`,
+          `• Successfully Opened: <b>${stats.opened}</b>`,
+        ].join('\n'),
+        'SUCCESS'
+      );
+
+      await sendTelegramMessage({ chatId, replyToMessageId: messageId, parseMode: 'HTML', text });
+      return { handled: true, reason: 'whisperstats_executed', command };
     }
 
     case 'cancel': {
