@@ -62,7 +62,6 @@ export const WORD_GAMES_COMMAND_NAMES = new Set([
   'wordscore',
   'gridanswer',
   'wordquiz',
-  'wordchain',
   'guessword',
   'fasttyping',
   'spellbee',
@@ -440,14 +439,138 @@ export async function handleWordGamesCommand(params: {
       return { handled: true, command: cmd, reason: `${cmd}_lobby` };
     }
 
-    case 'gridhint': {
+    case 'gridhint':
+    case 'wordhint': {
       const game = activeWordGames.get(chatId);
       if (!game) {
-        await sendTelegramMessage({ chatId, replyToMessageId: messageId, parseMode: 'HTML', text: '⚠️ No active puzzle.' });
+        await sendTelegramMessage({ chatId, replyToMessageId: messageId, parseMode: 'HTML', text: '⚠️ No active word puzzle right now. Start one with <code>/wordgrid</code> or <code>/wordsearch</code>.' });
         return { handled: true, command: cmd, reason: 'no_game' };
       }
-      await sendTelegramMessage({ chatId, replyToMessageId: messageId, parseMode: 'HTML', text: `💡 <b>Hint:</b> ${escapeHtml(game.hint)}` });
+      const reveal = `${game.targetWord[0]}${'_'.repeat(Math.max(0, game.targetWord.length - 2))}${game.targetWord.slice(-1)}`;
+      await sendTelegramMessage({
+        chatId,
+        replyToMessageId: messageId,
+        parseMode: 'HTML',
+        text: `💡 <b>Hint:</b> ${escapeHtml(game.hint)}\n🔤 Pattern: <code>${reveal}</code> (${game.targetWord.length} letters)`,
+      });
       return { handled: true, command: cmd, reason: 'hint_sent' };
+    }
+
+    case 'wordsearch':
+    case 'wordquiz':
+    case 'fasttyping':
+    case 'spellbee': {
+      const pool = [
+        ...WORD_BANK_BY_LENGTH[5],
+        ...WORD_BANK_BY_LENGTH[6],
+        ...WORD_BANK_BY_LENGTH[7],
+      ];
+      const puzzle = pool[Math.floor(Math.random() * pool.length)];
+      activeWordGames.set(chatId, {
+        chatId,
+        mode: cmd,
+        targetWord: puzzle.word,
+        hint: puzzle.hint,
+        length: puzzle.word.length,
+        scores: activeWordGames.get(chatId)?.scores || {},
+        startedAt: Date.now(),
+      });
+
+      if (cmd === 'fasttyping') {
+        await sendTelegramMessage({
+          chatId,
+          replyToMessageId: messageId,
+          parseMode: 'HTML',
+          text: [
+            '⚡ <b>FAST TYPING SPEED CHALLENGE</b>',
+            '',
+            `Type this exact target word quickly: <code>${puzzle.word}</code>`,
+            `<i>Clue:</i> ${escapeHtml(puzzle.hint)}`,
+            '',
+            '💡 <i>Reply with <code>/guessword &lt;word&gt;</code> to lock your speed score!</i>',
+          ].join('\n'),
+        });
+        return { handled: true, command: cmd, reason: 'fasttyping_started' };
+      }
+
+      if (cmd === 'spellbee') {
+        const shuffled = puzzle.word.split('').sort(() => Math.random() - 0.5).join(' · ');
+        await sendTelegramMessage({
+          chatId,
+          replyToMessageId: messageId,
+          parseMode: 'HTML',
+          text: [
+            '🐝 <b>SPELLING BEE CHALLENGE</b>',
+            '',
+            `Unscramble the letters: <code>${shuffled}</code>`,
+            `<i>Clue:</i> ${escapeHtml(puzzle.hint)}`,
+            '',
+            '💡 <i>Submit your spelling with <code>/guessword &lt;word&gt;</code>!</i>',
+          ].join('\n'),
+        });
+        return { handled: true, command: cmd, reason: 'spellbee_started' };
+      }
+
+      await sendTelegramMessage({
+        chatId,
+        replyToMessageId: messageId,
+        parseMode: 'HTML',
+        text: [
+          `🔍 <b>${cmd === 'wordsearch' ? 'WORD SEARCH PUZZLE' : 'WORD QUIZ CHALLENGE'}</b>`,
+          '',
+          `Letters: <b>${puzzle.word.length}</b>`,
+          `Clue: <i>${escapeHtml(puzzle.hint)}</i>`,
+          '',
+          '💡 <i>Solve with <code>/guessword &lt;word&gt;</code> or get a letter clue with <code>/wordhint</code>!</i>',
+        ].join('\n'),
+      });
+      return { handled: true, command: cmd, reason: `${cmd}_started` };
+    }
+
+    case 'gridanswer': {
+      const game = activeWordGames.get(chatId);
+      if (!game) {
+        await sendTelegramMessage({
+          chatId,
+          replyToMessageId: messageId,
+          parseMode: 'HTML',
+          text: '⚠️ No active word grid puzzle in this chat. Start one with <code>/wordgrid</code>!',
+        });
+        return { handled: true, command: cmd, reason: 'no_game' };
+      }
+      if (!params.args[0]) {
+        await sendTelegramMessage({
+          chatId,
+          replyToMessageId: messageId,
+          parseMode: 'HTML',
+          text: `⚠️ <b>Usage:</b> <code>/gridanswer &lt;word&gt;</code>`,
+        });
+        return { handled: true, command: cmd, reason: 'missing_guess' };
+      }
+      const guess = params.args[0].toUpperCase().trim();
+      if (guess === game.targetWord) {
+        const stats = playerWordProfiles.get(userId) || { xp: 0, wins: 0, streak: 0, level: 1 };
+        stats.wins += 1;
+        stats.streak += 1;
+        stats.xp += 25;
+        stats.level = Math.floor(stats.xp / 100) + 1;
+        playerWordProfiles.set(userId, stats);
+        activeWordGames.delete(chatId);
+        await sendTelegramMessage({
+          chatId,
+          replyToMessageId: messageId,
+          parseMode: 'HTML',
+          text: `🎉 <b>GRID SOLVED BY ${escapeHtml(userName)}!</b>\nAnswer: <b>${game.targetWord}</b> (+25 XP · Streak: ${stats.streak})`,
+        });
+        return { handled: true, command: cmd, reason: 'grid_solved' };
+      }
+      await sendTelegramMessage({
+        chatId,
+        replyToMessageId: messageId,
+        parseMode: 'HTML',
+        text: `❌ <code>${escapeHtml(guess)}</code> is not the target word. Try <code>/wordhint</code> or guess again!`,
+      });
+      return { handled: true, command: cmd, reason: 'grid_wrong_guess' };
     }
 
     case 'gridnext':

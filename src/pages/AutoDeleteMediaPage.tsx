@@ -25,10 +25,8 @@ interface AutoDeleteRuleRow {
 }
 
 interface MediaAuditPayload {
-  musicBytes: number;
   videoBytes: number;
   broadcastBytes: number;
-  totalTrackCount: number;
   totalVideoCount: number;
   pendingAutoDeleteCount: number;
 }
@@ -152,7 +150,7 @@ export const AutoDeleteMediaPage: React.FC<AutoDeleteMediaPageProps> = ({ onNavi
             </h1>
             <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-zinc-400">
               Configure per-group timed auto-deletion (<code className="text-sky-300">/autodelete</code> &amp;{' '}
-              <code className="text-sky-300">/cleanup</code>) and inspect live stored Music, Video, and Broadcast media footprint.
+              <code className="text-sky-300">/cleanup</code>) and inspect live stored Video and Broadcast media footprint.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -196,20 +194,7 @@ export const AutoDeleteMediaPage: React.FC<AutoDeleteMediaPageProps> = ({ onNavi
       )}
 
       {/* Real Storage Audit KPIs */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="neon-card-purple rounded-2xl p-5">
-          <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>Music Audio Storage</span>
-            <HardDrive className="h-4 w-4 text-purple-400" />
-          </div>
-          <p className="mt-2 font-display text-2xl font-bold text-white tabular-nums">
-            {formatBytes(audit?.musicBytes ?? 0)}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-zinc-400">
-            {audit?.totalTrackCount ?? 0} tracks tracked
-          </p>
-        </div>
-
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="neon-card-blue rounded-2xl p-5">
           <div className="flex items-center justify-between text-xs text-zinc-400">
             <span>Video Center Storage</span>

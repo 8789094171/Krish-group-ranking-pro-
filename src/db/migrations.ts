@@ -49,6 +49,26 @@ export const PLATFORM_MIGRATIONS: ReadonlyArray<{ id: string; version: string; d
     version: '5.1.0',
     description: 'Additive command anti-flood security tables: group_flood_configs, command_flood_windows, command_flood_blocks, command_flood_events.',
   },
+  {
+    id: '007_group_link_system',
+    version: '5.2.0',
+    description: 'Additive group link management tables: group_links, invite_tracking, invite_statistics, referral_points, link_activity_logs.',
+  },
+  {
+    id: '008_photo_studio_pro',
+    version: '5.3.0',
+    description: 'Additive Photo Studio Pro tables: photo_studio_sessions, photo_favorites, photo_search_history, group_photo_configs, photo_studio_admin_settings.',
+  },
+  {
+    id: '009_federation_and_group_files',
+    version: '5.4.0',
+    description: 'Additive Federation & Legal Media Index tables: federations, federation_members, federation_admins, federation_bans, group_files.',
+  },
+  {
+    id: '010_advanced_protection_system',
+    version: '5.5.0',
+    description: 'Advanced Group Protection System config persistence across system_settings, group_settings, group_message_policies, tg_group_security_config, group_keywords, group_approvals, and moderation_logs.',
+  },
 ];
 
 export async function getMigrationLedger(): Promise<MigrationRecord[]> {
@@ -90,13 +110,13 @@ export async function recordPendingMigrations(): Promise<MigrationRecord[]> {
       .insert(systemSettings)
       .values({
         settingKey: MIGRATION_KEY,
-        settingValue: { records: next, latestVersion: '5.1.0' },
+        settingValue: { records: next, latestVersion: '5.5.0' },
         updatedAt: new Date(),
       })
       .onConflictDoUpdate({
         target: systemSettings.settingKey,
         set: {
-          settingValue: { records: next, latestVersion: '5.1.0' },
+          settingValue: { records: next, latestVersion: '5.5.0' },
           updatedAt: new Date(),
         },
       })

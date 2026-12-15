@@ -37,6 +37,11 @@ service cloud.firestore {
         || (isEmailVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
+    function hasValidVerifiedGroupParent(groupDocId) {
+      return isValidId(groupDocId)
+        && exists(/databases/$(database)/documents/verified_groups/$(groupDocId));
+    }
+
     // Validation Blueprint for VerifiedGroup (mirrors firebase-blueprint.json)
     function isValidVerifiedGroup(data) {
       return data.keys().hasAll([
@@ -89,6 +94,338 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint for GroupLink
+    function isValidGroupLink(data) {
+      return data.keys().hasAll([
+          'groupDocId',
+          'telegramChatId',
+          'groupTitle',
+          'inviteLink',
+          'linkHash',
+          'name',
+          'creatorTelegramId',
+          'creatorName',
+          'isPrimary',
+          'isCustom',
+          'isPrivate',
+          'createsJoinRequest',
+          'memberLimit',
+          'usageCount',
+          'status',
+          'syncedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId',
+          'telegramChatId',
+          'groupTitle',
+          'inviteLink',
+          'linkHash',
+          'name',
+          'creatorTelegramId',
+          'creatorName',
+          'isPrimary',
+          'isCustom',
+          'isPrivate',
+          'createsJoinRequest',
+          'memberLimit',
+          'usageCount',
+          'status',
+          'syncedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string
+        && data.telegramChatId.size() >= 2
+        && data.telegramChatId.size() <= 32
+        && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.groupTitle is string
+        && data.groupTitle.size() >= 1
+        && data.groupTitle.size() <= 256
+        && data.inviteLink is string
+        && data.inviteLink.size() >= 10
+        && data.inviteLink.size() <= 256
+        && data.linkHash is string
+        && data.linkHash.size() >= 6
+        && data.linkHash.size() <= 64
+        && data.linkHash.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string
+        && data.name.size() <= 64
+        && data.creatorTelegramId is string
+        && data.creatorTelegramId.size() <= 32
+        && data.creatorName is string
+        && data.creatorName.size() <= 128
+        && data.isPrimary is bool
+        && data.isCustom is bool
+        && data.isPrivate is bool
+        && data.createsJoinRequest is bool
+        && data.memberLimit is int
+        && data.memberLimit >= 0
+        && data.memberLimit <= 1000000
+        && data.usageCount is int
+        && data.usageCount >= 0
+        && data.usageCount <= 10000000
+        && data.status in ['active', 'revoked', 'expired']
+        && data.syncedByUid is string
+        && data.syncedByUid.size() >= 1
+        && data.syncedByUid.size() <= 128
+        && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint for InviteTracking
+    function isValidInviteTracking(data) {
+      return data.keys().hasAll([
+          'groupDocId',
+          'telegramChatId',
+          'inviteLinkHash',
+          'linkName',
+          'inviterTelegramId',
+          'inviterName',
+          'invitedUserId',
+          'invitedName',
+          'isDuplicateOrSpam',
+          'pointsAwarded',
+          'syncedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId',
+          'telegramChatId',
+          'inviteLinkHash',
+          'linkName',
+          'inviterTelegramId',
+          'inviterName',
+          'invitedUserId',
+          'invitedName',
+          'isDuplicateOrSpam',
+          'pointsAwarded',
+          'syncedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string
+        && data.telegramChatId.size() >= 2
+        && data.telegramChatId.size() <= 32
+        && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.inviteLinkHash is string
+        && data.inviteLinkHash.size() >= 4
+        && data.inviteLinkHash.size() <= 64
+        && data.linkName is string
+        && data.linkName.size() <= 64
+        && data.inviterTelegramId is string
+        && data.inviterTelegramId.size() <= 32
+        && data.inviterName is string
+        && data.inviterName.size() <= 128
+        && data.invitedUserId is string
+        && data.invitedUserId.size() >= 1
+        && data.invitedUserId.size() <= 32
+        && data.invitedName is string
+        && data.invitedName.size() <= 128
+        && data.isDuplicateOrSpam is bool
+        && data.pointsAwarded is int
+        && data.pointsAwarded >= 0
+        && data.pointsAwarded <= 1000
+        && data.syncedByUid is string
+        && data.syncedByUid.size() >= 1
+        && data.syncedByUid.size() <= 128
+        && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint for InviteStatistics
+    function isValidInviteStatistics(data) {
+      return data.keys().hasAll([
+          'groupDocId',
+          'telegramChatId',
+          'groupTitle',
+          'totalMembers',
+          'activeLinks',
+          'totalInvites',
+          'todayInvites',
+          'weeklyInvites',
+          'monthlyInvites',
+          'spamBlocked',
+          'isPublicStats',
+          'syncedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId',
+          'telegramChatId',
+          'groupTitle',
+          'totalMembers',
+          'activeLinks',
+          'totalInvites',
+          'todayInvites',
+          'weeklyInvites',
+          'monthlyInvites',
+          'spamBlocked',
+          'isPublicStats',
+          'syncedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string
+        && data.telegramChatId.size() >= 2
+        && data.telegramChatId.size() <= 32
+        && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.groupTitle is string
+        && data.groupTitle.size() >= 1
+        && data.groupTitle.size() <= 256
+        && data.totalMembers is int
+        && data.totalMembers >= 0
+        && data.totalMembers <= 10000000
+        && data.activeLinks is int
+        && data.activeLinks >= 0
+        && data.activeLinks <= 10000
+        && data.totalInvites is int
+        && data.totalInvites >= 0
+        && data.totalInvites <= 10000000
+        && data.todayInvites is int
+        && data.todayInvites >= 0
+        && data.todayInvites <= 10000000
+        && data.weeklyInvites is int
+        && data.weeklyInvites >= 0
+        && data.weeklyInvites <= 10000000
+        && data.monthlyInvites is int
+        && data.monthlyInvites >= 0
+        && data.monthlyInvites <= 10000000
+        && data.spamBlocked is int
+        && data.spamBlocked >= 0
+        && data.spamBlocked <= 10000000
+        && data.isPublicStats is bool
+        && data.syncedByUid is string
+        && data.syncedByUid.size() >= 1
+        && data.syncedByUid.size() <= 128
+        && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint for ReferralPoints
+    function isValidReferralPoints(data) {
+      return data.keys().hasAll([
+          'groupDocId',
+          'telegramChatId',
+          'telegramUserId',
+          'displayName',
+          'username',
+          'points',
+          'validInvites',
+          'dailyInvites',
+          'weeklyInvites',
+          'monthlyInvites',
+          'isPublicLeaderboard',
+          'syncedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId',
+          'telegramChatId',
+          'telegramUserId',
+          'displayName',
+          'username',
+          'points',
+          'validInvites',
+          'dailyInvites',
+          'weeklyInvites',
+          'monthlyInvites',
+          'isPublicLeaderboard',
+          'syncedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string
+        && data.telegramChatId.size() >= 2
+        && data.telegramChatId.size() <= 32
+        && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.telegramUserId is string
+        && data.telegramUserId.size() >= 1
+        && data.telegramUserId.size() <= 32
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 128
+        && data.username is string
+        && data.username.size() <= 64
+        && data.points is int
+        && data.points >= 0
+        && data.points <= 10000000
+        && data.validInvites is int
+        && data.validInvites >= 0
+        && data.validInvites <= 1000000
+        && data.dailyInvites is int
+        && data.dailyInvites >= 0
+        && data.dailyInvites <= 1000000
+        && data.weeklyInvites is int
+        && data.weeklyInvites >= 0
+        && data.weeklyInvites <= 1000000
+        && data.monthlyInvites is int
+        && data.monthlyInvites >= 0
+        && data.monthlyInvites <= 1000000
+        && data.isPublicLeaderboard is bool
+        && data.syncedByUid is string
+        && data.syncedByUid.size() >= 1
+        && data.syncedByUid.size() <= 128
+        && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint for LinkActivityLog
+    function isValidLinkActivityLog(data) {
+      return data.keys().hasAll([
+          'groupDocId',
+          'telegramChatId',
+          'action',
+          'actorTelegramId',
+          'actorName',
+          'summary',
+          'syncedByUid',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId',
+          'telegramChatId',
+          'action',
+          'actorTelegramId',
+          'actorName',
+          'summary',
+          'syncedByUid',
+          'createdAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string
+        && data.telegramChatId.size() >= 2
+        && data.telegramChatId.size() <= 32
+        && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.action is string
+        && data.action.size() >= 2
+        && data.action.size() <= 64
+        && data.actorTelegramId is string
+        && data.actorTelegramId.size() <= 32
+        && data.actorName is string
+        && data.actorName.size() <= 128
+        && data.summary is string
+        && data.summary.size() >= 1
+        && data.summary.size() <= 256
+        && data.syncedByUid is string
+        && data.syncedByUid.size() >= 1
+        && data.syncedByUid.size() <= 128
+        && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
     // Connection probe document (read-only health check, zero PII)
     match /test/connection {
       allow get: if true;
@@ -102,7 +439,6 @@ service cloud.firestore {
     }
 
     // Verified Telegram groups mirrored from genuine Telegram membership updates
-    // Deterministic doc ID (tg_<digits>) prevents duplicate group records.
     match /verified_groups/{groupDocId} {
       allow get: if isValidId(groupDocId) && (existing().isVerified == true || isAdmin());
       allow list: if resource.data.isVerified == true || isAdmin();
@@ -133,5 +469,889 @@ service cloud.firestore {
 
       allow delete: if isValidId(groupDocId) && isAdmin();
     }
+
+    // Group Invite Links (private links strictly restricted to admins)
+    match /group_links/{linkDocId} {
+      allow get: if isValidId(linkDocId)
+        && ((isSignedIn() && existing().isPrivate == false && existing().status == 'active') || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPrivate == false && resource.data.status == 'active') || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(linkDocId)
+        && isValidGroupLink(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasValidVerifiedGroupParent(incoming().groupDocId);
+
+      allow update: if isValidGroupLink(incoming())
+        && isValidId(linkDocId)
+        && isAdmin()
+        && incoming().groupDocId == existing().groupDocId
+        && incoming().telegramChatId == existing().telegramChatId
+        && incoming().linkHash == existing().linkHash
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status != 'revoked' || isAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'groupTitle',
+          'inviteLink',
+          'name',
+          'isPrimary',
+          'isPrivate',
+          'createsJoinRequest',
+          'memberLimit',
+          'usageCount',
+          'status',
+          'syncedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(linkDocId) && isAdmin();
+    }
+
+    // Invite Tracking Events (admin-only due to user identity metadata)
+    match /invite_tracking/{trackingDocId} {
+      allow get: if isValidId(trackingDocId) && isAdmin();
+      allow list: if (isSignedIn() && resource.data.syncedByUid == request.auth.uid) || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(trackingDocId)
+        && isValidInviteTracking(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasValidVerifiedGroupParent(incoming().groupDocId);
+
+      allow update: if isValidInviteTracking(incoming())
+        && isValidId(trackingDocId)
+        && isAdmin()
+        && incoming().groupDocId == existing().groupDocId
+        && incoming().telegramChatId == existing().telegramChatId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'linkName',
+          'isDuplicateOrSpam',
+          'pointsAwarded',
+          'syncedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(trackingDocId) && isAdmin();
+    }
+
+    // Invite Statistics Summaries (public aggregate stats visible to signed-in users)
+    match /invite_statistics/{statDocId} {
+      allow get: if isValidId(statDocId) && ((isSignedIn() && existing().isPublicStats == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublicStats == true) || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(statDocId)
+        && isValidInviteStatistics(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasValidVerifiedGroupParent(incoming().groupDocId);
+
+      allow update: if isValidInviteStatistics(incoming())
+        && isValidId(statDocId)
+        && isAdmin()
+        && incoming().groupDocId == existing().groupDocId
+        && incoming().telegramChatId == existing().telegramChatId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'groupTitle',
+          'totalMembers',
+          'activeLinks',
+          'totalInvites',
+          'todayInvites',
+          'weeklyInvites',
+          'monthlyInvites',
+          'spamBlocked',
+          'isPublicStats',
+          'syncedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(statDocId) && isAdmin();
+    }
+
+    // Referral Points & Top Inviter Leaderboard
+    match /referral_points/{referralDocId} {
+      allow get: if isValidId(referralDocId) && ((isSignedIn() && existing().isPublicLeaderboard == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublicLeaderboard == true) || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(referralDocId)
+        && isValidReferralPoints(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasValidVerifiedGroupParent(incoming().groupDocId);
+
+      allow update: if isValidReferralPoints(incoming())
+        && isValidId(referralDocId)
+        && isAdmin()
+        && incoming().groupDocId == existing().groupDocId
+        && incoming().telegramChatId == existing().telegramChatId
+        && incoming().telegramUserId == existing().telegramUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'username',
+          'points',
+          'validInvites',
+          'dailyInvites',
+          'weeklyInvites',
+          'monthlyInvites',
+          'isPublicLeaderboard',
+          'syncedByUid',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidId(referralDocId) && isAdmin();
+    }
+
+    // Link Activity & Security Audit Logs (immutable append-only for admins)
+    match /link_activity_logs/{logDocId} {
+      allow get: if isValidId(logDocId) && isAdmin();
+      allow list: if (isSignedIn() && resource.data.syncedByUid == request.auth.uid) || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(logDocId)
+        && isValidLinkActivityLog(incoming())
+        && incoming().createdAt == request.time
+        && hasValidVerifiedGroupParent(incoming().groupDocId);
+
+      allow update: if false;
+      allow delete: if isValidId(logDocId) && isAdmin();
+    }
+
+    function isValidGroupChallenge(data) {
+      return data.keys().hasAll([
+          'groupDocId', 'telegramChatId', 'title', 'challengeType',
+          'targetCount', 'rewardPoints', 'status', 'isPublic',
+          'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId', 'telegramChatId', 'title', 'challengeType',
+          'targetCount', 'rewardPoints', 'status', 'isPublic',
+          'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string && data.telegramChatId.size() >= 2 && data.telegramChatId.size() <= 32 && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.challengeType in ['daily', 'weekly', 'custom']
+        && data.targetCount is int && data.targetCount >= 1 && data.targetCount <= 1000000
+        && data.rewardPoints is int && data.rewardPoints >= 0 && data.rewardPoints <= 100000
+        && data.status in ['active', 'ended']
+        && data.isPublic is bool
+        && data.syncedByUid is string && data.syncedByUid.size() >= 1 && data.syncedByUid.size() <= 128 && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChallengeLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'groupDocId', 'telegramChatId', 'telegramUserId', 'displayName',
+          'points', 'completedChallenges', 'isPublicLeaderboard',
+          'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId', 'telegramChatId', 'telegramUserId', 'displayName',
+          'points', 'completedChallenges', 'isPublicLeaderboard',
+          'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string && data.telegramChatId.size() >= 2 && data.telegramChatId.size() <= 32 && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.telegramUserId is string && data.telegramUserId.size() >= 1 && data.telegramUserId.size() <= 32
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 128
+        && data.points is int && data.points >= 0 && data.points <= 10000000
+        && data.completedChallenges is int && data.completedChallenges >= 0 && data.completedChallenges <= 1000000
+        && data.isPublicLeaderboard is bool
+        && data.syncedByUid is string && data.syncedByUid.size() >= 1 && data.syncedByUid.size() <= 128 && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChallengeHistoryRecord(data) {
+      return data.keys().hasAll([
+          'groupDocId', 'telegramChatId', 'challengeTitle', 'winnerName',
+          'participantCount', 'isPublic', 'syncedByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId', 'telegramChatId', 'challengeTitle', 'winnerName',
+          'participantCount', 'isPublic', 'syncedByUid', 'createdAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string && data.telegramChatId.size() >= 2 && data.telegramChatId.size() <= 32 && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.challengeTitle is string && data.challengeTitle.size() >= 1 && data.challengeTitle.size() <= 160
+        && data.winnerName is string && data.winnerName.size() <= 128
+        && data.participantCount is int && data.participantCount >= 0 && data.participantCount <= 1000000
+        && data.isPublic is bool
+        && data.syncedByUid is string && data.syncedByUid.size() >= 1 && data.syncedByUid.size() <= 128 && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDailyRewardRecord(data) {
+      return data.keys().hasAll([
+          'telegramUserId', 'claimDate', 'rewardAmount', 'streakDay', 'syncedByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'telegramUserId', 'claimDate', 'rewardAmount', 'streakDay', 'syncedByUid', 'createdAt'
+        ])
+        && data.telegramUserId is string && data.telegramUserId.size() >= 1 && data.telegramUserId.size() <= 32
+        && data.claimDate is string && data.claimDate.size() >= 8 && data.claimDate.size() <= 16
+        && data.rewardAmount is int && data.rewardAmount >= 0 && data.rewardAmount <= 100000
+        && data.streakDay is int && data.streakDay >= 1 && data.streakDay <= 100000
+        && data.syncedByUid is string && data.syncedByUid.size() >= 1 && data.syncedByUid.size() <= 128 && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserStreakRecord(data) {
+      return data.keys().hasAll([
+          'telegramUserId', 'displayName', 'currentStreak', 'bestStreak',
+          'totalRewardPoints', 'isPublicLeaderboard', 'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'telegramUserId', 'displayName', 'currentStreak', 'bestStreak',
+          'totalRewardPoints', 'isPublicLeaderboard', 'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.telegramUserId is string && data.telegramUserId.size() >= 1 && data.telegramUserId.size() <= 32
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 128
+        && data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 100000
+        && data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 100000
+        && data.totalRewardPoints is int && data.totalRewardPoints >= 0 && data.totalRewardPoints <= 10000000
+        && data.isPublicLeaderboard is bool
+        && data.syncedByUid is string && data.syncedByUid.size() >= 1 && data.syncedByUid.size() <= 128 && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAchievementRecord(data) {
+      return data.keys().hasAll([
+          'groupDocId', 'telegramChatId', 'telegramUserId', 'badgeKey',
+          'badgeTitle', 'isPublic', 'syncedByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId', 'telegramChatId', 'telegramUserId', 'badgeKey',
+          'badgeTitle', 'isPublic', 'syncedByUid', 'createdAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string && data.telegramChatId.size() >= 2 && data.telegramChatId.size() <= 32 && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.telegramUserId is string && data.telegramUserId.size() >= 1 && data.telegramUserId.size() <= 32
+        && data.badgeKey is string && data.badgeKey.size() >= 2 && data.badgeKey.size() <= 64
+        && data.badgeTitle is string && data.badgeTitle.size() >= 2 && data.badgeTitle.size() <= 128
+        && data.isPublic is bool
+        && data.syncedByUid is string && data.syncedByUid.size() >= 1 && data.syncedByUid.size() <= 128 && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGroupAnalyticsRecord(data) {
+      return data.keys().hasAll([
+          'groupDocId', 'telegramChatId', 'dailyMessages', 'weeklyMessages',
+          'monthlyMessages', 'activeUsersCount', 'isPublicStats',
+          'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId', 'telegramChatId', 'dailyMessages', 'weeklyMessages',
+          'monthlyMessages', 'activeUsersCount', 'isPublicStats',
+          'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string && data.telegramChatId.size() >= 2 && data.telegramChatId.size() <= 32 && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.dailyMessages is int && data.dailyMessages >= 0 && data.dailyMessages <= 100000000
+        && data.weeklyMessages is int && data.weeklyMessages >= 0 && data.weeklyMessages <= 100000000
+        && data.monthlyMessages is int && data.monthlyMessages >= 0 && data.monthlyMessages <= 100000000
+        && data.activeUsersCount is int && data.activeUsersCount >= 0 && data.activeUsersCount <= 10000000
+        && data.isPublicStats is bool
+        && data.syncedByUid is string && data.syncedByUid.size() >= 1 && data.syncedByUid.size() <= 128 && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGroupNoteRecord(data) {
+      return data.keys().hasAll([
+          'groupDocId', 'telegramChatId', 'noteKey', 'content',
+          'isPublic', 'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId', 'telegramChatId', 'noteKey', 'content',
+          'isPublic', 'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string && data.telegramChatId.size() >= 2 && data.telegramChatId.size() <= 32 && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.noteKey is string && data.noteKey.size() >= 1 && data.noteKey.size() <= 64
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.isPublic is bool
+        && data.syncedByUid is string && data.syncedByUid.size() >= 1 && data.syncedByUid.size() <= 128 && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGroupPollRecord(data) {
+      return data.keys().hasAll([
+          'groupDocId', 'telegramChatId', 'question', 'totalVotes',
+          'status', 'isPublic', 'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId', 'telegramChatId', 'question', 'totalVotes',
+          'status', 'isPublic', 'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string && data.telegramChatId.size() >= 2 && data.telegramChatId.size() <= 32 && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.question is string && data.question.size() >= 1 && data.question.size() <= 300
+        && data.totalVotes is int && data.totalVotes >= 0 && data.totalVotes <= 10000000
+        && data.status in ['open', 'closed']
+        && data.isPublic is bool
+        && data.syncedByUid is string && data.syncedByUid.size() >= 1 && data.syncedByUid.size() <= 128 && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGroupEventRecord(data) {
+      return data.keys().hasAll([
+          'groupDocId', 'telegramChatId', 'title', 'startsAt',
+          'attendeesCount', 'isPublic', 'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId', 'telegramChatId', 'title', 'startsAt',
+          'attendeesCount', 'isPublic', 'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string && data.telegramChatId.size() >= 2 && data.telegramChatId.size() <= 32 && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.startsAt is timestamp
+        && data.attendeesCount is int && data.attendeesCount >= 0 && data.attendeesCount <= 10000000
+        && data.isPublic is bool
+        && data.syncedByUid is string && data.syncedByUid.size() >= 1 && data.syncedByUid.size() <= 128 && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /group_challenges/{challengeDocId} {
+      allow get: if isValidId(challengeDocId) && ((isSignedIn() && existing().isPublic == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublic == true) || isAdmin();
+      allow create: if isAdmin() && isValidId(challengeDocId) && isValidGroupChallenge(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVerifiedGroupParent(incoming().groupDocId);
+      allow update: if isValidGroupChallenge(incoming()) && isValidId(challengeDocId) && isAdmin() && incoming().groupDocId == existing().groupDocId && incoming().telegramChatId == existing().telegramChatId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'challengeType', 'targetCount', 'rewardPoints', 'status', 'isPublic', 'syncedByUid', 'updatedAt']);
+      allow delete: if isValidId(challengeDocId) && isAdmin();
+    }
+
+    match /challenge_leaderboard/{entryDocId} {
+      allow get: if isValidId(entryDocId) && ((isSignedIn() && existing().isPublicLeaderboard == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublicLeaderboard == true) || isAdmin();
+      allow create: if isAdmin() && isValidId(entryDocId) && isValidChallengeLeaderboardEntry(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVerifiedGroupParent(incoming().groupDocId);
+      allow update: if isValidChallengeLeaderboardEntry(incoming()) && isValidId(entryDocId) && isAdmin() && incoming().groupDocId == existing().groupDocId && incoming().telegramChatId == existing().telegramChatId && incoming().telegramUserId == existing().telegramUserId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'points', 'completedChallenges', 'isPublicLeaderboard', 'syncedByUid', 'updatedAt']);
+      allow delete: if isValidId(entryDocId) && isAdmin();
+    }
+
+    match /challenge_history/{historyDocId} {
+      allow get: if isValidId(historyDocId) && ((isSignedIn() && existing().isPublic == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublic == true) || isAdmin();
+      allow create: if isAdmin() && isValidId(historyDocId) && isValidChallengeHistoryRecord(incoming()) && incoming().createdAt == request.time && hasValidVerifiedGroupParent(incoming().groupDocId);
+      allow update: if false;
+      allow delete: if isValidId(historyDocId) && isAdmin();
+    }
+
+    match /daily_rewards/{claimDocId} {
+      allow get: if isValidId(claimDocId) && ((isSignedIn() && existing().syncedByUid == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.syncedByUid == request.auth.uid) || isAdmin();
+      allow create: if isAdmin() && isValidId(claimDocId) && isValidDailyRewardRecord(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(claimDocId) && isAdmin();
+    }
+
+    match /user_streaks/{streakDocId} {
+      allow get: if isValidId(streakDocId) && ((isSignedIn() && existing().isPublicLeaderboard == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublicLeaderboard == true) || isAdmin();
+      allow create: if isAdmin() && isValidId(streakDocId) && isValidUserStreakRecord(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidUserStreakRecord(incoming()) && isValidId(streakDocId) && isAdmin() && incoming().telegramUserId == existing().telegramUserId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'currentStreak', 'bestStreak', 'totalRewardPoints', 'isPublicLeaderboard', 'syncedByUid', 'updatedAt']);
+      allow delete: if isValidId(streakDocId) && isAdmin();
+    }
+
+    match /achievements/{achievementDocId} {
+      allow get: if isValidId(achievementDocId) && ((isSignedIn() && existing().isPublic == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublic == true) || isAdmin();
+      allow create: if isAdmin() && isValidId(achievementDocId) && isValidAchievementRecord(incoming()) && incoming().createdAt == request.time && hasValidVerifiedGroupParent(incoming().groupDocId);
+      allow update: if false;
+      allow delete: if isValidId(achievementDocId) && isAdmin();
+    }
+
+    match /group_analytics/{analyticsDocId} {
+      allow get: if isValidId(analyticsDocId) && ((isSignedIn() && existing().isPublicStats == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublicStats == true) || isAdmin();
+      allow create: if isAdmin() && isValidId(analyticsDocId) && isValidGroupAnalyticsRecord(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVerifiedGroupParent(incoming().groupDocId);
+      allow update: if isValidGroupAnalyticsRecord(incoming()) && isValidId(analyticsDocId) && isAdmin() && incoming().groupDocId == existing().groupDocId && incoming().telegramChatId == existing().telegramChatId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['dailyMessages', 'weeklyMessages', 'monthlyMessages', 'activeUsersCount', 'isPublicStats', 'syncedByUid', 'updatedAt']);
+      allow delete: if isValidId(analyticsDocId) && isAdmin();
+    }
+
+    match /group_notes/{noteDocId} {
+      allow get: if isValidId(noteDocId) && ((isSignedIn() && existing().isPublic == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublic == true) || isAdmin();
+      allow create: if isAdmin() && isValidId(noteDocId) && isValidGroupNoteRecord(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVerifiedGroupParent(incoming().groupDocId);
+      allow update: if isValidGroupNoteRecord(incoming()) && isValidId(noteDocId) && isAdmin() && incoming().groupDocId == existing().groupDocId && incoming().telegramChatId == existing().telegramChatId && incoming().noteKey == existing().noteKey && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['content', 'isPublic', 'syncedByUid', 'updatedAt']);
+      allow delete: if isValidId(noteDocId) && isAdmin();
+    }
+
+    match /group_polls/{pollDocId} {
+      allow get: if isValidId(pollDocId) && ((isSignedIn() && existing().isPublic == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublic == true) || isAdmin();
+      allow create: if isAdmin() && isValidId(pollDocId) && isValidGroupPollRecord(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVerifiedGroupParent(incoming().groupDocId);
+      allow update: if isValidGroupPollRecord(incoming()) && isValidId(pollDocId) && isAdmin() && incoming().groupDocId == existing().groupDocId && incoming().telegramChatId == existing().telegramChatId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['question', 'totalVotes', 'status', 'isPublic', 'syncedByUid', 'updatedAt']);
+      allow delete: if isValidId(pollDocId) && isAdmin();
+    }
+
+    match /group_events/{eventDocId} {
+      allow get: if isValidId(eventDocId) && ((isSignedIn() && existing().isPublic == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublic == true) || isAdmin();
+      allow create: if isAdmin() && isValidId(eventDocId) && isValidGroupEventRecord(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time && hasValidVerifiedGroupParent(incoming().groupDocId);
+      allow update: if isValidGroupEventRecord(incoming()) && isValidId(eventDocId) && isAdmin() && incoming().groupDocId == existing().groupDocId && incoming().telegramChatId == existing().telegramChatId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'startsAt', 'attendeesCount', 'isPublic', 'syncedByUid', 'updatedAt']);
+      allow delete: if isValidId(eventDocId) && isAdmin();
+    }
+
+    function isValidEmojiSystemConfig(data) {
+      return data.keys().hasAll([
+          'configDocId', 'customEmojiEnabled', 'fallbackMode', 'slotsCount',
+          'verifiedSlotsCount', 'slotsJson', 'lastFallbackReason',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'configDocId', 'customEmojiEnabled', 'fallbackMode', 'slotsCount',
+          'verifiedSlotsCount', 'slotsJson', 'lastFallbackReason',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.configDocId) && data.configDocId.size() <= 64
+        && data.customEmojiEnabled is bool
+        && data.fallbackMode in ['auto', 'always_unicode']
+        && data.slotsCount is int && data.slotsCount >= 0 && data.slotsCount <= 50
+        && data.verifiedSlotsCount is int && data.verifiedSlotsCount >= 0 && data.verifiedSlotsCount <= 50
+        && data.slotsJson is string && data.slotsJson.size() <= 15000
+        && data.lastFallbackReason is string && data.lastFallbackReason.size() <= 260
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 && data.updatedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStickerMediaConfig(data) {
+      return data.keys().hasAll([
+          'mediaKey', 'mediaKind', 'fileId', 'emoji', 'setName',
+          'isAnimated', 'isVideo', 'verifiedByTelegramApi',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'mediaKey', 'mediaKind', 'fileId', 'emoji', 'setName',
+          'isAnimated', 'isVideo', 'verifiedByTelegramApi',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.mediaKey is string && data.mediaKey.size() >= 1 && data.mediaKey.size() <= 32 && data.mediaKey.matches('^[a-z0-9_\\-]+$')
+        && data.mediaKind in ['static_sticker', 'animated_sticker', 'video_sticker', 'animation']
+        && data.fileId is string && data.fileId.size() >= 8 && data.fileId.size() <= 256
+        && data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 16
+        && data.setName is string && data.setName.size() <= 64
+        && data.isAnimated is bool
+        && data.isVideo is bool
+        && data.verifiedByTelegramApi is bool
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 && data.updatedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Dedicated Emoji Configuration Namespace (admin-only controls, never exposed to normal users)
+    match /emoji_configs/{configDocId} {
+      allow get: if isValidId(configDocId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(configDocId)
+        && isValidEmojiSystemConfig(incoming())
+        && incoming().configDocId == configDocId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidEmojiSystemConfig(incoming())
+        && isValidId(configDocId)
+        && isAdmin()
+        && incoming().configDocId == existing().configDocId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'customEmojiEnabled', 'fallbackMode', 'slotsCount',
+          'verifiedSlotsCount', 'slotsJson', 'lastFallbackReason',
+          'updatedByUid', 'updatedAt'
+        ]);
+      allow delete: if isValidId(configDocId) && isAdmin();
+    }
+
+    // Dedicated Sticker & Animation Media File Registry (admin-only)
+    match /sticker_media_configs/{mediaDocId} {
+      allow get: if isValidId(mediaDocId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(mediaDocId)
+        && isValidStickerMediaConfig(incoming())
+        && incoming().mediaKey == mediaDocId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidStickerMediaConfig(incoming())
+        && isValidId(mediaDocId)
+        && isAdmin()
+        && incoming().mediaKey == existing().mediaKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'mediaKind', 'fileId', 'emoji', 'setName',
+          'isAnimated', 'isVideo', 'verifiedByTelegramApi',
+          'updatedByUid', 'updatedAt'
+        ]);
+      allow delete: if isValidId(mediaDocId) && isAdmin();
+    }
+
+    // ============================================================
+    // PIC WORK STUDIO & KRISH PHOTO STUDIO PRO (Hardened Rules)
+    // ============================================================
+
+    function isValidPicWorkProject(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'title', 'studioSection', 'tool', 'settingsJson',
+          'outputMimeType', 'width', 'height', 'isPrivate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'title', 'studioSection', 'tool', 'settingsJson',
+          'outputMimeType', 'width', 'height', 'isPrivate', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.studioSection is string && data.studioSection.size() >= 1 && data.studioSection.size() <= 60
+        && data.tool is string && data.tool.size() >= 1 && data.tool.size() <= 60
+        && data.settingsJson is string && data.settingsJson.size() <= 4000
+        && data.outputMimeType is string && data.outputMimeType.size() >= 1 && data.outputMimeType.size() <= 60
+        && data.width is int && data.width >= 0 && data.width <= 20000
+        && data.height is int && data.height >= 0 && data.height <= 20000
+        && data.isPrivate is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhotoStudioConfig(data) {
+      return data.keys().hasAll([
+          'configKey', 'defaultProvider', 'safeSearchOnly', 'defaultWatermarkText',
+          'rateLimitPerMinute', 'maxFileSizeMb', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'configKey', 'defaultProvider', 'safeSearchOnly', 'defaultWatermarkText',
+          'rateLimitPerMinute', 'maxFileSizeMb', 'updatedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.configKey) && data.configKey.size() <= 64
+        && data.defaultProvider in ['auto', 'pexels', 'unsplash', 'pixabay']
+        && data.safeSearchOnly is bool
+        && data.defaultWatermarkText is string && data.defaultWatermarkText.size() >= 1 && data.defaultWatermarkText.size() <= 80
+        && data.rateLimitPerMinute is int && data.rateLimitPerMinute >= 5 && data.rateLimitPerMinute <= 120
+        && data.maxFileSizeMb is int && data.maxFileSizeMb >= 2 && data.maxFileSizeMb <= 20
+        && data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 && data.updatedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhotoFavorite(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'photoId', 'provider', 'title', 'photographer',
+          'imageUrl', 'thumbUrl', 'sourcePageUrl', 'category', 'width', 'height',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'photoId', 'provider', 'title', 'photographer',
+          'imageUrl', 'thumbUrl', 'sourcePageUrl', 'category', 'width', 'height',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid == request.auth.uid
+        && data.photoId is string && data.photoId.size() >= 1 && data.photoId.size() <= 96
+        && data.provider in ['pexels', 'unsplash', 'pixabay']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.photographer is string && data.photographer.size() >= 1 && data.photographer.size() <= 128
+        && data.imageUrl is string && data.imageUrl.size() >= 10 && data.imageUrl.size() <= 512 && data.imageUrl.matches('^https://.*')
+        && data.thumbUrl is string && data.thumbUrl.size() >= 10 && data.thumbUrl.size() <= 512 && data.thumbUrl.matches('^https://.*')
+        && data.sourcePageUrl is string && data.sourcePageUrl.size() >= 10 && data.sourcePageUrl.size() <= 512 && data.sourcePageUrl.matches('^https://.*')
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.width is int && data.width >= 0 && data.width <= 30000
+        && data.height is int && data.height >= 0 && data.height <= 30000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhotoSearchHistory(data) {
+      return data.keys().hasAll(['ownerUid', 'query', 'category', 'provider', 'resultCount', 'createdAt'])
+        && data.keys().hasOnly(['ownerUid', 'query', 'category', 'provider', 'resultCount', 'createdAt'])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid == request.auth.uid
+        && data.query is string && data.query.size() >= 1 && data.query.size() <= 160
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 32
+        && data.resultCount is int && data.resultCount >= 0 && data.resultCount <= 10000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPhotoGalleryItem(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'query', 'category', 'provider', 'page', 'currentIndex',
+          'itemsJson', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'query', 'category', 'provider', 'page', 'currentIndex',
+          'itemsJson', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid == request.auth.uid
+        && data.query is string && data.query.size() <= 160
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 32
+        && data.page is int && data.page >= 1 && data.page <= 1000
+        && data.currentIndex is int && data.currentIndex >= 0 && data.currentIndex <= 200
+        && data.itemsJson is string && data.itemsJson.size() <= 20000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGroupPhotoConfig(data) {
+      return data.keys().hasAll([
+          'groupDocId', 'telegramChatId', 'welcomePhotoFileId', 'welcomePhotoCaption',
+          'logoFileId', 'historyJson', 'isPublic', 'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupDocId', 'telegramChatId', 'welcomePhotoFileId', 'welcomePhotoCaption',
+          'logoFileId', 'historyJson', 'isPublic', 'syncedByUid', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.groupDocId)
+        && data.telegramChatId is string && data.telegramChatId.size() >= 2 && data.telegramChatId.size() <= 32 && data.telegramChatId.matches('^-?[0-9]{2,30}$')
+        && data.welcomePhotoFileId is string && data.welcomePhotoFileId.size() <= 256
+        && data.welcomePhotoCaption is string && data.welcomePhotoCaption.size() <= 400
+        && data.logoFileId is string && data.logoFileId.size() <= 256
+        && data.historyJson is string && data.historyJson.size() <= 15000
+        && data.isPublic is bool
+        && data.syncedByUid is string && data.syncedByUid.size() >= 1 && data.syncedByUid.size() <= 128 && data.syncedByUid == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /picwork_projects/{projectDocId} {
+      allow get: if isValidId(projectDocId) && ((isSignedIn() && existing().ownerUid == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.ownerUid == request.auth.uid) || isAdmin();
+      allow create: if isEmailVerified()
+        && isValidId(projectDocId)
+        && isValidPicWorkProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidPicWorkProject(incoming())
+        && isValidId(projectDocId)
+        && isEmailVerified()
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'studioSection', 'tool', 'settingsJson', 'outputMimeType', 'width', 'height', 'isPrivate', 'updatedAt'
+        ]);
+      allow delete: if isValidId(projectDocId) && isEmailVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /photo_studio_configs/{configDocId} {
+      allow get: if isValidId(configDocId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(configDocId)
+        && isValidPhotoStudioConfig(incoming())
+        && incoming().configKey == configDocId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidPhotoStudioConfig(incoming())
+        && isValidId(configDocId)
+        && isAdmin()
+        && incoming().configKey == existing().configKey
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'defaultProvider', 'safeSearchOnly', 'defaultWatermarkText', 'rateLimitPerMinute', 'maxFileSizeMb', 'updatedByUid', 'updatedAt'
+        ]);
+      allow delete: if isValidId(configDocId) && isAdmin();
+    }
+
+    match /photo_favorites/{favDocId} {
+      allow get: if isValidId(favDocId) && ((isSignedIn() && existing().ownerUid == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.ownerUid == request.auth.uid) || isAdmin();
+      allow create: if isEmailVerified()
+        && isValidId(favDocId)
+        && isValidPhotoFavorite(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidPhotoFavorite(incoming())
+        && isValidId(favDocId)
+        && isEmailVerified()
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().photoId == existing().photoId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'photographer', 'imageUrl', 'thumbUrl', 'sourcePageUrl', 'category', 'width', 'height', 'updatedAt'
+        ]);
+      allow delete: if isValidId(favDocId) && isEmailVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /photo_search_history/{historyDocId} {
+      allow get: if isValidId(historyDocId) && ((isSignedIn() && existing().ownerUid == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.ownerUid == request.auth.uid) || isAdmin();
+      allow create: if isEmailVerified()
+        && isValidId(historyDocId)
+        && isValidPhotoSearchHistory(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(historyDocId) && isEmailVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /photo_gallery_items/{itemDocId} {
+      allow get: if isValidId(itemDocId) && ((isSignedIn() && existing().ownerUid == request.auth.uid) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.ownerUid == request.auth.uid) || isAdmin();
+      allow create: if isEmailVerified()
+        && isValidId(itemDocId)
+        && isValidPhotoGalleryItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidPhotoGalleryItem(incoming())
+        && isValidId(itemDocId)
+        && isEmailVerified()
+        && (existing().ownerUid == request.auth.uid || isAdmin())
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'query', 'category', 'provider', 'page', 'currentIndex', 'itemsJson', 'updatedAt'
+        ]);
+      allow delete: if isValidId(itemDocId) && isEmailVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+    }
+
+    match /group_photo_configs/{configDocId} {
+      allow get: if isValidId(configDocId) && ((isSignedIn() && existing().isPublic == true) || isAdmin());
+      allow list: if (isSignedIn() && resource.data.isPublic == true) || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(configDocId)
+        && isValidGroupPhotoConfig(incoming())
+        && incoming().groupDocId == configDocId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && hasValidVerifiedGroupParent(incoming().groupDocId);
+      allow update: if isValidGroupPhotoConfig(incoming())
+        && isValidId(configDocId)
+        && isAdmin()
+        && incoming().groupDocId == existing().groupDocId
+        && incoming().telegramChatId == existing().telegramChatId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'welcomePhotoFileId', 'welcomePhotoCaption', 'logoFileId', 'historyJson', 'isPublic', 'syncedByUid', 'updatedAt'
+        ]);
+      allow delete: if isValidId(configDocId) && isAdmin();
+    }
+
+    // ============================================================
+    // ADVANCED WHISPER SYSTEM (Strict Private Isolation)
+    // ============================================================
+
+    function isValidWhisperRecord(data) {
+      return data.keys().hasAll([
+          'whisperToken', 'senderTelegramId', 'senderName', 'recipientQuery',
+          'recipientTelegramId', 'recipientUsername', 'content', 'status',
+          'readNotifications', 'deliveryMode', 'ownerUid', 'recipientUid',
+          'isPrivate', 'openedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'whisperToken', 'senderTelegramId', 'senderName', 'recipientQuery',
+          'recipientTelegramId', 'recipientUsername', 'content', 'status',
+          'readNotifications', 'deliveryMode', 'ownerUid', 'recipientUid',
+          'isPrivate', 'openedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.whisperToken) && data.whisperToken.size() >= 8 && data.whisperToken.size() <= 64
+        && data.senderTelegramId is string && data.senderTelegramId.size() >= 1 && data.senderTelegramId.size() <= 32 && data.senderTelegramId.matches('^[0-9]{1,32}$')
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 128
+        && data.recipientQuery is string && data.recipientQuery.size() >= 1 && data.recipientQuery.size() <= 128
+        && data.recipientTelegramId is string && data.recipientTelegramId.size() <= 32
+        && data.recipientUsername is string && data.recipientUsername.size() <= 64
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && data.status in ['pending', 'delivered', 'opened', 'cancelled']
+        && data.readNotifications is bool
+        && data.deliveryMode in ['dm', 'group_deeplink', 'inline']
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && data.recipientUid is string && data.recipientUid.size() <= 128
+        && data.isPrivate is bool && data.isPrivate == true
+        && data.openedAt is string && data.openedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWhisperPreference(data) {
+      return data.keys().hasAll([
+          'telegramUserId', 'ownerUid', 'readNotifications', 'language', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'telegramUserId', 'ownerUid', 'readNotifications', 'language', 'createdAt', 'updatedAt'
+        ])
+        && data.telegramUserId is string && data.telegramUserId.size() >= 1 && data.telegramUserId.size() <= 32 && data.telegramUserId.matches('^[0-9]{1,32}$')
+        && data.ownerUid is string && data.ownerUid.size() <= 128
+        && data.readNotifications is bool
+        && data.language in ['en', 'hi']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /whispers/{whisperDocId} {
+      allow get: if isValidId(whisperDocId)
+        && (isAdmin() || (isEmailVerified() && (
+          (existing().ownerUid != '' && existing().ownerUid == request.auth.uid) ||
+          (existing().recipientUid != '' && existing().recipientUid == request.auth.uid)
+        )));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isEmailVerified()
+        && isValidId(whisperDocId)
+        && isValidWhisperRecord(incoming())
+        && incoming().whisperToken == whisperDocId
+        && incoming().ownerUid != ''
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(whisperDocId)
+        && isValidWhisperRecord(incoming())
+        && (isAdmin() || (isEmailVerified() && (
+          (existing().ownerUid != '' && existing().ownerUid == request.auth.uid) ||
+          (existing().recipientUid != '' && existing().recipientUid == request.auth.uid)
+        )))
+        && incoming().whisperToken == existing().whisperToken
+        && incoming().senderTelegramId == existing().senderTelegramId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'recipientTelegramId', 'recipientUsername', 'recipientUid', 'openedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(whisperDocId)
+        && (isAdmin() || (isEmailVerified() && existing().ownerUid != '' && existing().ownerUid == request.auth.uid));
+    }
+
+    match /whisper_preferences/{prefDocId} {
+      allow get: if isValidId(prefDocId)
+        && (isAdmin() || (isEmailVerified() && existing().ownerUid != '' && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isEmailVerified() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isEmailVerified()
+        && isValidId(prefDocId)
+        && isValidWhisperPreference(incoming())
+        && incoming().telegramUserId == prefDocId
+        && incoming().ownerUid != ''
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(prefDocId)
+        && isValidWhisperPreference(incoming())
+        && (isAdmin() || (isEmailVerified() && existing().ownerUid != '' && existing().ownerUid == request.auth.uid))
+        && incoming().telegramUserId == existing().telegramUserId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['readNotifications', 'language', 'updatedAt']);
+      allow delete: if isValidId(prefDocId)
+        && (isAdmin() || (isEmailVerified() && existing().ownerUid != '' && existing().ownerUid == request.auth.uid));
+    }
   }
 }
+

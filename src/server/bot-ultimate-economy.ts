@@ -18,12 +18,22 @@ import { escapeHtml } from './bot-leaderboard.ts';
 import type { BroadcastCommandMessage, TelegramCallbackQuery } from './broadcast-commands.ts';
 import { isAuthorizedTelegramAdmin } from './broadcast.ts';
 import { isBotOwner } from './group-removal-system.ts';
+import { isMemberUnlimited } from './member-access-control.ts';
 import {
   answerTelegramCallbackQuery,
   editTelegramMessageText,
   getVerifiedBotInfo,
+  isPermanentTelegramSendError,
   sendTelegramMessage,
 } from './telegram.ts';
+import {
+  computeLiveLevelProgress,
+  executeAtomicTransfer,
+  executeAtomicWalletChange,
+  formatTransactionCompletedCard,
+  formatWalletProfileCard,
+  getLiveWalletSnapshot,
+} from './economy-ledger-engine.ts';
 
 // ============================================================
 // PREMIUM BLACK & GOLD DESIGN SYSTEM HELPERS
@@ -77,9 +87,10 @@ export async function ensureTgUserProfile(user: {
 }): Promise<typeof tgUserProfiles.$inferSelect> {
   const tgId = String(user.id);
   const now = new Date();
-  const firstName = (user.first_name || 'Player').slice(0, 100);
+  const hasExplicitFirst = Boolean(user.first_name && user.first_name.trim().length > 0);
+  const firstName = (hasExplicitFirst ? user.first_name!.trim() : 'Player').slice(0, 100);
   const lastName = user.last_name ? user.last_name.slice(0, 100) : null;
-  const username = user.username ? user.username.slice(0, 64) : null;
+  const username = user.username ? user.username.replace(/^@/, '').slice(0, 64) : null;
 
   await db
     .insert(tgUserProfiles)
@@ -98,9 +109,9 @@ export async function ensureTgUserProfile(user: {
     .onConflictDoUpdate({
       target: tgUserProfiles.telegramUserId,
       set: {
-        firstName,
-        lastName,
-        username,
+        firstName: hasExplicitFirst ? firstName : sql`${tgUserProfiles.firstName}`,
+        lastName: user.last_name !== undefined ? lastName : sql`${tgUserProfiles.lastName}`,
+        username: user.username !== undefined ? username : sql`${tgUserProfiles.username}`,
         updatedAt: now,
       },
     });
@@ -115,6 +126,7 @@ export async function ensureTgUserProfile(user: {
 
 /**
  * Atomic, idempotent coin + XP credit/debit used by Economy, Rewards, and all 20 Playable Games.
+ * Backed by the permanent double-entry `wallet_ledger_entries` engine (SELECT ... FOR UPDATE).
  */
 export async function awardUserCoinsAndXp(params: {
   user: { id: number | string; first_name?: string; last_name?: string; username?: string };
@@ -124,58 +136,43 @@ export async function awardUserCoinsAndXp(params: {
   description: string;
   txKey?: string;
   fromTelegramId?: string | null;
-}): Promise<{ ok: boolean; duplicate?: boolean; profile: typeof tgUserProfiles.$inferSelect }> {
-  const baseProfile = await ensureTgUserProfile(params.user);
-  const tgId = String(params.user.id);
-  const txKey = params.txKey || `${params.txType}:${tgId}:${Date.now()}:${crypto.randomBytes(4).toString('hex')}`;
-
-  return db.transaction(async (tx) => {
-    const inserted = await tx
-      .insert(tgEconomyTransactions)
-      .values({
-        txKey,
-        fromTelegramId: params.fromTelegramId ?? null,
-        toTelegramId: tgId,
-        amount: params.coinsDelta,
-        txType: params.txType,
-        description: params.description.slice(0, 240),
-      })
-      .onConflictDoNothing({ target: tgEconomyTransactions.txKey })
-      .returning({ id: tgEconomyTransactions.id });
-
-    if (inserted.length === 0) {
-      return { ok: true, duplicate: true, profile: baseProfile };
-    }
-
-    const [current] = await tx
-      .select()
-      .from(tgUserProfiles)
-      .where(eq(tgUserProfiles.telegramUserId, tgId))
-      .limit(1);
-
-    const nextCoins = Math.max(0, (current?.coins ?? 1000000) + params.coinsDelta);
-    const nextXp = Math.max(0, (current?.xp ?? 0) + params.xpDelta);
-    const { level } = calcLevelFromXp(nextXp);
-
-    const existingBadges = Array.isArray(current?.badgesJson) ? [...current.badgesJson] : ['✨ Member'];
-    if (level >= 5 && !existingBadges.includes('🔥 Rising Star')) existingBadges.push('🔥 Rising Star');
-    if (level >= 10 && !existingBadges.includes('👑 Gold Legend')) existingBadges.push('👑 Gold Legend');
-    if (nextCoins >= 5000 && !existingBadges.includes('💎 Wealth Tycoon')) existingBadges.push('💎 Wealth Tycoon');
-
-    const [updated] = await tx
-      .update(tgUserProfiles)
-      .set({
-        coins: nextCoins,
-        xp: nextXp,
-        level,
-        badgesJson: existingBadges,
-        updatedAt: new Date(),
-      })
-      .where(eq(tgUserProfiles.telegramUserId, tgId))
-      .returning();
-
-    return { ok: true, duplicate: false, profile: updated };
+}): Promise<{
+  ok: boolean;
+  duplicate?: boolean;
+  errorMessage?: string;
+  previousBalance?: number;
+  newBalance?: number;
+  txId?: number;
+  leveledUp?: boolean;
+  newLevel?: number;
+  levelUpBonusCoins?: number;
+  profile: typeof tgUserProfiles.$inferSelect;
+}> {
+  const res = await executeAtomicWalletChange({
+    user: params.user,
+    coinsDelta: params.coinsDelta,
+    xpDelta: params.xpDelta,
+    txType: params.txType,
+    description: params.description,
+    txKey: params.txKey,
+    fromTelegramId: params.fromTelegramId ?? null,
+    command: params.txType,
+    allowZeroCoinTx: params.coinsDelta === 0,
   });
+
+  const profile = res.profile ?? (await ensureTgUserProfile(params.user));
+  return {
+    ok: res.ok,
+    duplicate: res.duplicate,
+    errorMessage: res.errorMessage,
+    previousBalance: res.previousBalance,
+    newBalance: res.newBalance,
+    txId: res.txId,
+    leveledUp: res.leveledUp,
+    newLevel: res.newLevel,
+    levelUpBonusCoins: res.levelUpBonusCoins,
+    profile,
+  };
 }
 
 // ============================================================
@@ -328,10 +325,9 @@ export const ULTIMATE_ECONOMY_COMMAND_NAMES = new Set([
   'seasonstart',
   'seasonend',
   'streaktop',
-  // User Profile Extras (11 — level/xp/badges/achievements preserved in bot-commands.ts)
+  // User Profile Extras (10 — balance handled by unified bot-economy-combat)
   'inventory',
   'claim',
-  'balance',
   'wallet',
   'rep',
   'karma',
@@ -802,25 +798,18 @@ export async function handleUltimateEconomyCommand(params: {
 
       case 'balance':
       case 'wallet': {
-        const target = replyTarget && !replyTarget.is_bot ? await ensureTgUserProfile(replyTarget) : profile;
-        replyText = [
-          goldHeader('GOLD VAULT WALLET'),
-          '',
-          `👤 <b>Holder:</b> ${escapeHtml(target.nickname || target.firstName)}`,
-          `💰 <b>Virtual Coins:</b> <code>${target.coins.toLocaleString()}</code>`,
-          `⚡ <b>XP / Level:</b> <code>Lv.${target.level}</code> (${target.xp.toLocaleString()} XP)`,
-          `🌟 <b>Status:</b> <b>${target.isVip ? escapeHtml(target.vipTier) : 'Standard Member'}</b>`,
-          `❤️ <b>Rep / Karma:</b> <code>${target.repPoints}</code> Rep · <code>${target.karmaPoints}</code> Karma`,
-        ].join('\n');
+        const targetUser = replyTarget && !replyTarget.is_bot ? replyTarget : from;
+        const snap = await getLiveWalletSnapshot(targetUser);
+        replyText = formatWalletProfileCard(snap);
         replyMarkup = {
           inline_keyboard: [
             [
-              { text: '🎁 Daily Bonus', callback_data: 'ue:daily' },
-              { text: '💼 Work', callback_data: 'ue:work' },
+              { text: '🔄 Refresh Live', callback_data: 'econ:wallet' },
+              { text: '📜 Transactions', callback_data: 'econ:tx:all:1' },
             ],
             [
+              { text: '🎁 Daily Bonus', callback_data: 'ue:daily' },
               { text: '🛒 Royal Shop', callback_data: 'ue:shop' },
-              { text: '💎 Rich List', callback_data: 'ue:richlist' },
             ],
           ],
         };
@@ -842,28 +831,45 @@ export async function handleUltimateEconomyCommand(params: {
         const rewardCoins = (150 + streakBonus) * vipMultiplier;
         const rewardXp = 40 + Math.min(60, nextStreak * 5);
 
-        await db
-          .update(tgUserProfiles)
-          .set({ lastDailyDate: today, streakDays: nextStreak, bestStreak, updatedAt: new Date() })
-          .where(eq(tgUserProfiles.telegramUserId, userId));
-
-        const credited = await awardUserCoinsAndXp({
+        const credited = await executeAtomicWalletChange({
           user: from,
           coinsDelta: rewardCoins,
           xpDelta: rewardXp,
-          txType: 'daily',
+          txType: 'Daily Reward',
           description: `Daily check-in reward (Day ${nextStreak})`,
           txKey: `daily:${userId}:${today}`,
+          command: cmd,
+          extraProfilePatch: {
+            lastDailyDate: today,
+            streakDays: nextStreak,
+            bestStreak,
+          },
         });
 
-        replyText = [
-          goldHeader('DAILY REWARD CLAIMED!'),
-          '',
-          `💰 <b>Coins Earned:</b> <code>+${rewardCoins.toLocaleString()}</code>${profile.isVip ? ' (🌟 2x VIP Boost!)' : ''}`,
-          `⚡ <b>XP Earned:</b> <code>+${rewardXp}</code>`,
-          `🔥 <b>Active Streak:</b> <b>${nextStreak}</b> day(s) (Best: ${bestStreak})`,
-          `🏦 <b>New Balance:</b> <code>${credited.profile.coins.toLocaleString()}</code> coins`,
-        ].join('\n');
+        if (credited.duplicate) {
+          replyText = `${goldHeader('DAILY BONUS')}\n\n⏳ You already claimed today's daily reward!`;
+          break;
+        }
+        if (!credited.ok) {
+          replyText = `❌ <b>Daily Bonus Failed</b>\n${escapeHtml(credited.errorMessage || 'Database transaction failed.')}`;
+          break;
+        }
+
+        replyText = formatTransactionCompletedCard({
+          title: 'DAILY BONUS CLAIMED',
+          previousBalance: credited.previousBalance,
+          earned: credited.earned,
+          spent: credited.spent,
+          newBalance: credited.newBalance,
+          txId: credited.txId,
+          xpGained: credited.xpGained,
+          leveledUp: credited.leveledUp,
+          newLevel: credited.newLevel,
+          levelUpBonusCoins: credited.levelUpBonusCoins,
+          extraLines: [
+            `🔥 Active Streak: <b>${nextStreak} day(s)</b> (Best: ${bestStreak}${profile.isVip ? ' · 🌟 2x VIP Boost' : ''})`,
+          ],
+        });
         break;
       }
 
@@ -876,27 +882,39 @@ export async function handleUltimateEconomyCommand(params: {
         const rewardCoins = profile.isVip ? 1200 : 600;
         const rewardXp = profile.isVip ? 250 : 150;
 
-        await db
-          .update(tgUserProfiles)
-          .set({ lastWeeklyKey: weekKey, updatedAt: new Date() })
-          .where(eq(tgUserProfiles.telegramUserId, userId));
-
-        const credited = await awardUserCoinsAndXp({
+        const credited = await executeAtomicWalletChange({
           user: from,
           coinsDelta: rewardCoins,
           xpDelta: rewardXp,
-          txType: 'weekly',
+          txType: 'Daily Reward',
           description: `Weekly bonus (${weekKey})`,
           txKey: `weekly:${userId}:${weekKey}`,
+          command: 'weeklybonus',
+          extraProfilePatch: { lastWeeklyKey: weekKey },
         });
 
-        replyText = [
-          goldHeader('WEEKLY CHEST UNLOCKED!'),
-          '',
-          `💰 <b>Coins Earned:</b> <code>+${rewardCoins.toLocaleString()}</code>`,
-          `⚡ <b>XP Earned:</b> <code>+${rewardXp}</code>`,
-          `🏦 <b>New Balance:</b> <code>${credited.profile.coins.toLocaleString()}</code> coins`,
-        ].join('\n');
+        if (credited.duplicate) {
+          replyText = `${goldHeader('WEEKLY BONUS')}\n\n⏳ You already claimed your weekly bonus for <code>${weekKey}</code>!`;
+          break;
+        }
+        if (!credited.ok) {
+          replyText = `❌ <b>Weekly Bonus Failed</b>\n${escapeHtml(credited.errorMessage || 'Database transaction failed.')}`;
+          break;
+        }
+
+        replyText = formatTransactionCompletedCard({
+          title: 'WEEKLY CHEST UNLOCKED',
+          previousBalance: credited.previousBalance,
+          earned: credited.earned,
+          spent: credited.spent,
+          newBalance: credited.newBalance,
+          txId: credited.txId,
+          xpGained: credited.xpGained,
+          leveledUp: credited.leveledUp,
+          newLevel: credited.newLevel,
+          levelUpBonusCoins: credited.levelUpBonusCoins,
+          extraLines: [`📅 Week Period: <code>${weekKey}</code>`],
+        });
         break;
       }
 
@@ -925,12 +943,15 @@ export async function handleUltimateEconomyCommand(params: {
         }
 
         const targetProf = await ensureTgUserProfile(replyTarget);
+        const nextRepXp = targetProf.xp + 15;
+        const nextRepLevel = computeLiveLevelProgress(nextRepXp).level;
         await db
           .update(tgUserProfiles)
           .set({
             repPoints: targetProf.repPoints + 1,
             karmaPoints: targetProf.karmaPoints + 1,
-            xp: targetProf.xp + 15,
+            xp: nextRepXp,
+            level: nextRepLevel,
             updatedAt: new Date(),
           })
           .where(eq(tgUserProfiles.telegramUserId, String(replyTarget.id)));
@@ -943,7 +964,7 @@ export async function handleUltimateEconomyCommand(params: {
           goldHeader('REPUTATION AWARDED'),
           '',
           `⭐ <b>${escapeHtml(userLabel)}</b> gave <b>+1 Rep &amp; +1 Karma</b> to <b>${escapeHtml(formatUserLabel(replyTarget))}</b>!`,
-          `🏅 New Score: <code>${targetProf.repPoints + 1}</code> Rep · <code>${targetProf.karmaPoints + 1}</code> Karma`,
+          `🏅 New Score: <code>${targetProf.repPoints + 1}</code> Rep · <code>${targetProf.karmaPoints + 1}</code> Karma · Lv.${nextRepLevel}`,
         ].join('\n');
         break;
       }
@@ -1036,15 +1057,18 @@ export async function handleUltimateEconomyCommand(params: {
       // ============================================================
       case 'pay':
       case 'transfer': {
-        let targetId: string | null = null;
+        let targetUser: { id: string; first_name?: string; username?: string } | null = null;
         let targetName = 'Member';
         let amountStr = params.args[0];
 
         if (replyTarget && !replyTarget.is_bot) {
-          targetId = String(replyTarget.id);
+          targetUser = {
+            id: String(replyTarget.id),
+            first_name: replyTarget.first_name,
+            username: replyTarget.username,
+          };
           targetName = formatUserLabel(replyTarget);
           amountStr = params.args[0];
-          await ensureTgUserProfile(replyTarget);
         } else if (params.args.length >= 2) {
           const rawTarget = params.args[0].replace(/^@/, '').trim();
           amountStr = params.args[1];
@@ -1054,17 +1078,21 @@ export async function handleUltimateEconomyCommand(params: {
             .where(or(eq(tgUserProfiles.telegramUserId, rawTarget), sql`lower(${tgUserProfiles.username}) = ${rawTarget.toLowerCase()}`))
             .limit(1);
           if (found) {
-            targetId = found.telegramUserId;
+            targetUser = {
+              id: found.telegramUserId,
+              first_name: found.firstName,
+              username: found.username || undefined,
+            };
             targetName = found.nickname || found.firstName;
           }
         }
 
         const amount = Math.floor(Number(amountStr));
-        if (!targetId || !Number.isFinite(amount) || amount <= 0) {
+        if (!targetUser || !Number.isFinite(amount) || amount <= 0) {
           replyText = `${goldHeader('COIN TRANSFER')}\n\n⚠️ <b>Usage:</b>\n• Reply to a member: <code>/${cmd} 100</code>\n• Or by username/ID: <code>/${cmd} @username 100</code>`;
           break;
         }
-        if (targetId === userId) {
+        if (targetUser.id === userId) {
           replyText = '⚠️ You cannot transfer coins to yourself.';
           break;
         }
@@ -1073,55 +1101,34 @@ export async function handleUltimateEconomyCommand(params: {
           break;
         }
 
-        const txKey = `transfer:${params.updateId}:${userId}:${targetId}`;
-        const transferRes = await db.transaction(async (tx) => {
-          const [sender] = await tx
-            .select()
-            .from(tgUserProfiles)
-            .where(eq(tgUserProfiles.telegramUserId, userId))
-            .limit(1);
-          if (!sender || sender.coins < amount) {
-            return { ok: false as const, error: `Insufficient balance. You have ${sender?.coins ?? 0} coins.` };
-          }
-          const dup = await tx
-            .insert(tgEconomyTransactions)
-            .values({
-              txKey,
-              fromTelegramId: userId,
-              toTelegramId: targetId!,
-              amount,
-              txType: 'transfer',
-              description: `Transfer from ${userLabel} to ${targetName}`,
-            })
-            .onConflictDoNothing({ target: tgEconomyTransactions.txKey })
-            .returning({ id: tgEconomyTransactions.id });
-          if (dup.length === 0) {
-            return { ok: false as const, error: 'Duplicate transaction blocked.' };
-          }
-
-          await tx
-            .update(tgUserProfiles)
-            .set({ coins: sql`${tgUserProfiles.coins} - ${amount}`, updatedAt: new Date() })
-            .where(eq(tgUserProfiles.telegramUserId, userId));
-          await tx
-            .update(tgUserProfiles)
-            .set({ coins: sql`${tgUserProfiles.coins} + ${amount}`, updatedAt: new Date() })
-            .where(eq(tgUserProfiles.telegramUserId, targetId!));
-
-          return { ok: true as const, remaining: sender.coins - amount };
+        const transferRes = await executeAtomicTransfer({
+          sender: from,
+          recipient: targetUser,
+          amount,
+          baseTxKey: `transfer:${params.updateId}:${userId}:${targetUser.id}`,
+          senderTxType: 'Give',
+          recipientTxType: 'Receive',
+          senderDescription: `Sent $${amount.toLocaleString()} to ${targetName}`,
+          recipientDescription: `Received $${amount.toLocaleString()} from ${userLabel}`,
+          command: cmd,
         });
 
         if (!transferRes.ok) {
-          replyText = `❌ <b>Transfer Failed</b>\n${escapeHtml(transferRes.error)}`;
+          replyText = `❌ <b>Transfer Failed</b>\n${escapeHtml(transferRes.errorMessage || 'Transaction could not be completed.')}`;
         } else {
-          replyText = [
-            goldHeader('TRANSFER COMPLETED'),
-            '',
-            `💸 <b>Sent:</b> <code>${amount.toLocaleString()}</code> coins`,
-            `👤 <b>From:</b> ${escapeHtml(userLabel)}`,
-            `🎯 <b>To:</b> ${escapeHtml(targetName)}`,
-            `🏦 <b>Your Remaining Balance:</b> <code>${transferRes.remaining.toLocaleString()}</code> coins`,
-          ].join('\n');
+          replyText = formatTransactionCompletedCard({
+            title: 'TRANSFER COMPLETED',
+            previousBalance: transferRes.sender.previousBalance,
+            earned: 0,
+            spent: amount,
+            newBalance: transferRes.sender.newBalance,
+            txId: transferRes.senderTxId,
+            relatedId: transferRes.relatedId,
+            extraLines: [
+              `👤 From: <b>${escapeHtml(userLabel)}</b> → New Balance: <b>$${transferRes.sender.newBalance.toLocaleString()}</b>`,
+              `🎯 To: <b>${escapeHtml(targetName)}</b> → New Balance: <b>$${transferRes.recipient.newBalance.toLocaleString()}</b>`,
+            ],
+          });
         }
         break;
       }
@@ -1140,93 +1147,129 @@ export async function handleUltimateEconomyCommand(params: {
           replyText = `⚠️ Unknown shop item. Run <code>/shop</code> to see available items (e.g. <code>/buy gold_crown</code>).`;
           break;
         }
-        if (profile.coins < item.price) {
-          replyText = `❌ <b>Insufficient Coins</b>\n${item.emoji} <b>${escapeHtml(item.name)}</b> costs <code>${item.price.toLocaleString()}</code> coins, and you have <code>${profile.coins.toLocaleString()}</code>.`;
-          break;
-        }
 
-        const inv = Array.isArray(profile.inventoryJson) ? [...profile.inventoryJson] : [];
-        const existing = inv.find((i) => i.itemKey === item.key);
-        if (existing) existing.qty += 1;
-        else inv.push({ itemKey: item.key, name: item.name, emoji: item.emoji, qty: 1, price: item.price });
-
-        const badges = Array.isArray(profile.badgesJson) ? [...profile.badgesJson] : ['✨ Member'];
-        if (item.grantsBadge && !badges.includes(item.grantsBadge)) badges.push(item.grantsBadge);
-
-        const vipPatch = item.grantsVipDays
-          ? {
-              isVip: true,
-              vipTier: 'VIP Gold',
-              vipExpiresAt: new Date(Date.now() + item.grantsVipDays * 86400_000),
-            }
-          : {};
-
-        await db
-          .update(tgUserProfiles)
-          .set({
-            inventoryJson: inv,
-            badgesJson: badges,
-            ...vipPatch,
-            updatedAt: new Date(),
-          })
-          .where(eq(tgUserProfiles.telegramUserId, userId));
-
-        const updated = await awardUserCoinsAndXp({
+        const updated = await executeAtomicWalletChange({
           user: from,
           coinsDelta: -item.price,
           xpDelta: 25,
-          txType: 'shop_buy',
+          txType: 'Spend',
           description: `Purchased ${item.name}`,
           txKey: `buy:${params.updateId}:${userId}:${item.key}`,
+          command: 'buy',
+          beforeCommitHook: async (tx, locked) => {
+            const inv = Array.isArray(locked.inventoryJson) ? [...locked.inventoryJson] : [];
+            const existing = inv.find((i) => i.itemKey === item.key);
+            if (existing) existing.qty += 1;
+            else inv.push({ itemKey: item.key, name: item.name, emoji: item.emoji, qty: 1, price: item.price });
+
+            const badges = Array.isArray(locked.badgesJson) ? [...locked.badgesJson] : ['✨ Member'];
+            if (item.grantsBadge && !badges.includes(item.grantsBadge)) badges.push(item.grantsBadge);
+
+            const hasPaidVip = /^(Paid VIP|Owner Granted)\b/i.test(locked.vipTier || '');
+            const vipPatch =
+              item.grantsVipDays && !hasPaidVip
+                ? {
+                    isVip: true,
+                    vipTier: 'VIP Gold',
+                    vipExpiresAt: new Date(Date.now() + item.grantsVipDays * 86400_000),
+                  }
+                : {};
+
+            await tx
+              .update(tgUserProfiles)
+              .set({
+                inventoryJson: inv,
+                badgesJson: badges,
+                ...vipPatch,
+                updatedAt: new Date(),
+              })
+              .where(eq(tgUserProfiles.telegramUserId, userId));
+          },
         });
 
-        replyText = [
-          goldHeader('PURCHASE CONFIRMED'),
-          '',
-          `${item.emoji} You bought <b>${escapeHtml(item.name)}</b> for <code>${item.price.toLocaleString()}</code> coins!`,
-          `⚡ Bonus: <code>+25</code> XP`,
-          `🏦 Remaining Balance: <code>${updated.profile.coins.toLocaleString()}</code> coins`,
-        ].join('\n');
+        if (!updated.ok) {
+          replyText = `❌ <b>Purchase Failed</b>\n${item.emoji} <b>${escapeHtml(item.name)}</b> costs <code>$${item.price.toLocaleString()}</code>.\n${escapeHtml(updated.errorMessage || 'Insufficient balance.')}`;
+          break;
+        }
+
+        replyText = formatTransactionCompletedCard({
+          title: 'SHOP PURCHASE CONFIRMED',
+          previousBalance: updated.previousBalance,
+          earned: updated.earned,
+          spent: updated.spent,
+          newBalance: updated.newBalance,
+          txId: updated.txId,
+          xpGained: updated.xpGained,
+          leveledUp: updated.leveledUp,
+          newLevel: updated.newLevel,
+          levelUpBonusCoins: updated.levelUpBonusCoins,
+          extraLines: [`${item.emoji} Item Added to Inventory: <b>${escapeHtml(item.name)}</b>`],
+        });
         break;
       }
 
       case 'sell': {
         const key = (params.args[0] || '').toLowerCase().trim();
         const catalogItem = SHOP_CATALOG.find((i) => i.key === key);
-        const inv = Array.isArray(profile.inventoryJson) ? [...profile.inventoryJson] : [];
-        const idx = inv.findIndex((i) => i.itemKey === key && i.qty > 0);
-        if (idx === -1 || !catalogItem) {
-          replyText = '⚠️ You do not own that item. Check your items with <code>/inventory</code>.';
+        if (!catalogItem) {
+          replyText = '⚠️ Unknown item. Check your items with <code>/inventory</code>.';
           break;
         }
         if (catalogItem.sellPrice <= 0) {
           replyText = `⚠️ <b>${escapeHtml(catalogItem.name)}</b> is a consumable pass and cannot be sold back.`;
           break;
         }
-        inv[idx].qty -= 1;
-        if (inv[idx].qty <= 0) inv.splice(idx, 1);
 
-        await db
-          .update(tgUserProfiles)
-          .set({ inventoryJson: inv, updatedAt: new Date() })
-          .where(eq(tgUserProfiles.telegramUserId, userId));
-
-        const updated = await awardUserCoinsAndXp({
+        let missingItem = false;
+        const updated = await executeAtomicWalletChange({
           user: from,
           coinsDelta: catalogItem.sellPrice,
           xpDelta: 0,
-          txType: 'shop_sell',
+          txType: 'Refund',
           description: `Sold ${catalogItem.name}`,
           txKey: `sell:${params.updateId}:${userId}:${key}`,
+          command: 'sell',
+          beforeCommitHook: async (tx, locked) => {
+            const inv = Array.isArray(locked.inventoryJson) ? [...locked.inventoryJson] : [];
+            const idx = inv.findIndex((i) => i.itemKey === key && i.qty > 0);
+            if (idx === -1) {
+              missingItem = true;
+              throw new Error('ITEM_NOT_OWNED');
+            }
+            inv[idx].qty -= 1;
+            if (inv[idx].qty <= 0) inv.splice(idx, 1);
+            await tx
+              .update(tgUserProfiles)
+              .set({ inventoryJson: inv, updatedAt: new Date() })
+              .where(eq(tgUserProfiles.telegramUserId, userId));
+          },
         });
 
-        replyText = `💰 Sold ${catalogItem.emoji} <b>${escapeHtml(catalogItem.name)}</b> for <code>+${catalogItem.sellPrice.toLocaleString()}</code> coins!\n🏦 New Balance: <code>${updated.profile.coins.toLocaleString()}</code> coins`;
+        if (missingItem) {
+          replyText = '⚠️ You do not own that item. Check your items with <code>/inventory</code>.';
+          break;
+        }
+        if (!updated.ok) {
+          replyText = `❌ <b>Sale Failed</b>\n${escapeHtml(updated.errorMessage || 'Database transaction failed.')}`;
+          break;
+        }
+
+        replyText = formatTransactionCompletedCard({
+          title: 'ITEM SOLD',
+          previousBalance: updated.previousBalance,
+          earned: updated.earned,
+          spent: updated.spent,
+          newBalance: updated.newBalance,
+          txId: updated.txId,
+          extraLines: [`${catalogItem.emoji} Sold: <b>${escapeHtml(catalogItem.name)}</b>`],
+        });
         break;
       }
 
       case 'work': {
+        const unlimitedEcon = await isMemberUnlimited({ userId, chatId });
         const cooldownMs = 30 * 60 * 1000;
-        if (profile.lastWorkAt && Date.now() - new Date(profile.lastWorkAt).getTime() < cooldownMs) {
+        if (!unlimitedEcon && profile.lastWorkAt && Date.now() - new Date(profile.lastWorkAt).getTime() < cooldownMs) {
           const mins = Math.ceil((cooldownMs - (Date.now() - new Date(profile.lastWorkAt).getTime())) / 60000);
           replyText = `⏳ You just finished a shift! Rest for <b>${mins} minute(s)</b> before running <code>/work</code> again.`;
           break;
@@ -1234,51 +1277,79 @@ export async function handleUltimateEconomyCommand(params: {
         const jobs = ['Community Moderator', 'Bot Architect', 'Leaderboard Analyst', 'Event Host', 'Arena Referee', 'Gold Vault Keeper'];
         const job = jobs[Math.floor(Math.random() * jobs.length)];
         const earned = (45 + Math.floor(Math.random() * 65)) * (profile.isVip ? 2 : 1);
-        await db
-          .update(tgUserProfiles)
-          .set({ lastWorkAt: new Date(), updatedAt: new Date() })
-          .where(eq(tgUserProfiles.telegramUserId, userId));
-        const res = await awardUserCoinsAndXp({
+        const res = await executeAtomicWalletChange({
           user: from,
           coinsDelta: earned,
           xpDelta: 20,
-          txType: 'work',
+          txType: 'Earn',
           description: `Worked as ${job}`,
+          txKey: `work:${params.updateId}:${userId}`,
+          command: 'work',
+          extraProfilePatch: { lastWorkAt: new Date() },
         });
-        replyText = [
-          goldHeader('WORK SHIFT COMPLETE'),
-          '',
-          `💼 <b>Role:</b> ${job}`,
-          `💰 <b>Earned:</b> <code>+${earned}</code> coins · <code>+20</code> XP`,
-          `🏦 <b>Balance:</b> <code>${res.profile.coins.toLocaleString()}</code> coins`,
-        ].join('\n');
+        if (!res.ok) {
+          replyText = `❌ <b>Work Shift Failed</b>\n${escapeHtml(res.errorMessage || 'Database error.')}`;
+          break;
+        }
+        replyText = formatTransactionCompletedCard({
+          title: 'WORK SHIFT COMPLETE',
+          previousBalance: res.previousBalance,
+          earned: res.earned,
+          spent: res.spent,
+          newBalance: res.newBalance,
+          txId: res.txId,
+          xpGained: res.xpGained,
+          leveledUp: res.leveledUp,
+          newLevel: res.newLevel,
+          levelUpBonusCoins: res.levelUpBonusCoins,
+          extraLines: [`💼 Role: <b>${escapeHtml(job)}</b>`],
+        });
         break;
       }
 
       case 'beg': {
+        const unlimitedBeg = await isMemberUnlimited({ userId, chatId });
         const cooldownMs = 15 * 60 * 1000;
-        if (profile.lastBegAt && Date.now() - new Date(profile.lastBegAt).getTime() < cooldownMs) {
+        if (!unlimitedBeg && profile.lastBegAt && Date.now() - new Date(profile.lastBegAt).getTime() < cooldownMs) {
           const mins = Math.ceil((cooldownMs - (Date.now() - new Date(profile.lastBegAt).getTime())) / 60000);
           replyText = `⏳ Slow down! Try <code>/beg</code> again in <b>${mins} minute(s)</b>.`;
           break;
         }
-        await db
-          .update(tgUserProfiles)
-          .set({ lastBegAt: new Date(), updatedAt: new Date() })
-          .where(eq(tgUserProfiles.telegramUserId, userId));
         const luck = Math.random();
         if (luck < 0.25) {
+          await db
+            .update(tgUserProfiles)
+            .set({ lastBegAt: new Date(), updatedAt: new Date() })
+            .where(eq(tgUserProfiles.telegramUserId, userId));
           replyText = '😅 Nobody dropped coins this time — try <code>/work</code> or win a game for guaranteed gold!';
         } else {
           const amount = 10 + Math.floor(Math.random() * 36);
-          const res = await awardUserCoinsAndXp({
+          const res = await executeAtomicWalletChange({
             user: from,
             coinsDelta: amount,
             xpDelta: 5,
-            txType: 'beg',
+            txType: 'Earn',
             description: 'Kind stranger tip',
+            txKey: `beg:${params.updateId}:${userId}`,
+            command: 'beg',
+            extraProfilePatch: { lastBegAt: new Date() },
           });
-          replyText = `🙏 A kind group legend tossed you <code>+${amount}</code> virtual coins!\n🏦 Balance: <code>${res.profile.coins.toLocaleString()}</code> coins`;
+          if (!res.ok) {
+            replyText = `❌ <b>Action Failed</b>\n${escapeHtml(res.errorMessage || 'Database error.')}`;
+            break;
+          }
+          replyText = formatTransactionCompletedCard({
+            title: 'KIND STRANGER TIP',
+            previousBalance: res.previousBalance,
+            earned: res.earned,
+            spent: res.spent,
+            newBalance: res.newBalance,
+            txId: res.txId,
+            xpGained: res.xpGained,
+            leveledUp: res.leveledUp,
+            newLevel: res.newLevel,
+            levelUpBonusCoins: res.levelUpBonusCoins,
+          });
         }
         break;
       }
@@ -1294,8 +1365,9 @@ export async function handleUltimateEconomyCommand(params: {
           lines.push('<i>No wallets active yet. Run <code>/dailybonus</code> or <code>/work</code>!</i>');
         } else {
           richest.forEach((u, idx) => {
+            const lv = computeLiveLevelProgress(u.xp).level;
             const medal = idx === 0 ? '👑' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `<b>#${idx + 1}</b>`;
-            lines.push(`${medal} <b>${escapeHtml(u.nickname || u.firstName)}</b>${u.isVip ? ' 🌟' : ''} — <code>${u.coins.toLocaleString()}</code> coins (Lv.${u.level})`);
+            lines.push(`${medal} <b>${escapeHtml(u.nickname || u.firstName)}</b>${u.isVip ? ' 🌟' : ''} — <code>$${u.coins.toLocaleString()}</code> (Lv.${lv})`);
           });
         }
         replyText = lines.join('\n');
@@ -1311,7 +1383,7 @@ export async function handleUltimateEconomyCommand(params: {
             '',
             'Flip a virtual coin using your free virtual coins!',
             '<b>Usage:</b> <code>/coinflip heads 50</code> or tap a button below:',
-            `<i>Max virtual wager: 500 coins · Balance: ${profile.coins.toLocaleString()}</i>`,
+            `<i>Max virtual wager: 500 coins · Balance: $${profile.coins.toLocaleString()}</i>`,
           ].join('\n');
           replyMarkup = {
             inline_keyboard: [
@@ -1329,31 +1401,41 @@ export async function handleUltimateEconomyCommand(params: {
         }
         const safeBet = Math.max(10, Math.min(500, Number.isFinite(bet) ? bet : 50));
         if (profile.coins < safeBet) {
-          replyText = `❌ Insufficient virtual coins! You have <code>${profile.coins.toLocaleString()}</code> coins.`;
+          replyText = `❌ Insufficient virtual coins! You have <code>$${profile.coins.toLocaleString()}</code>.`;
           break;
         }
         const pick = choice.startsWith('h') ? 'heads' : 'tails';
         const outcome = crypto.randomInt(0, 2) === 0 ? 'heads' : 'tails';
         const won = pick === outcome;
         const delta = won ? safeBet : -safeBet;
-        const res = await awardUserCoinsAndXp({
+        const res = await executeAtomicWalletChange({
           user: from,
           coinsDelta: delta,
           xpDelta: won ? 15 : 5,
-          txType: 'coinflip',
+          txType: won ? 'Game Reward' : 'Game Loss',
           description: `Coinflip ${pick} -> ${outcome} (${won ? 'WON' : 'LOST'})`,
           txKey: `cf:${params.updateId}:${userId}`,
+          command: 'coinflip',
         });
-        replyText = [
-          goldHeader('VIRTUAL COINFLIP RESULT'),
-          '',
-          `🪙 Coin landed on: <b>${outcome.toUpperCase()}</b>`,
-          `🎯 Your Pick: <b>${pick.toUpperCase()}</b>`,
-          won
-            ? `🎉 <b>YOU WON!</b> <code>+${safeBet}</code> virtual coins (+15 XP)`
-            : `💨 <b>Better luck next flip!</b> <code>-${safeBet}</code> virtual coins (+5 XP)`,
-          `🏦 <b>Balance:</b> <code>${res.profile.coins.toLocaleString()}</code> coins`,
-        ].join('\n');
+        if (!res.ok) {
+          replyText = `❌ <b>Coinflip Failed</b>\n${escapeHtml(res.errorMessage || 'Transaction failed.')}`;
+          break;
+        }
+        replyText = formatTransactionCompletedCard({
+          title: won ? 'COINFLIP WON' : 'COINFLIP LOST',
+          previousBalance: res.previousBalance,
+          earned: res.earned,
+          spent: res.spent,
+          newBalance: res.newBalance,
+          txId: res.txId,
+          xpGained: res.xpGained,
+          leveledUp: res.leveledUp,
+          newLevel: res.newLevel,
+          levelUpBonusCoins: res.levelUpBonusCoins,
+          extraLines: [
+            `🪙 Landed On: <b>${outcome.toUpperCase()}</b> · Your Pick: <b>${pick.toUpperCase()}</b>`,
+          ],
+        });
         break;
       }
 
@@ -1910,8 +1992,8 @@ export async function handleUltimateEconomyCommand(params: {
 
   return {
     handled: sent.ok,
-    failed: !sent.ok,
-    reason: sent.ok ? `ultimate_economy:${cmd}` : `ultimate_economy_send_failed:${cmd}`,
+    failed: !sent.ok && !isPermanentTelegramSendError(sent),
+    reason: sent.ok ? `ultimate_economy:${cmd}` : `ultimate_economy_send_failed:${cmd}:${sent.errorCode ?? 'err'}`,
     command: cmd,
     replyMessageId: sent.ok ? sent.messageId : undefined,
   };
@@ -1990,29 +2072,38 @@ export async function handleUltimateEconomyCallback(
         await answerTelegramCallbackQuery(callback.id, 'Item not found.', true);
         return { handled: true, reason: 'ue_buy_missing' };
       }
-      if (profile.coins < item.price) {
-        await answerTelegramCallbackQuery(callback.id, `Need ${item.price} coins (you have ${profile.coins}).`, true);
-        return { handled: true, reason: 'ue_buy_insufficient' };
-      }
-      const inv = Array.isArray(profile.inventoryJson) ? [...profile.inventoryJson] : [];
-      const existing = inv.find((i) => i.itemKey === item.key);
-      if (existing) existing.qty += 1;
-      else inv.push({ itemKey: item.key, name: item.name, emoji: item.emoji, qty: 1, price: item.price });
-      const badges = Array.isArray(profile.badgesJson) ? [...profile.badgesJson] : ['✨ Member'];
-      if (item.grantsBadge && !badges.includes(item.grantsBadge)) badges.push(item.grantsBadge);
-      const vipPatch = item.grantsVipDays
-        ? { isVip: true, vipTier: 'VIP Gold', vipExpiresAt: new Date(Date.now() + item.grantsVipDays * 86400_000) }
-        : {};
-      await db.update(tgUserProfiles).set({ inventoryJson: inv, badgesJson: badges, ...vipPatch, updatedAt: new Date() }).where(eq(tgUserProfiles.telegramUserId, userId));
-      const updated = await awardUserCoinsAndXp({
+      const updated = await executeAtomicWalletChange({
         user: from,
         coinsDelta: -item.price,
         xpDelta: 25,
-        txType: 'shop_buy',
+        txType: 'Spend',
         description: `Bought ${item.name} (inline)`,
+        txKey: `ue_buy:${callback.id}:${userId}:${item.key}`,
+        command: 'buy',
+        beforeCommitHook: async (tx, locked) => {
+          const inv = Array.isArray(locked.inventoryJson) ? [...locked.inventoryJson] : [];
+          const existing = inv.find((i) => i.itemKey === item.key);
+          if (existing) existing.qty += 1;
+          else inv.push({ itemKey: item.key, name: item.name, emoji: item.emoji, qty: 1, price: item.price });
+          const badges = Array.isArray(locked.badgesJson) ? [...locked.badgesJson] : ['✨ Member'];
+          if (item.grantsBadge && !badges.includes(item.grantsBadge)) badges.push(item.grantsBadge);
+          const hasPaidVip = /^(Paid VIP|Owner Granted)\b/i.test(locked.vipTier || '');
+          const vipPatch =
+            item.grantsVipDays && !hasPaidVip
+              ? { isVip: true, vipTier: 'VIP Gold', vipExpiresAt: new Date(Date.now() + item.grantsVipDays * 86400_000) }
+              : {};
+          await tx
+            .update(tgUserProfiles)
+            .set({ inventoryJson: inv, badgesJson: badges, ...vipPatch, updatedAt: new Date() })
+            .where(eq(tgUserProfiles.telegramUserId, userId));
+        },
       });
-      await answerTelegramCallbackQuery(callback.id, `Bought ${item.name}! Balance: ${updated.profile.coins}`, true);
-      const view = buildShopView(updated.profile.coins);
+      if (!updated.ok) {
+        await answerTelegramCallbackQuery(callback.id, updated.errorMessage || `Need $${item.price}.`, true);
+        return { handled: true, reason: 'ue_buy_insufficient' };
+      }
+      await answerTelegramCallbackQuery(callback.id, `Bought ${item.name}! Balance: $${updated.newBalance.toLocaleString()}`, true);
+      const view = buildShopView(updated.newBalance);
       await editTelegramMessageText({ chatId, messageId, text: view.text, parseMode: 'HTML', replyMarkup: view.replyMarkup });
       return { handled: true, reason: `ue_buy:${key}` };
     }
@@ -2026,15 +2117,36 @@ export async function handleUltimateEconomyCallback(
       const yesterday = getUtcDateStr(new Date(Date.now() - 86400_000));
       const nextStreak = profile.lastDailyDate === yesterday ? profile.streakDays + 1 : 1;
       const reward = (150 + Math.min(250, (nextStreak - 1) * 25)) * (profile.isVip ? 2 : 1);
-      await db.update(tgUserProfiles).set({ lastDailyDate: today, streakDays: nextStreak, bestStreak: Math.max(profile.bestStreak, nextStreak), updatedAt: new Date() }).where(eq(tgUserProfiles.telegramUserId, userId));
-      await awardUserCoinsAndXp({ user: from, coinsDelta: reward, xpDelta: 45, txType: 'daily', description: `Daily bonus (Day ${nextStreak})`, txKey: `daily:${userId}:${today}` });
-      await answerTelegramCallbackQuery(callback.id, `Claimed +${reward} coins! Streak: ${nextStreak}d`, true);
+      const res = await executeAtomicWalletChange({
+        user: from,
+        coinsDelta: reward,
+        xpDelta: 45,
+        txType: 'Daily Reward',
+        description: `Daily bonus (Day ${nextStreak})`,
+        txKey: `daily:${userId}:${today}`,
+        command: 'dailybonus',
+        extraProfilePatch: {
+          lastDailyDate: today,
+          streakDays: nextStreak,
+          bestStreak: Math.max(profile.bestStreak, nextStreak),
+        },
+      });
+      if (res.duplicate) {
+        await answerTelegramCallbackQuery(callback.id, 'Already claimed today!', true);
+        return { handled: true, reason: 'ue_daily_dup' };
+      }
+      await answerTelegramCallbackQuery(
+        callback.id,
+        res.ok ? `Claimed +$${reward}! New Balance: $${res.newBalance.toLocaleString()}` : res.errorMessage || 'Failed.',
+        true
+      );
       return { handled: true, reason: 'ue_daily_ok' };
     }
 
     if (action === 'work') {
+      const unlimitedWorkCb = await isMemberUnlimited({ userId, chatId });
       const cooldownMs = 30 * 60 * 1000;
-      if (profile.lastWorkAt && Date.now() - new Date(profile.lastWorkAt).getTime() < cooldownMs) {
+      if (!unlimitedWorkCb && profile.lastWorkAt && Date.now() - new Date(profile.lastWorkAt).getTime() < cooldownMs) {
         const mins = Math.ceil((cooldownMs - (Date.now() - new Date(profile.lastWorkAt).getTime())) / 60000);
         await answerTelegramCallbackQuery(callback.id, `Rest ${mins}m before working again.`, true);
         return { handled: true, reason: 'ue_work_cd' };

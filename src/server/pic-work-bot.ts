@@ -22,6 +22,9 @@ import { optionalAuth, requireAdmin, requireAuth, type AuthRequest } from '../mi
 import { escapeHtml } from './bot-leaderboard.ts';
 import { formatBotCard, premiumMessageFormatter } from './bot-reply-formatter.ts';
 import type { BroadcastCommandMessage } from './broadcast-commands.ts';
+import { isMemberUnlimited } from './member-access-control.ts';
+import { getPaidMembershipConfig, isOwnerOrPlatformAdmin } from './paid-membership.ts';
+import { generateContentWithFallback } from './ai-telemetry.ts';
 import { createRateLimiter } from './platform-routes.ts';
 import {
   downloadTelegramFileBuffer,
@@ -93,6 +96,7 @@ export const PIC_WORK_COMMAND_NAMES = new Set<string>([
   'pichistory',
   'picprojects',
   'piclimits',
+  'grayscale',
 ]);
 
 export const PIC_WORK_TOOLS = [
@@ -126,6 +130,7 @@ export const PIC_WORK_TOOLS = [
   'img_info',
   'enhance',
   'filter',
+  'grayscale',
   'crop_resize',
   'to_sticker',
   'text_overlay',
@@ -202,6 +207,7 @@ export const PIC_WORK_TOOL_CATALOG: ReadonlyArray<PicWorkToolCatalogItem> = [
   { id: 'collage', label: 'Collage Maker', section: 'collage_studio', command: '/collage', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: true, description: 'Combine 2-4 photos or create a 2x2 studio style grid' },
 
   { id: 'filter', label: 'Studio Filters', section: 'filter_studio', command: '/picfilter', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: false, description: 'Royal Gold, Neon Purple, Cyber Blue, Noir, Vivid & Vintage grades' },
+  { id: 'grayscale', label: 'Grayscale B&W', section: 'filter_studio', command: '/grayscale', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: false, description: 'True monochrome luminance conversion with crisp tonal contrast' },
   { id: 'cartoon', label: 'Cartoon Effects', section: 'filter_studio', command: '/cartoon', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: false, description: 'Cel-shaded quantization + Laplacian dark ink outlines' },
   { id: 'brightness', label: 'Brightness Adjust', section: 'filter_studio', command: '/brightness', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: false, description: 'Fine luminance boost or shadow recovery (0.35x - 2.0x)' },
   { id: 'contrast', label: 'Contrast Adjust', section: 'filter_studio', command: '/contrast', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: false, description: 'Linear tonal punch & black-point depth (0.5x - 2.0x)' },
@@ -651,7 +657,7 @@ async function renderPaletteCard(palette: string[], sourceBuffer: Buffer): Promi
 }
 
 async function renderImageInfoCard(
-  meta: sharp.Metadata,
+  meta: Partial<Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>>,
   inputBytes: number
 ): Promise<{ cardBuffer: Buffer; infoRecord: Record<string, unknown> }> {
   const width = meta.width || 0;
@@ -810,7 +816,7 @@ async function executePicWorkOperationInner(
     return { ok: false, error: `Tool "${params.tool}" requires an uploaded photo.`, statusCode: 400 };
   }
 
-  let meta: sharp.Metadata = {};
+  let meta: Partial<Awaited<ReturnType<ReturnType<typeof sharp>['metadata']>>> = {};
   if (inputBuffer) {
     if (inputBuffer.byteLength > PIC_WORK_MAX_FILE_BYTES) {
       return { ok: false, error: 'Image exceeds 12 MB maximum upload size.', statusCode: 400 };
@@ -1491,6 +1497,19 @@ async function executePicWorkOperationInner(
         break;
       }
 
+      case 'grayscale': {
+        const out = await encodeOutputFormat(
+          sharp(inputBuffer!).grayscale().linear(1.06, -4).sharpen({ sigma: 0.7 }),
+          opts.format || 'png',
+          opts.quality || 92
+        );
+        resultBuffer = out.buffer;
+        mimeType = out.mimeType;
+        extension = out.extension;
+        summary = 'Converted image to crisp studio grayscale.';
+        break;
+      }
+
       case 'crop_resize': {
         let pipeline = sharp(inputBuffer!);
         const ratio = parseAspectRatio(opts.aspectRatio);
@@ -1610,8 +1629,8 @@ async function executePicWorkOperationInner(
           .jpeg({ quality: 82 })
           .toBuffer();
 
-        const aiResp = await ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
+        const { response: aiResp } = await generateContentWithFallback({
+          ai,
           contents: {
             parts: [
               {
@@ -1649,6 +1668,8 @@ async function executePicWorkOperationInner(
               },
             },
           },
+          channel: 'pic_work',
+          feature: params.tool,
         });
 
         let plan: {
@@ -1970,7 +1991,7 @@ export async function handlePicWorkBotCommand(params: {
         '• <b>Filters &amp; Geometry:</b> <code>/picfilter</code> · <code>/cartoon</code> · <code>/brightness</code> · <code>/contrast</code> · <code>/saturation</code> · <code>/rotate</code> · <code>/flipimg</code> · <code>/border</code> · <code>/frame</code>',
         '• <b>Convert &amp; Account:</b> <code>/palette</code> · <code>/imginfo</code> · <code>/compress</code> · <code>/convert</code> · <code>/pichistory</code> · <code>/picprojects</code> · <code>/piclimits</code>',
       ],
-      footer: 'Free daily tier: 50 edits/day · Synced live with Web & Android Studio',
+      footer: '100% Free for Owner & Members · Synced with Web & Android',
     });
     const sent = await sendTelegramMessage({
       chatId,
@@ -2013,7 +2034,7 @@ export async function handlePicWorkBotCommand(params: {
         lines,
       }),
     });
-    return { handled: sent.ok, failed: !sent.ok, reason: 'picwork_history', command: params.command, replyMessageId: sent.messageId };
+    return { handled: sent.ok, failed: !sent.ok, reason: 'picwork_history', command: params.command, replyMessageId: sent.ok ? sent.messageId : undefined };
   }
 
   if (params.command === 'picprojects') {
@@ -2040,8 +2061,15 @@ export async function handlePicWorkBotCommand(params: {
         lines,
       }),
     });
-    return { handled: sent.ok, failed: !sent.ok, reason: 'picwork_projects', command: params.command, replyMessageId: sent.messageId };
+    return { handled: sent.ok, failed: !sent.ok, reason: 'picwork_projects', command: params.command, replyMessageId: sent.ok ? sent.messageId : undefined };
   }
+
+  const [isOwner, paidCfg, isUnlimitedUser] = await Promise.all([
+    isOwnerOrPlatformAdmin(params.message.from?.id, params.message.from?.username),
+    getPaidMembershipConfig(),
+    isMemberUnlimited({ userId: senderId, chatId }),
+  ]);
+  const isUnlimitedStudio = isOwner || !paidCfg.memberPaidMode || isUnlimitedUser;
 
   if (params.command === 'piclimits') {
     const today = getTodayDateKeyUtc();
@@ -2057,17 +2085,24 @@ export async function handlePicWorkBotCommand(params: {
       replyToMessageId: replyToId,
       text: formatBotCard({
         theme: 'picwork',
-        title: 'PIC WORK Daily Free Studio Quota',
-        statusBadge: `${Math.max(0, PIC_WORK_FREE_DAILY_LIMIT - used)} LEFT`,
+        title: isUnlimitedStudio
+          ? 'PIC WORK Studio — 100% Free Unlimited'
+          : 'PIC WORK Studio Quota',
+        statusBadge: isOwner ? 'OWNER FREE' : isUnlimitedStudio ? 'MEMBER FREE' : `${Math.max(0, PIC_WORK_ADMIN_DAILY_LIMIT - used)} LEFT`,
         lines: [
-          `• Used Today (${today} UTC): <b>${used} / ${PIC_WORK_FREE_DAILY_LIMIT}</b>`,
+          isOwner
+            ? `• Access Tier: <b>👑 Bot Owner (100% Free &amp; Unlimited)</b>`
+            : isUnlimitedStudio
+            ? `• Access Tier: <b>🎉 Member Free Unlimited (0 ⭐)</b>`
+            : `• Access Tier: <b>💎 Paid Member Studio</b>`,
+          `• Used Today (${today} UTC): <b>${used}${isUnlimitedStudio ? ' / Unlimited' : ` / ${PIC_WORK_ADMIN_DAILY_LIMIT}`}</b>`,
           `• Data Processed Today: <b>${Math.round((stat?.dailyBytesProcessed ?? 0) / 1024).toLocaleString()} KB</b>`,
           `• All-Time Edits: <b>${stat?.totalCount ?? 0}</b>`,
           `• Max File Limit: <b>12 MB</b> (JPG, JPEG, PNG, WebP, AVIF, TIFF)`,
         ],
       }),
     });
-    return { handled: sent.ok, failed: !sent.ok, reason: 'picwork_limits', command: params.command, replyMessageId: sent.messageId };
+    return { handled: sent.ok, failed: !sent.ok, reason: 'picwork_limits', command: params.command, replyMessageId: sent.ok ? sent.messageId : undefined };
   }
 
   const mediaRef = extractTelegramReplyImageFileId(params.message);
@@ -2248,6 +2283,9 @@ export async function handlePicWorkBotCommand(params: {
       tool = 'filter';
       options.filter = (params.args[0]?.toLowerCase() as PicWorkFilterPreset) || 'royal_gold';
       break;
+    case 'grayscale':
+      tool = 'grayscale';
+      break;
     case 'crop': {
       tool = 'crop_resize';
       const arg = params.args[0] || '1:1';
@@ -2268,6 +2306,27 @@ export async function handlePicWorkBotCommand(params: {
     case 'textonpic':
       tool = 'text_overlay';
       options.text = params.rawArgsText.trim();
+      if (!options.text) {
+        const usageSent = await sendTelegramMessage({
+          chatId,
+          parseMode: 'HTML',
+          replyToMessageId: replyToId,
+          text: premiumMessageFormatter({
+            commandName: params.command,
+            category: 'PIC WORK BOT',
+            status: 'FAILED',
+            userName: senderName,
+            resultContent: `Usage: reply to a photo with <code>/${escapeHtml(params.command)} &lt;your text&gt;</code>`,
+          }),
+        });
+        return {
+          handled: usageSent.ok,
+          failed: !usageSent.ok,
+          reason: 'picwork_addtext_missing_text',
+          command: params.command,
+          replyMessageId: usageSent.ok ? usageSent.messageId : undefined,
+        };
+      }
       break;
     case 'editphoto':
     case 'aiimg':
@@ -2285,7 +2344,7 @@ export async function handlePicWorkBotCommand(params: {
 
   const quota = await checkAndIncrementDailyQuota({
     ownerKey,
-    limit: PIC_WORK_FREE_DAILY_LIMIT,
+    limit: isUnlimitedStudio ? 1_000_000 : PIC_WORK_ADMIN_DAILY_LIMIT,
     bytesProcessed: downloadedBuffer?.byteLength ?? 0,
     tool,
   });
@@ -2302,7 +2361,7 @@ export async function handlePicWorkBotCommand(params: {
         resultContent: `⛔ Daily free limit reached (${quota.dailyCount}/${quota.limit} edits today UTC). Quota resets at 00:00 UTC.`,
       }),
     });
-    return { handled: qErr.ok, failed: !qErr.ok, reason: 'picwork_quota_exceeded', command: params.command, replyMessageId: qErr.messageId };
+    return { handled: qErr.ok, failed: !qErr.ok, reason: 'picwork_quota_exceeded', command: params.command, replyMessageId: qErr.ok ? qErr.messageId : undefined };
   }
 
   const t0 = Date.now();

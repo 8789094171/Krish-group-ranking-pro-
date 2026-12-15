@@ -214,8 +214,8 @@ export const OwnerPanelPage: React.FC<OwnerPanelPageProps> = ({
             disabled={busy === 'maint'}
             onClick={() =>
               runAction('maint', async (token) => {
-                await apiRequest('/api/admin/maintenance', {
-                  method: 'POST',
+                await apiRequest('/api/admin/system/maintenance', {
+                  method: 'PUT',
                   token,
                   body: { enabled: maintEnabled, message: maintMessage },
                 });
@@ -241,7 +241,7 @@ export const OwnerPanelPage: React.FC<OwnerPanelPageProps> = ({
               disabled={busy === 'sync'}
               onClick={() =>
                 runAction('sync', async (token) => {
-                  const res = await apiRequest<{ message?: string }>('/api/admin/sync-commands', {
+                  const res = await apiRequest<{ message?: string }>('/api/admin/telegram/sync-commands', {
                     method: 'POST',
                     token,
                   });

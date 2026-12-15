@@ -64,7 +64,7 @@ export async function handleGroupControlCommand(params: {
         replyToMessageId: isGroup ? messageId : undefined,
         text: '🚫 <b>Access Denied</b>\n<code>/groupdelete</code> is restricted exclusively to the Bot Owner.',
       });
-      return { handled: true, failed: true, command: cmd, reason: 'groupdelete_unauthorized', replyMessageId: sent.ok ? sent.messageId : undefined };
+      return { handled: true, failed: false, command: cmd, reason: 'groupdelete_unauthorized', replyMessageId: sent.ok ? sent.messageId : undefined };
     }
 
     const targetRef = params.args[0]?.trim() || (isGroup ? chatId : '');
@@ -75,7 +75,7 @@ export async function handleGroupControlCommand(params: {
         replyToMessageId: isGroup ? messageId : undefined,
         text: '⚠️ <b>Usage:</b> <code>/groupdelete &lt;telegram_chat_id&gt;</code> (or run inside the target group).',
       });
-      return { handled: true, failed: true, command: cmd, reason: 'groupdelete_usage', replyMessageId: sent.ok ? sent.messageId : undefined };
+      return { handled: true, failed: false, command: cmd, reason: 'groupdelete_usage', replyMessageId: sent.ok ? sent.messageId : undefined };
     }
 
     const [grp] = await db
@@ -91,7 +91,7 @@ export async function handleGroupControlCommand(params: {
         replyToMessageId: isGroup ? messageId : undefined,
         text: `⚠️ Group <code>${escapeHtml(targetRef)}</code> not found in database.`,
       });
-      return { handled: true, failed: true, command: cmd, reason: 'groupdelete_not_found', replyMessageId: sent.ok ? sent.messageId : undefined };
+      return { handled: true, failed: false, command: cmd, reason: 'groupdelete_not_found', replyMessageId: sent.ok ? sent.messageId : undefined };
     }
 
     await db.delete(groupSettings).where(eq(groupSettings.groupId, grp.id));
@@ -129,7 +129,7 @@ export async function handleGroupControlCommand(params: {
       parseMode: 'HTML',
       text: `⚠️ <b>Group Context Required</b>\n<code>/${cmd}</code> must be executed directly inside the target Telegram group chat.`,
     });
-    return { handled: true, failed: true, command: cmd, reason: 'not_group_chat', replyMessageId: sent.ok ? sent.messageId : undefined };
+    return { handled: true, failed: false, command: cmd, reason: 'not_group_chat', replyMessageId: sent.ok ? sent.messageId : undefined };
   }
 
   const adminOk = await verifyGroupAdminOrOwner(chatId, userId, from.username);
@@ -140,7 +140,7 @@ export async function handleGroupControlCommand(params: {
       replyToMessageId: messageId,
       text: '🚫 <b>Admin Authorization Required</b>\nOnly verified group administrators or bot owners can execute this group management command.',
     });
-    return { handled: true, failed: true, command: cmd, reason: 'admin_permission_denied', replyMessageId: sent.ok ? sent.messageId : undefined };
+    return { handled: true, failed: false, command: cmd, reason: 'admin_permission_denied', replyMessageId: sent.ok ? sent.messageId : undefined };
   }
 
   const group = await params.ensureGroupRegistered(chatId);
@@ -151,7 +151,7 @@ export async function handleGroupControlCommand(params: {
       replyToMessageId: messageId,
       text: '⚠️ This group is not registered in the database yet. Run <code>/start</code> or send a message to register.',
     });
-    return { handled: true, failed: true, command: cmd, reason: 'group_not_registered', replyMessageId: sent.ok ? sent.messageId : undefined };
+    return { handled: true, failed: false, command: cmd, reason: 'group_not_registered', replyMessageId: sent.ok ? sent.messageId : undefined };
   }
 
   let replyText = '';
@@ -267,7 +267,7 @@ export async function handleGroupControlCommand(params: {
           parseMode: 'HTML',
           text: `⚠️ <b>Telegram API Leave Failed:</b> ${escapeHtml(leaveRes.error || 'Unknown error')} (Code: ${leaveRes.errorCode || 'N/A'})`,
         });
-        return { handled: true, failed: true, command: cmd, reason: 'leave_chat_failed', replyMessageId: errSent.ok ? errSent.messageId : undefined };
+        return { handled: true, failed: false, command: cmd, reason: 'leave_chat_failed', replyMessageId: errSent.ok ? errSent.messageId : undefined };
       }
 
       // Update database ONLY after Telegram confirms success

@@ -11,6 +11,9 @@ import {
   dailyScores,
   featureRequests,
   groupLocks,
+  groupMembers,
+  groupMutes,
+  groupSettings,
   groupWarnings,
   groups,
   monthlyScores,
@@ -38,6 +41,7 @@ import {
 } from './broadcast.ts';
 import type { BroadcastCommandMessage } from './broadcast-commands.ts';
 import { handleMessageToolCommand } from './message-tools.ts';
+import { logModerationAction } from './message-retention.ts';
 import { handleWhisperCommand } from './whisper-system.ts';
 import {
   computeGroupHealth,
@@ -259,12 +263,68 @@ async function verifyCallerIsGroupOrPlatformAdmin(params: {
   chatId: number;
   userId?: number;
   username?: string;
+  senderChatId?: number | string;
 }): Promise<boolean> {
   if (!params.userId) return false;
+  if (
+    params.userId === 1087968824 &&
+    params.senderChatId !== undefined &&
+    String(params.senderChatId) === String(params.chatId)
+  ) {
+    return true;
+  }
   const platformAdmin = await isAuthorizedTelegramAdmin(params.userId, params.username);
   if (platformAdmin.authorized) return true;
   const chatAdmin = await isTelegramChatAdministrator(params.chatId, params.userId);
   return chatAdmin.isAdmin;
+}
+
+async function resolveExtendedTargetUser(params: {
+  chatId: string;
+  groupId?: number | null;
+  message: BroadcastCommandMessage;
+  args: string[];
+}): Promise<{ userId: number | null; label: string; remainingArgs: string[] }> {
+  const replied = params.message.reply_to_message?.from;
+  if (replied?.id) {
+    const label = `${replied.first_name || 'Member'}${replied.username ? ` (@${replied.username})` : ''}`;
+    return { userId: replied.id, label, remainingArgs: [...params.args] };
+  }
+  const first = params.args[0]?.trim() || '';
+  if (/^\d{4,20}$/.test(first)) {
+    return { userId: Number(first), label: `User ${first}`, remainingArgs: params.args.slice(1) };
+  }
+  if (first.startsWith('@') && first.length > 2) {
+    const clean = first.slice(1).toLowerCase();
+    if (params.groupId) {
+      const members = await db
+        .select()
+        .from(groupMembers)
+        .where(eq(groupMembers.groupId, params.groupId))
+        .limit(250);
+      const m = members.find((r) => r.username && r.username.toLowerCase() === clean);
+      if (m) {
+        return {
+          userId: Number(m.telegramUserId),
+          label: `${m.firstName}${m.username ? ` (@${m.username})` : ''}`,
+          remainingArgs: params.args.slice(1),
+        };
+      }
+    }
+    const [tgUser] = await db
+      .select()
+      .from(telegramUsers)
+      .where(sql`lower(${telegramUsers.username}) = ${clean}`)
+      .limit(1);
+    if (tgUser) {
+      return {
+        userId: Number(tgUser.telegramUserId),
+        label: `${tgUser.firstName || clean} (@${clean})`,
+        remainingArgs: params.args.slice(1),
+      };
+    }
+  }
+  return { userId: null, label: '', remainingArgs: [...params.args] };
 }
 
 function computeConsecutiveUtcDayStreak(sortedDescDates: string[]): {
@@ -359,7 +419,8 @@ export async function handleExtendedBotCommand(params: {
       case 'create':
       case 'list':
       case 'cancel':
-      case 'privacy':
+      case 'whispercancel':
+      case 'whisperprivacy':
       case 'lang':
       case 'whisper':
       case 'whisperstats':
@@ -819,6 +880,7 @@ export async function handleExtendedBotCommand(params: {
           chatId,
           userId: message.from?.id,
           username: message.from?.username,
+          senderChatId: message.sender_chat?.id,
         });
         if (!allowed) {
           replyText = '<b>Group Administrator Required</b>\nOnly group administrators can update group rules.';
@@ -834,6 +896,15 @@ export async function handleExtendedBotCommand(params: {
           break;
         }
         await updateGroupSettings(g.id, { rulesText: rawArgsText.slice(0, 3000) }, null);
+        await logModerationAction({
+          groupId: g.id,
+          telegramChatId: String(chatId),
+          action: 'setrules',
+          actorTelegramId: message.from?.id,
+          actorName: message.from?.first_name || 'Admin',
+          reason: 'Updated group rules',
+          telegramMessageId: message.message_id,
+        });
         replyText = `<b>Group Rules Updated</b>\nSaved rules for <b>${escapeHtml(g.title)}</b>. Members can view them anytime with <code>/rules</code>.`;
         break;
       }
@@ -856,66 +927,88 @@ export async function handleExtendedBotCommand(params: {
 
         const isLock = command === 'lock';
         const scope = (args[0] || 'all').toLowerCase();
-        const validScope = ['all', 'media', 'links', 'polls'].includes(scope) ? scope : 'all';
+        const supportedScopes = ['all', 'media', 'links', 'polls', 'stickers', 'forwards', 'photos', 'videos', 'bots'];
+        if (!supportedScopes.includes(scope)) {
+          replyText = `<b>Unsupported Lock Type</b>\nAvailable: <code>${supportedScopes.join('</code>, <code>')}</code>\nUse <code>/locktypes</code> to inspect current lock statuses.`;
+          break;
+        }
+        const validScope = scope;
 
-        const permissions = isLock
-          ? validScope === 'media'
-            ? {
-                can_send_messages: true,
-                can_send_photos: false,
-                can_send_videos: false,
-                can_send_documents: false,
-                can_send_audios: false,
-                can_send_video_notes: false,
-                can_send_voice_notes: false,
-                can_send_other_messages: false,
-              }
-            : validScope === 'links'
+        let tgRes: { ok: true } | { ok: false; error: string } = { ok: true };
+        if (['all', 'media', 'links', 'polls', 'stickers', 'photos', 'videos'].includes(validScope)) {
+          const permissions = isLock
+            ? validScope === 'media'
               ? {
                   can_send_messages: true,
-                  can_add_web_page_previews: false,
+                  can_send_photos: false,
+                  can_send_videos: false,
+                  can_send_documents: false,
+                  can_send_audios: false,
+                  can_send_video_notes: false,
+                  can_send_voice_notes: false,
+                  can_send_other_messages: false,
                 }
-              : validScope === 'polls'
-                ? {
-                    can_send_messages: true,
-                    can_send_polls: false,
-                  }
-                : {
-                    can_send_messages: false,
-                    can_send_photos: false,
-                    can_send_videos: false,
-                    can_send_documents: false,
-                    can_send_audios: false,
-                    can_send_polls: false,
-                    can_send_other_messages: false,
-                    can_add_web_page_previews: false,
-                  }
-          : {
-              can_send_messages: true,
-              can_send_audios: true,
-              can_send_documents: true,
-              can_send_photos: true,
-              can_send_videos: true,
-              can_send_video_notes: true,
-              can_send_voice_notes: true,
-              can_send_polls: true,
-              can_send_other_messages: true,
-              can_add_web_page_previews: true,
-              can_invite_users: true,
-            };
+              : validScope === 'photos'
+                ? { can_send_messages: true, can_send_photos: false }
+                : validScope === 'videos'
+                  ? { can_send_messages: true, can_send_videos: false, can_send_video_notes: false }
+                  : validScope === 'stickers'
+                    ? { can_send_messages: true, can_send_other_messages: false }
+                    : validScope === 'links'
+                      ? { can_send_messages: true, can_add_web_page_previews: false }
+                      : validScope === 'polls'
+                        ? { can_send_messages: true, can_send_polls: false }
+                        : {
+                            can_send_messages: false,
+                            can_send_photos: false,
+                            can_send_videos: false,
+                            can_send_documents: false,
+                            can_send_audios: false,
+                            can_send_polls: false,
+                            can_send_other_messages: false,
+                            can_add_web_page_previews: false,
+                          }
+            : {
+                can_send_messages: true,
+                can_send_audios: true,
+                can_send_documents: true,
+                can_send_photos: true,
+                can_send_videos: true,
+                can_send_video_notes: true,
+                can_send_voice_notes: true,
+                can_send_polls: true,
+                can_send_other_messages: true,
+                can_add_web_page_previews: true,
+                can_invite_users: true,
+              };
 
-        const tgRes = await setTelegramChatPermissions({ chatId, permissions });
-        if (!tgRes.ok) {
-          replyText = [
-            `<b>Unable to ${isLock ? 'Lock' : 'Unlock'} Group</b>`,
-            `Telegram API: <code>${escapeHtml(tgRes.error)}</code>`,
-            '<i>Ensure the bot is promoted to Administrator with Restrict Members permission.</i>',
-          ].join('\n');
-          break;
+          tgRes = await setTelegramChatPermissions({ chatId, permissions });
+          if (!tgRes.ok && validScope === 'all') {
+            replyText = [
+              `<b>Unable to ${isLock ? 'Lock' : 'Unlock'} Group</b>`,
+              `Telegram API: <code>${escapeHtml(tgRes.error)}</code>`,
+              '<i>Ensure the bot is promoted to Administrator with Restrict Members permission.</i>',
+            ].join('\n');
+            break;
+          }
         }
 
         const g = await ensureGroupRegistered(String(chatId));
         if (g) {
+          const currSettings = await getOrCreateGroupSettings(g.id);
+          const currentLocks = { ...(currSettings.locks || {}) };
+          if (validScope === 'all' && !isLock) {
+            for (const k of ['media', 'links', 'polls', 'stickers', 'forwards', 'photos', 'videos', 'bots']) {
+              currentLocks[k] = false;
+            }
+          } else {
+            currentLocks[validScope] = isLock;
+          }
+          await db
+            .update(groupSettings)
+            .set({ locks: currentLocks, updatedAt: new Date() })
+            .where(eq(groupSettings.groupId, g.id));
+
           await db
             .insert(groupLocks)
             .values({
@@ -935,11 +1028,20 @@ export async function handleExtendedBotCommand(params: {
                 updatedAt: new Date(),
               },
             });
+          await logModerationAction({
+            groupId: g.id,
+            telegramChatId: String(chatId),
+            action: isLock ? `lock:${validScope}` : `unlock:${validScope}`,
+            actorTelegramId: message.from?.id,
+            actorName: message.from?.first_name || 'Admin',
+            reason: isLock ? `Locked ${validScope}` : `Unlocked ${validScope}`,
+            telegramMessageId: message.message_id,
+          });
         }
 
         replyText = isLock
-          ? `🔒 <b>Group Locked (${escapeHtml(validScope.toUpperCase())})</b>\nNon-admin member sending permissions have been restricted via Telegram API. Use <code>/unlock</code> to restore.`
-          : '🔓 <b>Group Unlocked</b>\nStandard member chat permissions have been restored via Telegram API.';
+          ? `🔒 <b>Group Lock Enabled (${escapeHtml(validScope.toUpperCase())})</b>\nNon-admin messages matching <code>${escapeHtml(validScope)}</code> are now restricted &amp; enforced.${!tgRes.ok ? `\n<i>Note: Message enforcement active; Telegram permission API note: ${escapeHtml(tgRes.error)}</i>` : ''}\nUse <code>/unlock ${escapeHtml(validScope)}</code> to restore.`
+          : `🔓 <b>Group Lock Lifted (${escapeHtml(validScope.toUpperCase())})</b>\nStandard member permissions for <code>${escapeHtml(validScope)}</code> have been restored.`;
         break;
       }
 
@@ -959,28 +1061,32 @@ export async function handleExtendedBotCommand(params: {
           break;
         }
 
-        const repliedUser = message.reply_to_message?.from;
-        let targetUserId: number | null = repliedUser?.id ?? null;
-        let targetLabel = repliedUser
-          ? `${repliedUser.first_name || 'Member'}${repliedUser.username ? ` (@${repliedUser.username})` : ''}`
-          : '';
-        let remainingArgs = [...args];
-
-        if (!targetUserId && remainingArgs[0] && /^\d{4,20}$/.test(remainingArgs[0])) {
-          targetUserId = Number(remainingArgs[0]);
-          targetLabel = `User ${remainingArgs[0]}`;
-          remainingArgs = remainingArgs.slice(1);
-        }
+        const gMute = await ensureGroupRegistered(String(chatId)).catch(() => null);
+        const resolved = await resolveExtendedTargetUser({
+          chatId: String(chatId),
+          groupId: gMute?.id ?? null,
+          message,
+          args,
+        });
+        const targetUserId = resolved.userId;
+        const targetLabel = resolved.label;
+        const remainingArgs = resolved.remainingArgs;
 
         if (!targetUserId) {
           replyText =
             command === 'mute'
-              ? '<b>Usage:</b> Reply to a member with <code>/mute [10m|1h|1d] [reason]</code> or pass a numeric Telegram user ID.'
-              : '<b>Usage:</b> Reply to a member with <code>/unmute</code> or pass <code>/unmute &lt;user_id&gt;</code>.';
+              ? '<b>Usage:</b> Reply to a member with <code>/mute [10m|1h|1d] [reason]</code> or pass <code>/mute &lt;user_id|@username&gt; [duration]</code>.'
+              : '<b>Usage:</b> Reply to a member with <code>/unmute</code> or pass <code>/unmute &lt;user_id|@username&gt;</code>.';
           break;
         }
 
         if (command === 'mute') {
+          const targetIsAdmin = await isTelegramChatAdministrator(chatId, targetUserId).catch(() => ({ isAdmin: false }));
+          if (targetIsAdmin.isAdmin) {
+            replyText = '<b>Action Blocked</b>\nCannot mute a verified Group Administrator or Owner.';
+            break;
+          }
+
           const dur = parseMuteDurationSeconds(remainingArgs[0]);
           const reason = (dur.consumed ? remainingArgs.slice(1) : remainingArgs).join(' ').trim();
           const untilUnix = Math.floor(Date.now() / 1000) + dur.seconds;
@@ -1009,6 +1115,42 @@ export async function handleExtendedBotCommand(params: {
             ].join('\n');
             break;
           }
+
+          if (gMute) {
+            await db
+              .insert(groupMutes)
+              .values({
+                groupId: gMute.id,
+                telegramChatId: String(chatId),
+                telegramUserId: String(targetUserId),
+                firstName: targetLabel.slice(0, 120),
+                mutedByUserId: message.from?.id ? String(message.from.id) : null,
+                reason: (reason || `Muted for ${dur.label}`).slice(0, 300),
+                untilTimestamp: new Date(untilUnix * 1000),
+              })
+              .onConflictDoUpdate({
+                target: [groupMutes.groupId, groupMutes.telegramUserId],
+                set: {
+                  reason: (reason || `Muted for ${dur.label}`).slice(0, 300),
+                  mutedByUserId: message.from?.id ? String(message.from.id) : null,
+                  untilTimestamp: new Date(untilUnix * 1000),
+                  createdAt: new Date(),
+                },
+              })
+              .catch(() => {});
+          }
+
+          await logModerationAction({
+            groupId: gMute?.id ?? null,
+            telegramChatId: String(chatId),
+            action: 'mute',
+            targetTelegramId: targetUserId,
+            targetName: targetLabel,
+            actorTelegramId: message.from?.id,
+            actorName: message.from?.first_name || 'Admin',
+            reason: reason || `Muted for ${dur.label}`,
+            telegramMessageId: message.message_id,
+          });
 
           replyText = [
             `🔇 <b>Member Muted</b>`,
@@ -1042,6 +1184,25 @@ export async function handleExtendedBotCommand(params: {
             break;
           }
 
+          if (gMute) {
+            await db
+              .delete(groupMutes)
+              .where(and(eq(groupMutes.groupId, gMute.id), eq(groupMutes.telegramUserId, String(targetUserId))))
+              .catch(() => {});
+          }
+
+          await logModerationAction({
+            groupId: gMute?.id ?? null,
+            telegramChatId: String(chatId),
+            action: 'unmute',
+            targetTelegramId: targetUserId,
+            targetName: targetLabel,
+            actorTelegramId: message.from?.id,
+            actorName: message.from?.first_name || 'Admin',
+            reason: 'Permissions restored',
+            telegramMessageId: message.message_id,
+          });
+
           replyText = `🔊 <b>Member Unmuted</b>\n• Member: <b>${escapeHtml(targetLabel)}</b> (<code>${targetUserId}</code>)\nChat sending permissions restored.`;
         }
         break;
@@ -1067,21 +1228,24 @@ export async function handleExtendedBotCommand(params: {
           break;
         }
 
-        const repliedUser = message.reply_to_message?.from;
-        let targetId = repliedUser?.id ? String(repliedUser.id) : '';
-        let targetName = repliedUser
-          ? `${repliedUser.first_name || 'Member'}${repliedUser.username ? ` (@${repliedUser.username})` : ''}`
-          : '';
-        let reasonArgs = [...args];
-
-        if (!targetId && reasonArgs[0] && /^\d{4,20}$/.test(reasonArgs[0])) {
-          targetId = reasonArgs[0];
-          targetName = `User ${targetId}`;
-          reasonArgs = reasonArgs.slice(1);
-        }
+        const resolved = await resolveExtendedTargetUser({
+          chatId: String(chatId),
+          groupId: g.id,
+          message,
+          args,
+        });
+        const targetId = resolved.userId ? String(resolved.userId) : '';
+        const targetName = resolved.label;
+        const reasonArgs = resolved.remainingArgs;
 
         if (!targetId) {
-          replyText = '<b>Usage:</b> Reply to a member with <code>/warn [reason]</code> or pass <code>/warn &lt;user_id&gt; [reason]</code>.';
+          replyText = '<b>Usage:</b> Reply to a member with <code>/warn [reason]</code> or pass <code>/warn &lt;user_id|@username&gt; [reason]</code>.';
+          break;
+        }
+
+        const targetIsAdmin = await isTelegramChatAdministrator(chatId, Number(targetId)).catch(() => ({ isAdmin: false }));
+        if (targetIsAdmin.isAdmin) {
+          replyText = '<b>Action Blocked</b>\nCannot issue warnings to a verified Group Administrator or Owner.';
           break;
         }
 
@@ -1122,6 +1286,18 @@ export async function handleExtendedBotCommand(params: {
             : `\n⚠️ Reached 3 warnings (auto-mute skipped: ${escapeHtml(muteRes.error)}).`;
         }
 
+        await logModerationAction({
+          groupId: g.id,
+          telegramChatId: String(chatId),
+          action: warnCount >= 3 ? 'warn_automute' : 'warn',
+          targetTelegramId: targetId,
+          targetName,
+          actorTelegramId: message.from?.id,
+          actorName: message.from?.first_name || 'Admin',
+          reason: `${reason} (${warnCount}/3)`,
+          telegramMessageId: message.message_id,
+        });
+
         replyText = [
           `⚠️ <b>Warning Issued (${warnCount}/3)</b>`,
           `• Member: <b>${escapeHtml(targetName)}</b> (<code>${targetId}</code>)`,
@@ -1143,13 +1319,17 @@ export async function handleExtendedBotCommand(params: {
           replyText = '<b>Group Not Registered</b>';
           break;
         }
-        const targetId = message.reply_to_message?.from?.id
-          ? String(message.reply_to_message.from.id)
-          : args[0] && /^\d{4,20}$/.test(args[0])
-            ? args[0]
-            : message.from?.id
-              ? String(message.from.id)
-              : '';
+        const resolved = await resolveExtendedTargetUser({
+          chatId: String(chatId),
+          groupId: g.id,
+          message,
+          args,
+        });
+        const targetId = resolved.userId
+          ? String(resolved.userId)
+          : message.from?.id
+            ? String(message.from.id)
+            : '';
 
         const list = await db
           .select()
@@ -1222,6 +1402,18 @@ export async function handleExtendedBotCommand(params: {
             )
           )
           .returning({ id: groupWarnings.id });
+
+        await logModerationAction({
+          groupId: g.id,
+          telegramChatId: String(chatId),
+          action: 'resetwarns',
+          targetTelegramId: targetId,
+          targetName: `User ${targetId}`,
+          actorTelegramId: message.from?.id,
+          actorName: message.from?.first_name || 'Admin',
+          reason: `Cleared ${cleared.length} warning(s)`,
+          telegramMessageId: message.message_id,
+        });
 
         replyText = `✅ <b>Warnings Reset</b>\nCleared <b>${cleared.length}</b> active warning(s) for user <code>${escapeHtml(targetId)}</code>.`;
         break;

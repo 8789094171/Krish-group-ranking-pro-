@@ -13,7 +13,6 @@ import {
   autoDeleteQueue,
   autoDeleteRules,
   groups,
-  musicTracks,
   videoItems,
 } from '../db/schema.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
@@ -522,18 +521,10 @@ export function registerAutoDeleteRoutes(app: Express) {
     try {
       const mediaBase = path.resolve(process.cwd(), '.data', 'media');
       const [
-        [musicAgg],
         [videoAgg],
         [pendingAgg],
         broadcastBytes,
       ] = await Promise.all([
-        db
-          .select({
-            bytes: sql<number>`coalesce(sum(${musicTracks.fileSizeBytes}), 0)::bigint`,
-            cnt: sql<number>`count(*)::int`,
-          })
-          .from(musicTracks)
-          .where(eq(musicTracks.isActive, true)),
         db
           .select({
             bytes: sql<number>`coalesce(sum(${videoItems.fileSizeBytes}), 0)::bigint`,
@@ -549,10 +540,8 @@ export function registerAutoDeleteRoutes(app: Express) {
       ]);
 
       res.json({
-        musicBytes: Number(musicAgg?.bytes ?? 0),
         videoBytes: Number(videoAgg?.bytes ?? 0),
         broadcastBytes,
-        totalTrackCount: musicAgg?.cnt ?? 0,
         totalVideoCount: videoAgg?.cnt ?? 0,
         pendingAutoDeleteCount: pendingAgg?.cnt ?? 0,
       });

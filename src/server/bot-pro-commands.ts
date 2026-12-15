@@ -11,6 +11,7 @@ import {
   userGifts,
 } from '../db/schema.ts';
 import { escapeHtml, getPeriodKeysUtc } from './bot-leaderboard.ts';
+import { formatBotCard, resolveEmojiSlot } from './bot-reply-formatter.ts';
 import type { TelegramCallbackQuery } from './broadcast-commands.ts';
 import { getTelegramActorContext, isAuthorizedTelegramAdmin } from './broadcast.ts';
 import {
@@ -57,6 +58,10 @@ export const PRO_COMMAND_NAMES: ReadonlySet<string> = new Set([
   'hangman',
   'stophangman',
   'settings',
+  'today',
+  'week',
+  'overall',
+  'topmembers',
 ]);
 
 type GroupRow = typeof groups.$inferSelect;
@@ -407,16 +412,31 @@ export async function recordUserActivityPoints(params: {
 
 const PAGE_SIZE = 10;
 
-async function buildGroupRankingsView(group: GroupRow, pageInput: number): Promise<{
+async function buildGroupRankingsView(
+  group: GroupRow,
+  pageInput: number,
+  period: 'overall' | 'today' | 'week' = 'overall'
+): Promise<{
   text: string;
   replyMarkup: TelegramInlineKeyboardMarkup;
 }> {
   await ensureGroupUserStatsSynced(group.id);
 
+  const now = new Date();
+  const startOfTodayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const sevenDaysAgoUtc = new Date(now.getTime() - 7 * 86400_000);
+
+  const whereClause =
+    period === 'today'
+      ? and(eq(groupUserStats.groupId, group.id), gte(groupUserStats.lastActiveAt, startOfTodayUtc))
+      : period === 'week'
+      ? and(eq(groupUserStats.groupId, group.id), gte(groupUserStats.lastActiveAt, sevenDaysAgoUtc))
+      : eq(groupUserStats.groupId, group.id);
+
   const [countRow] = await db
     .select({ cnt: sql<number>`count(*)::int` })
     .from(groupUserStats)
-    .where(eq(groupUserStats.groupId, group.id));
+    .where(whereClause);
 
   const totalCount = countRow?.cnt ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
@@ -426,7 +446,7 @@ async function buildGroupRankingsView(group: GroupRow, pageInput: number): Promi
   const rows = await db
     .select()
     .from(groupUserStats)
-    .where(eq(groupUserStats.groupId, group.id))
+    .where(whereClause)
     .orderBy(
       desc(sql`(${groupUserStats.rankingPoints} + ${groupUserStats.gamePoints})`),
       desc(groupUserStats.messagesCount),
@@ -435,15 +455,18 @@ async function buildGroupRankingsView(group: GroupRow, pageInput: number): Promi
     .limit(PAGE_SIZE)
     .offset(offset);
 
+  const periodBadge =
+    period === 'today' ? "Today's Activity" : period === 'week' ? 'Weekly Activity' : 'Overall Leaderboard';
+
+  const starIcon = resolveEmojiSlot('star', '⭐');
   const lines: string[] = [
-    `🏆 <b>Group Rankings — ${escapeHtml(group.title)}</b>`,
-    `<i>Page ${page}/${totalPages} · ${totalCount} ranked active member${totalCount === 1 ? '' : 's'}</i>`,
+    `<i>Page ${page}/${totalPages} · ${totalCount} active member${totalCount === 1 ? '' : 's'}</i>`,
     '',
   ];
 
   if (rows.length === 0) {
     lines.push(
-      '<i>No active member points recorded in this group yet.</i>',
+      `<i>No member activity recorded for ${periodBadge.toLowerCase()} yet.</i>`,
       'Send messages or play <code>/hangman</code> in this group to climb the leaderboard!'
     );
   } else {
@@ -454,28 +477,39 @@ async function buildGroupRankingsView(group: GroupRow, pageInput: number): Promi
       const handle = row.username ? ` (@${escapeHtml(row.username)})` : '';
       lines.push(
         `${rankMedal(rank)} <b>${name}</b>${handle}\n` +
-          `    ⭐ <b>${totalPts.toLocaleString()}</b> pts (Chat: ${row.rankingPoints} · Game: ${row.gamePoints}) · 💬 ${row.messagesCount}`
+          `    ${starIcon} <b>${totalPts.toLocaleString()}</b> pts (Chat: ${row.rankingPoints} · Game: ${row.gamePoints}) · 💬 ${row.messagesCount}`
       );
     });
   }
 
   const navRow: Array<{ text: string; callback_data: string }> = [];
   if (page > 1) {
-    navRow.push({ text: '⬅️ Prev', callback_data: `rk:page:${group.id}:${page - 1}` });
+    navRow.push({ text: '⬅️ Prev', callback_data: `rk:period:${group.id}:${period}:${page - 1}` });
   }
-  navRow.push({ text: `🔄 ${page}/${totalPages}`, callback_data: `rk:page:${group.id}:${page}` });
+  navRow.push({ text: `🔄 ${page}/${totalPages}`, callback_data: `rk:period:${group.id}:${period}:${page}` });
   if (page < totalPages) {
-    navRow.push({ text: 'Next ➡️', callback_data: `rk:page:${group.id}:${page + 1}` });
+    navRow.push({ text: 'Next ➡️', callback_data: `rk:period:${group.id}:${period}:${page + 1}` });
   }
 
   return {
-    text: lines.join('\n'),
+    text: formatBotCard({
+      theme: 'ranking',
+      title: `${group.title} — ${periodBadge}`,
+      statusBadge: `PAGE ${page}/${totalPages}`,
+      lines,
+    }),
     replyMarkup: {
       inline_keyboard: [
         navRow,
         [
+          { text: period === 'overall' ? '• Overall •' : 'Overall', callback_data: `rk:period:${group.id}:overall:1` },
+          { text: period === 'today' ? '• Today •' : 'Today', callback_data: `rk:period:${group.id}:today:1` },
+          { text: period === 'week' ? '• Week •' : 'Week', callback_data: `rk:period:${group.id}:week:1` },
+        ],
+        [
           { text: '🎮 Game Points', callback_data: `tg:page:${group.id}:1` },
-          { text: '🌍 Global Users', callback_data: 'tu:page:1' },
+          { text: '🌍 Top Groups', callback_data: 'tgrp:page:1' },
+          { text: '👤 My Profile', callback_data: `rk:myprofile:${group.id}` },
         ],
       ],
     },
@@ -602,8 +636,8 @@ async function buildGlobalTopUsersView(pageInput: number): Promise<{
     .limit(PAGE_SIZE)
     .offset(offset);
 
+  const starIcon = resolveEmojiSlot('star', '⭐');
   const lines: string[] = [
-    '🌍 <b>Global Top Users Leaderboard</b>',
     `<i>Page ${page}/${totalPages} · ${totalCount.toLocaleString()} unique Telegram user${totalCount === 1 ? '' : 's'} (deduplicated)</i>`,
     '',
   ];
@@ -617,7 +651,7 @@ async function buildGlobalTopUsersView(pageInput: number): Promise<{
       const handle = row.username ? ` (@${escapeHtml(row.username)})` : '';
       lines.push(
         `${rankMedal(rank)} <b>${name}</b>${handle}\n` +
-          `    ⭐ <b>${row.totalPoints.toLocaleString()}</b> pts (Rank: ${row.totalRankingPoints} · Game: ${row.totalGamePoints}) · 👥 ${row.groupsCount} grp`
+          `    ${starIcon} <b>${row.totalPoints.toLocaleString()}</b> pts (Rank: ${row.totalRankingPoints} · Game: ${row.totalGamePoints}) · 👥 ${row.groupsCount} grp`
       );
     });
   }
@@ -632,7 +666,12 @@ async function buildGlobalTopUsersView(pageInput: number): Promise<{
   }
 
   return {
-    text: lines.join('\n'),
+    text: formatBotCard({
+      theme: 'ranking',
+      title: 'Global Top Users Leaderboard',
+      statusBadge: `PAGE ${page}/${totalPages}`,
+      lines,
+    }),
     replyMarkup: {
       inline_keyboard: [
         navRow,
@@ -664,8 +703,9 @@ async function buildGlobalTopGroupsView(pageInput: number): Promise<{
     .limit(PAGE_SIZE)
     .offset(offset);
 
+  const starIcon = resolveEmojiSlot('star', '⭐');
+  const boltIcon = resolveEmojiSlot('bolt', '⚡');
   const lines: string[] = [
-    '🌐 <b>Global Top Groups Leaderboard</b>',
     `<i>Page ${page}/${totalPages} · ${totalCount.toLocaleString()} verified active group${totalCount === 1 ? '' : 's'}</i>`,
     '',
   ];
@@ -678,7 +718,7 @@ async function buildGlobalTopGroupsView(pageInput: number): Promise<{
       const handle = g.username ? ` (@${escapeHtml(g.username)})` : '';
       lines.push(
         `${rankMedal(rank)} <b>${escapeHtml(g.title)}</b>${handle}\n` +
-          `    ⭐ <b>${Number(g.allTimeScore).toFixed(1)}</b> pts · 👥 ${g.memberCount.toLocaleString()} members · ⚡ ${g.totalVerifiedEvents.toLocaleString()} events · Lv.${g.level}`
+          `    ${starIcon} <b>${Number(g.allTimeScore).toFixed(1)}</b> pts · 👥 ${g.memberCount.toLocaleString()} members · ${boltIcon} ${g.totalVerifiedEvents.toLocaleString()} events · Lv.${g.level}`
       );
     });
   }
@@ -693,7 +733,12 @@ async function buildGlobalTopGroupsView(pageInput: number): Promise<{
   }
 
   return {
-    text: lines.join('\n'),
+    text: formatBotCard({
+      theme: 'ranking',
+      title: 'Global Top Groups Leaderboard',
+      statusBadge: `PAGE ${page}/${totalPages}`,
+      lines,
+    }),
     replyMarkup: {
       inline_keyboard: [
         navRow,
@@ -886,17 +931,19 @@ async function buildGroupSettingsPanel(
   }
 
   return {
-    text: [
-      `⚙️ <b>Group Settings — ${title}</b>`,
-      '',
-      `• 🏆 Ranking: <b>${settings.rankingEnabled ? 'ON' : 'OFF'}</b> (+${settings.pointsPerMessage} pts/msg)`,
-      `• 🎮 Games: <b>${settings.gamesEnabled ? 'ON' : 'OFF'}</b> (+${settings.gameRewardPoints} pts/win)`,
-      `• 👋 Welcome / Goodbye: <b>${settings.welcomeEnabled ? 'ON' : 'OFF'}</b> / <b>${settings.goodbyeEnabled ? 'ON' : 'OFF'}</b>`,
-      `• 🛡️ Anti-Spam / Anti-Flood: <b>${settings.antiSpamEnabled ? 'ON' : 'OFF'}</b> / <b>${settings.antiFloodEnabled ? 'ON' : 'OFF'}</b>`,
-      `• 🔒 Admin-Only Game Control: <b>${settings.adminOnlyGames ? 'ON' : 'OFF'}</b>`,
-      '',
-      '<i>Select a category below to manage this group’s settings (Group Admins only).</i>',
-    ].join('\n'),
+    text: formatBotCard({
+      theme: 'settings',
+      title: `Group Settings — ${group.title}`,
+      statusBadge: 'ADMIN PANEL',
+      lines: [
+        `${resolveEmojiSlot('trophy', '🏆')} Ranking: <b>${settings.rankingEnabled ? 'ON' : 'OFF'}</b> (+${settings.pointsPerMessage} pts/msg)`,
+        `🎮 Games: <b>${settings.gamesEnabled ? 'ON' : 'OFF'}</b> (+${settings.gameRewardPoints} pts/win)`,
+        `👋 Welcome / Goodbye: <b>${settings.welcomeEnabled ? 'ON' : 'OFF'}</b> / <b>${settings.goodbyeEnabled ? 'ON' : 'OFF'}</b>`,
+        `${resolveEmojiSlot('shield', '🛡️')} Anti-Spam / Anti-Flood: <b>${settings.antiSpamEnabled ? 'ON' : 'OFF'}</b> / <b>${settings.antiFloodEnabled ? 'ON' : 'OFF'}</b>`,
+        `🔒 Admin-Only Game Control: <b>${settings.adminOnlyGames ? 'ON' : 'OFF'}</b>`,
+      ],
+      footer: 'Select a category below to manage this group’s settings (Group Admins only).',
+    }),
     replyMarkup: {
       inline_keyboard: [
         [
@@ -1465,9 +1512,13 @@ export async function handleProBotCommand(params: {
   try {
     switch (command) {
       // ----------------------------------------------------------
-      // 1. /rankings — View the group leaderboard (Paginated)
+      // 1. /rankings /topmembers /today /week /overall — View the group leaderboard (Paginated)
       // ----------------------------------------------------------
-      case 'rankings': {
+      case 'rankings':
+      case 'topmembers':
+      case 'today':
+      case 'week':
+      case 'overall': {
         const targetGroup = await resolveTargetGroup({
           query: rawArgsText,
           chat,
@@ -1479,7 +1530,9 @@ export async function handleProBotCommand(params: {
             : '🏆 <b>Group Rankings</b>\n\nRun <code>/rankings</code> inside a Telegram group, or specify a group: <code>/rankings @groupusername</code>.';
           break;
         }
-        const view = await buildGroupRankingsView(targetGroup, 1);
+        const period: 'overall' | 'today' | 'week' =
+          command === 'today' ? 'today' : command === 'week' ? 'week' : 'overall';
+        const view = await buildGroupRankingsView(targetGroup, 1, period);
         replyText = view.text;
         replyMarkup = view.replyMarkup;
         break;
@@ -1629,16 +1682,14 @@ export async function handleProBotCommand(params: {
         }
 
         const lines: string[] = [
-          `👤 <b>User Profile — ${escapeHtml(displayName)}</b>`,
-          '',
-          `• <b>Name:</b> ${escapeHtml(displayName)}${fromUser.username ? ` (@${escapeHtml(fromUser.username)})` : ''}`,
-          `• <b>Telegram ID:</b> <code>${tgUserId}</code>`,
-          `• <b>Global Rank:</b> <b>${globalRankLabel}</b>`,
+          `<b>Name:</b> ${escapeHtml(displayName)}${fromUser.username ? ` (@${escapeHtml(fromUser.username)})` : ''}`,
+          `<b>Telegram ID:</b> <code>${tgUserId}</code>`,
+          `<b>Global Rank:</b> <b>${globalRankLabel}</b>`,
         ];
 
         if (currentGroup) {
           lines.push(
-            `• <b>Group Rank (${escapeHtml(currentGroup.title)}):</b> <b>${
+            `<b>Group Rank (${escapeHtml(currentGroup.title)}):</b> <b>${
               currentGroupRank ? `#${currentGroupRank}` : 'Unranked'
             }</b> (${currentGroupPoints.toLocaleString()} pts)`
           );
@@ -1646,7 +1697,7 @@ export async function handleProBotCommand(params: {
 
         lines.push(
           '',
-          '<b>📊 Points &amp; Game Statistics</b>',
+          `${resolveEmojiSlot('chart', '📊')} <b>Points &amp; Game Statistics</b>`,
           `• Total Points: <b>${totalPoints.toLocaleString()}</b> (Ranking: ${totalRankingPoints.toLocaleString()} · Game: ${totalGamePoints.toLocaleString()})`,
           `• Game Points: <b>${totalGamePoints.toLocaleString()}</b>`,
           `• Games Played: <b>${totalGamesPlayed}</b> (Wins: <b>${totalGamesWon}</b> · Losses: <b>${totalGamesLost}</b>)`,
@@ -1682,7 +1733,12 @@ export async function handleProBotCommand(params: {
           );
         }
 
-        replyText = lines.join('\n');
+        replyText = formatBotCard({
+          theme: 'ranking',
+          title: `User Profile — ${displayName}`,
+          statusBadge: globalRankLabel,
+          lines,
+        });
         break;
       }
 
@@ -2235,11 +2291,14 @@ export async function handleProCommandCallbackQuery(
   }
 
   try {
-    // 1. /rankings pagination: rk:page:<groupId>:<page>
-    if (data.startsWith('rk:page:')) {
+    // 1. /rankings pagination & period switching: rk:page:<groupId>:<page> or rk:period:<groupId>:<period>:<page>
+    if (data.startsWith('rk:page:') || data.startsWith('rk:period:')) {
       const parts = data.split(':');
       const groupId = Number(parts[2]);
-      const page = Number(parts[3]) || 1;
+      const periodRaw = data.startsWith('rk:period:') ? parts[3] : 'overall';
+      const period: 'overall' | 'today' | 'week' =
+        periodRaw === 'today' ? 'today' : periodRaw === 'week' ? 'week' : 'overall';
+      const page = Number(data.startsWith('rk:period:') ? parts[4] : parts[3]) || 1;
       const [group] = await db.select().from(groups).where(eq(groups.id, groupId)).limit(1);
       if (!group) {
         await answerTelegramCallbackQuery(callback.id, 'Group not found.', true);
@@ -2253,7 +2312,7 @@ export async function handleProCommandCallbackQuery(
         await answerTelegramCallbackQuery(callback.id, 'This leaderboard belongs to another group.', true);
         return { handled: true, reason: 'rk_cross_group_denied' };
       }
-      const view = await buildGroupRankingsView(group, page);
+      const view = await buildGroupRankingsView(group, page, period);
       await editTelegramMessageText({
         chatId,
         messageId,
@@ -2261,8 +2320,60 @@ export async function handleProCommandCallbackQuery(
         parseMode: 'HTML',
         replyMarkup: view.replyMarkup,
       });
-      await answerTelegramCallbackQuery(callback.id, `Rankings · Page ${page}`);
-      return { handled: true, reason: `rk_page:${page}` };
+      await answerTelegramCallbackQuery(callback.id, `${period.toUpperCase()} · Page ${page}`);
+      return { handled: true, reason: `rk_${period}:${page}` };
+    }
+
+    if (data.startsWith('rk:myprofile:')) {
+      const groupId = Number(data.split(':')[2]);
+      const tgUserId = String(callback.from.id);
+      const displayName = formatDisplayName(
+        callback.from.first_name,
+        undefined,
+        callback.from.username,
+        tgUserId
+      );
+      const [meInGroup] = Number.isInteger(groupId)
+        ? await db
+            .select()
+            .from(groupUserStats)
+            .where(and(eq(groupUserStats.groupId, groupId), eq(groupUserStats.telegramUserId, tgUserId)))
+            .limit(1)
+        : [];
+      const [agg] = await db
+        .select({
+          totalRankingPoints: sql<number>`coalesce(sum(${groupUserStats.rankingPoints}), 0)::int`,
+          totalGamePoints: sql<number>`coalesce(sum(${groupUserStats.gamePoints}), 0)::int`,
+          totalMessages: sql<number>`coalesce(sum(${groupUserStats.messagesCount}), 0)::int`,
+          groupsActive: sql<number>`count(distinct ${groupUserStats.groupId})::int`,
+        })
+        .from(groupUserStats)
+        .where(eq(groupUserStats.telegramUserId, tgUserId));
+
+      const pts = meInGroup ? meInGroup.rankingPoints + meInGroup.gamePoints : 0;
+      const globalPts = (agg?.totalRankingPoints ?? 0) + (agg?.totalGamePoints ?? 0);
+      await editTelegramMessageText({
+        chatId,
+        messageId,
+        parseMode: 'HTML',
+        text: [
+          `👤 <b>My Ranking Profile — ${escapeHtml(displayName)}</b>`,
+          '',
+          `• Group Points: <b>${pts.toLocaleString()}</b> (${meInGroup?.messagesCount ?? 0} msgs)`,
+          `• Global Points: <b>${globalPts.toLocaleString()}</b> across <b>${agg?.groupsActive ?? 0}</b> group(s)`,
+          `• Total Messages: <b>${(agg?.totalMessages ?? 0).toLocaleString()}</b>`,
+        ].join('\n'),
+        replyMarkup: {
+          inline_keyboard: [
+            [
+              { text: '⬅️ Back to Leaderboard', callback_data: `rk:period:${groupId}:overall:1` },
+              { text: '🌐 Global Users', callback_data: 'tu:page:1' },
+            ],
+          ],
+        },
+      });
+      await answerTelegramCallbackQuery(callback.id, 'Profile loaded');
+      return { handled: true, reason: 'rk_myprofile' };
     }
 
     // 2. /topgame pagination: tg:page:<groupId>:<page>

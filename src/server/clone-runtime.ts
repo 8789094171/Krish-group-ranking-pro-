@@ -313,9 +313,6 @@ export async function syncCloneCommandMenusRaw(
 }> {
   const filterByModules = (cmds: Array<{ command: string; description: string }>) =>
     cmds.filter((c) => {
-      if (!enabledModules.music && ['play', 'pause', 'resume', 'skip', 'stop', 'queue', 'nowplaying', 'volume', 'musichelp'].includes(c.command)) {
-        return false;
-      }
       if (!enabledModules.ranking && ['rank', 'myrank', 'top', 'top10', 'top20', 'top50', 'top100', 'leaderboard', 'dailytop', 'weeklytop', 'monthlytop'].includes(c.command)) {
         return false;
       }
@@ -452,6 +449,7 @@ async function acquireCloneAdvisoryLock(botId: number): Promise<PoolClient | nul
   let client: PoolClient | null = null;
   try {
     client = await pool.connect();
+    client.setMaxListeners(30);
     const res = await client.query<{ locked: boolean }>(
       'SELECT pg_try_advisory_lock($1) AS locked',
       [CLONE_LOCK_BASE + botId]

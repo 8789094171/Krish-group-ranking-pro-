@@ -2,6 +2,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   groupKeywords,
+  groupLogConfig,
   groupMessagePolicies,
   groupSettings,
   groupWarnings,
@@ -9,7 +10,13 @@ import {
   moderationLogs,
   retainedMessages,
 } from '../db/schema.ts';
+import { getActiveBotContext } from './bot-context.ts';
 import { containsBlockedLink, escapeHtmlSafe, matchesSafeKeyword } from './message-retention-utils.ts';
+import {
+  evaluateMessageLinkPolicy,
+  getGroupProtectionConfig,
+} from './advanced-protection-system.ts';
+import { isUserApprovedInGroup } from './group-approval-system.ts';
 import { isMemberAllFree } from './free-permissions.ts';
 import { getOrCreateGroupSettings } from './platform.ts';
 import {
@@ -266,6 +273,42 @@ export async function logModerationAction(params: {
       details: params.details ?? null,
       createdAt: new Date(),
     });
+
+    // Forward moderation logs to the group's configured log channel (/setlog)
+    if (
+      params.action !== 'log_channel_disabled' &&
+      params.action !== 'policy_updated' &&
+      !getActiveBotContext()?.dryRunCapture
+    ) {
+      const [logCfg] = await db
+        .select()
+        .from(groupLogConfig)
+        .where(eq(groupLogConfig.telegramChatId, params.telegramChatId))
+        .limit(1);
+      if (logCfg?.isEnabled && logCfg.logChatId) {
+        const lines = [
+          `╭━━━〔 ✧ <b>MODERATION LOG</b> ✧ 〕━━━╮`,
+          `│`,
+          `│ ⚡ <b>Action:</b> <code>${escapeHtmlSafe(params.action)}</code>`,
+          `│ 🏷️ <b>Source Chat:</b> <code>${escapeHtmlSafe(params.telegramChatId)}</code>`,
+          `│ 🛡️ <b>Moderator:</b> ${escapeHtmlSafe(params.actorName || 'System')}`,
+          ...(params.targetName || params.targetTelegramId
+            ? [
+                `│ 👤 <b>Target:</b> ${escapeHtmlSafe(params.targetName || 'User')}${params.targetTelegramId ? ` (<code>${escapeHtmlSafe(String(params.targetTelegramId))}</code>)` : ''}`,
+              ]
+            : []),
+          ...(params.reason ? [`│ 📝 <b>Reason:</b> ${escapeHtmlSafe(params.reason.slice(0, 320))}`] : []),
+          `│`,
+          `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`,
+          `୨୧ ♡ ✧ ꒰ Krish Admin Log Channel ꒱ ʚɞ`,
+        ];
+        void sendTelegramMessage({
+          chatId: logCfg.logChatId,
+          parseMode: 'HTML',
+          text: lines.join('\n'),
+        }).catch(() => {});
+      }
+    }
   } catch (err) {
     console.warn('[ModerationLogs] Failed to record moderation log:', err);
   }
@@ -396,14 +439,20 @@ export async function enforceAdvancedAutoModeration(params: {
   chatId: string;
   messageId: number;
   fromUser: { id: number; first_name?: string; username?: string };
+  senderChatId?: number | string;
   text: string;
 }): Promise<{ blocked: boolean; reason?: string; isAdmin?: boolean }> {
-  const policy = await getOrCreateGroupMessagePolicy(params.group.id, params.chatId);
+  const [policy, protectionCfg] = await Promise.all([
+    getOrCreateGroupMessagePolicy(params.group.id, params.chatId),
+    getGroupProtectionConfig(params.chatId),
+  ]);
   const text = params.text.trim();
-  const hasLink = containsBlockedLink(text);
   const keywords = await getCachedGroupKeywords(params.group.id);
 
-  const badwords = keywords.filter((k) => k.kind === 'badword');
+  const badwords =
+    protectionCfg.protectionEnabled && protectionCfg.badwordsEnabled
+      ? keywords.filter((k) => k.kind === 'badword')
+      : [];
   const autoReplies = keywords.filter((k) => k.kind === 'keyword' || k.kind === 'autoresp');
 
   let matchedBadword: typeof groupKeywords.$inferSelect | null = null;
@@ -416,8 +465,17 @@ export async function enforceAdvancedAutoModeration(params: {
     }
   }
 
+  const linkEval = protectionCfg.protectionEnabled
+    ? evaluateMessageLinkPolicy({
+        text,
+        antiLinkEnabled: Boolean(policy.cleanLinks || policy.antiLinkEnabled),
+        allowedDomains: protectionCfg.allowedDomains,
+        blockedDomains: protectionCfg.blockedDomains,
+      })
+    : { blocked: false, reason: null };
+
   let hasBioLink = false;
-  if (policy.cleanBio) {
+  if (protectionCfg.protectionEnabled && policy.cleanBio) {
     const cacheKey = String(params.fromUser.id);
     const cached = bioCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
@@ -438,11 +496,14 @@ export async function enforceAdvancedAutoModeration(params: {
     }
   }
 
-  const candidateViolation =
-    policy.messagesLocked
+  const candidateViolation = !protectionCfg.protectionEnabled
+    ? null
+    : policy.messagesLocked
       ? 'messages_locked'
-      : (policy.cleanLinks || policy.antiLinkEnabled) && hasLink
-        ? 'clean_links'
+      : linkEval.blocked
+        ? linkEval.reason === 'blocked_domain'
+          ? 'blocked_domain'
+          : 'clean_links'
         : matchedBadword
           ? 'badword_filter'
           : hasBioLink
@@ -452,10 +513,17 @@ export async function enforceAdvancedAutoModeration(params: {
   let isSenderAdmin: boolean | undefined;
 
   if (candidateViolation) {
-    const adminCheck = await isTelegramChatAdministrator(params.chatId, params.fromUser.id);
-    isSenderAdmin = adminCheck.isAdmin;
-    const free = await isMemberAllFree(params.group.id, params.fromUser.id);
-    const exempt = free || (policy.protectAdmins && adminCheck.isAdmin);
+    const isAnonAdmin =
+      params.fromUser.id === 1087968824 &&
+      params.senderChatId !== undefined &&
+      String(params.senderChatId) === String(params.chatId);
+    const [adminCheck, free, trusted] = await Promise.all([
+      isTelegramChatAdministrator(params.chatId, params.fromUser.id),
+      isMemberAllFree(params.group.id, params.fromUser.id),
+      isUserApprovedInGroup(params.chatId, params.fromUser.id),
+    ]);
+    isSenderAdmin = isAnonAdmin || adminCheck.isAdmin;
+    const exempt = isAnonAdmin || free || trusted || (policy.protectAdmins && adminCheck.isAdmin);
 
     if (!exempt) {
       if (params.group.canDeleteMessages && params.messageId) {
@@ -463,7 +531,7 @@ export async function enforceAdvancedAutoModeration(params: {
         await markRetainedMessageDeleted(params.chatId, params.messageId);
       }
 
-      if (candidateViolation === 'badword_filter' && matchedBadword) {
+      if (candidateViolation === 'badword_filter' && matchedBadword && protectionCfg.automodEnabled) {
         await db
           .update(groupKeywords)
           .set({ matchCount: sql`${groupKeywords.matchCount} + 1`, updatedAt: new Date() })
@@ -486,12 +554,31 @@ export async function enforceAdvancedAutoModeration(params: {
               createdAt: new Date(),
             })
             .catch(() => {});
+
+          const [warnAgg] = await db
+            .select({ cnt: sql<number>`count(*)::int` })
+            .from(groupWarnings)
+            .where(
+              and(
+                eq(groupWarnings.groupId, params.group.id),
+                eq(groupWarnings.targetTelegramUserId, String(params.fromUser.id)),
+                eq(groupWarnings.isActive, true)
+              )
+            );
+          if ((warnAgg?.cnt ?? 0) >= protectionCfg.automodWarnLimit && params.group.canRestrictMembers) {
+            await restrictTelegramChatMember({
+              chatId: params.chatId,
+              userId: params.fromUser.id,
+              permissions: { can_send_messages: false },
+              untilDateUnix: Math.floor(Date.now() / 1000) + protectionCfg.automodMuteMinutes * 60,
+            }).catch(() => {});
+          }
         } else if (action === 'mute' && params.group.canRestrictMembers) {
           await restrictTelegramChatMember({
             chatId: params.chatId,
             userId: params.fromUser.id,
             permissions: { can_send_messages: false },
-            untilDateUnix: Math.floor(Date.now() / 1000) + 3600,
+            untilDateUnix: Math.floor(Date.now() / 1000) + protectionCfg.automodMuteMinutes * 60,
           }).catch(() => {});
         }
       }
@@ -509,7 +596,9 @@ export async function enforceAdvancedAutoModeration(params: {
               ? 'Sender Telegram bio contains a prohibited link'
               : candidateViolation === 'messages_locked'
                 ? 'Messages are currently locked in this group'
-                : 'Blocked link detected in message',
+                : candidateViolation === 'blocked_domain'
+                  ? `Blocked domain link (${linkEval.matchedDomain || 'link'}) detected`
+                  : 'Blocked link detected in message',
         telegramMessageId: params.messageId,
       });
 

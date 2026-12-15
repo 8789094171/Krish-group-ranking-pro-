@@ -61,7 +61,6 @@ const MODULE_LABELS: Array<{ key: keyof CloneEnabledModulesConfig; label: string
   { key: 'ranking', label: 'Ranking & Leaderboard', desc: '/rank, /leaderboard, /top' },
   { key: 'groupManagement', label: 'Group Management', desc: 'Welcome, moderation, rules' },
   { key: 'broadcast', label: 'Isolated Broadcast', desc: 'Clone-scoped group/channel casts' },
-  { key: 'music', label: 'Music Commands', desc: 'Voice chat commands (when worker ready)' },
   { key: 'analytics', label: 'Reports & Analytics', desc: 'Stats, exports, growth reports' },
   { key: 'rewards', label: 'XP & Achievements', desc: 'Trophies, badges, streaks' },
 ];

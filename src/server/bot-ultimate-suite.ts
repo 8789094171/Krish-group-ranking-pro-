@@ -10,6 +10,7 @@ import {
   groupSettings,
   groupUserStats,
   groupWarnings,
+  moderationLogs,
   tgGroupEvents,
   tgGroupSecurityConfig,
   tgPlayableGames,
@@ -26,11 +27,13 @@ import {
   deleteTelegramMessage,
   editTelegramMessageText,
   getTelegramChatAdministrators,
+  isPermanentTelegramSendError,
   isTelegramChatAdministrator,
   sendTelegramDocumentBuffer,
   sendTelegramMessage,
   verifyAndFetchTelegramGroup,
 } from './telegram.ts';
+import { executeScheduledQuizTask } from './advanced-quiz-system.ts';
 import { isAuthorizedTelegramAdmin } from './broadcast';
 import { isBotOwner } from './group-removal-system';
 import { handleCleanCommand } from './group-cleaner';
@@ -41,7 +44,15 @@ import {
   goldHeader,
 } from './bot-ultimate-economy';
 import { createFeatureRequest } from './updates';
-import { extractTranslateTargetAndText, translateTextSmart } from './translate-helper.ts';
+import {
+  buildTranslationTargetKeyboard,
+  extractTranslateTargetAndText,
+  formatKawaiiTranslationError,
+  formatKawaiiTranslationMessage,
+  translateTextSmart,
+} from './translate-helper.ts';
+import { trackChallengeActivity } from './challenge-system.ts';
+import { checkPassiveAchievementsOnMessage } from './community-upgrade-system.ts';
 
 export interface UltimateSuiteResult {
   handled: boolean;
@@ -66,6 +77,8 @@ export const ULTIMATE_SUITE_COMMAND_NAMES = new Set<string>([
   'code',
   'caption',
   'story',
+  'explain',
+  'rewrite',
   // Group Admin & Security (15)
   'members',
   'slowmode',
@@ -91,8 +104,6 @@ export const ULTIMATE_SUITE_COMMAND_NAMES = new Set<string>([
   'giveaway',
   'participants',
   'pollgame',
-  'challenge',
-  'dailychallenge',
   'poll',
   'vote',
   'suggestions',
@@ -275,8 +286,16 @@ async function runGeminiPrompt(
 async function verifyGroupAdminOrOwner(
   chatId: string | number,
   userId: number,
-  username?: string
+  username?: string,
+  senderChatId?: number | string
 ): Promise<boolean> {
+  if (
+    userId === 1087968824 &&
+    senderChatId !== undefined &&
+    String(senderChatId) === String(chatId)
+  ) {
+    return true;
+  }
   if (await isBotOwner(userId, username)) return true;
   const plat = await isAuthorizedTelegramAdmin(userId, username);
   if (plat.authorized) return true;
@@ -454,22 +473,61 @@ export async function handleUltimateSuiteCommand(params: {
       // ============================================================
       // 1. REAL GEMINI AI ASSISTANT COMMANDS (9)
       // ============================================================
+      case 'translate': {
+        const quoted = message.reply_to_message?.text || message.reply_to_message?.caption || '';
+        const parsedTr = extractTranslateTargetAndText({
+          args: rawArgsText.trim() ? rawArgsText.trim().split(/\s+/) : [],
+          rawArgsText,
+          replyText: quoted,
+        });
+
+        if (!parsedTr.sourceText) {
+          replyText = `${goldHeader('KRISH TRANSLATE', 'Auto-Detect & Multi-Language')}\n\n💡 <b>Usage:</b> <code>/translate hindi Hello everyone, welcome!</code>\nOr reply to any message with <code>/translate en</code> or <code>/translate</code>.`;
+          break;
+        }
+
+        const trRes = await translateTextSmart({
+          sourceText: parsedTr.sourceText,
+          targetLang: parsedTr.targetLang,
+          explicitLang: parsedTr.explicitLang,
+        });
+
+        if (!trRes.ok || !trRes.translated) {
+          replyText = formatKawaiiTranslationError(
+            trRes.error || 'Translation provider could not process the request.'
+          );
+          break;
+        }
+
+        replyText = formatKawaiiTranslationMessage({
+          originalText: parsedTr.sourceText,
+          translatedText: trRes.translated,
+          detectedSourceLang: trRes.detectedSourceLang,
+          targetLang: trRes.targetLang,
+        });
+        replyMarkup = buildTranslationTargetKeyboard({
+          sourceText: parsedTr.sourceText,
+          currentTargetLang: trRes.targetLang,
+        });
+        break;
+      }
+
       case 'chat':
-      case 'translate':
       case 'summarize':
       case 'grammar':
       case 'define':
       case 'wiki':
       case 'code':
       case 'caption':
-      case 'story': {
+      case 'story':
+      case 'explain':
+      case 'rewrite': {
         const quoted = message.reply_to_message?.text || message.reply_to_message?.caption || '';
         const input = rawArgsText.trim() || quoted.trim();
 
         if (!input) {
           const hints: Record<string, string> = {
             chat: '<code>/chat How do I grow my Telegram community?</code>',
-            translate: '<code>/translate Hindi Hello everyone, welcome!</code> (or reply to a message)',
             summarize: '<code>/summarize &lt;long text&gt;</code> (or reply to a message)',
             grammar: '<code>/grammar I has went to market yesterday</code>',
             define: '<code>/define algorithm</code>',
@@ -477,6 +535,8 @@ export async function handleUltimateSuiteCommand(params: {
             code: '<code>/code Python function to sort a list of dicts</code>',
             caption: '<code>/caption Royal gold sunset in Dubai</code>',
             story: '<code>/story A brave knight in a neon cyber city</code>',
+            explain: '<code>/explain how group XP ranking works</code> (or reply to a message)',
+            rewrite: '<code>/rewrite welcome new members to our chat</code> (or reply to a message)',
           };
           replyText = `${goldHeader(`AI ${command.toUpperCase()}`, 'Powered by live Gemini AI')}\n\n💡 <b>Usage:</b> ${hints[command]}`;
           break;
@@ -484,7 +544,6 @@ export async function handleUltimateSuiteCommand(params: {
 
         const systemPrompts: Record<string, string> = {
           chat: 'You are a concise, helpful, intelligent assistant inside a Telegram group. Reply cleanly in plain text without heavy markdown.',
-          translate: 'Translate the user text accurately. If the first word is a target language (e.g. Hindi, Spanish, English), translate into that language; otherwise translate to English. Return only the translation and a brief note.',
           summarize: 'Summarize the following text into 3-5 clear, concise bullet points.',
           grammar: 'Fix all grammar, spelling, and clarity issues in the user text. Return the corrected version followed by 1-2 brief notes on key fixes.',
           define: 'Provide a crisp dictionary-style definition, part of speech, and one example sentence for the given word or term.',
@@ -492,33 +551,12 @@ export async function handleUltimateSuiteCommand(params: {
           code: 'Write clean, working, well-commented code answering the user programming request. Keep explanations brief.',
           caption: 'Write 3 catchy, high-engagement social media / Telegram captions with relevant hashtags for the given topic.',
           story: 'Write an engaging, creative short story (2-3 crisp paragraphs) based on the user prompt.',
+          explain: 'Explain the given concept, term, or message in simple, beginner-friendly plain language with 1 concise example.',
+          rewrite: 'Rewrite the provided text so it is clearer, polished, natural, and well-structured while keeping the original meaning.',
         };
 
         const aiRes = await runGeminiPrompt(senderId, systemPrompts[command], input);
         if (!aiRes.ok) {
-          if (command === 'translate') {
-            const parsedTr = extractTranslateTargetAndText({
-              args: rawArgsText.trim() ? rawArgsText.trim().split(/\s+/) : [],
-              rawArgsText,
-              replyText: quoted,
-            });
-            const fallbackTr = await translateTextSmart({
-              sourceText: parsedTr.sourceText || input,
-              targetLang: parsedTr.targetLang,
-              explicitLang: parsedTr.explicitLang,
-            });
-            if (fallbackTr.ok && fallbackTr.translated) {
-              replyText = [
-                goldHeader(
-                  `TRANSLATE (${fallbackTr.targetLang.toUpperCase()})`,
-                  `Requested by ${senderName}`
-                ),
-                '',
-                escapeHtml(fallbackTr.translated),
-              ].join('\n');
-              break;
-            }
-          }
           replyText = `${goldHeader(`AI ${command.toUpperCase()}`)}\n\n⚠️ ${escapeHtml(aiRes.error)}`;
         } else {
           replyText = [
@@ -809,35 +847,59 @@ export async function handleUltimateSuiteCommand(params: {
       }
 
       case 'adminlog': {
-        if (isGroup && !(await verifyGroupAdminOrOwner(chatId, from.id, from.username))) {
+        if (
+          isGroup &&
+          !(await verifyGroupAdminOrOwner(
+            chatId,
+            from.id,
+            from.username,
+            message.sender_chat?.id
+          ))
+        ) {
           replyText = '⛔ Only administrators can view <code>/adminlog</code>.';
           break;
         }
-        const logs = await db
-          .select()
-          .from(auditLogs)
-          .orderBy(desc(auditLogs.createdAt))
-          .limit(10);
-        const lines = [goldHeader('ADMIN AUDIT LOG', 'Last 10 recorded system/admin actions'), ''];
-        if (logs.length === 0) {
-          lines.push('<i>No audit log entries recorded yet.</i>');
-        } else {
-          for (const l of logs) {
+        const [modLogs, sysLogs] = await Promise.all([
+          isGroup
+            ? db
+                .select()
+                .from(moderationLogs)
+                .where(eq(moderationLogs.telegramChatId, chatId))
+                .orderBy(desc(moderationLogs.createdAt))
+                .limit(10)
+            : Promise.resolve([]),
+          db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(5),
+        ]);
+        const lines = [goldHeader('ADMIN & MODERATION LOG', message.chat.title || 'This Chat'), ''];
+        if (modLogs.length > 0) {
+          lines.push('🛡️ <b>Group Moderation Actions</b>');
+          for (const m of modLogs) {
+            const ts = m.createdAt.toISOString().replace('T', ' ').slice(5, 16);
+            const target = m.targetName ? ` → ${escapeHtml(m.targetName)}` : '';
+            lines.push(`• <code>${ts}</code> — <b>${escapeHtml(m.action)}</b>${target} (by ${escapeHtml(m.actorName)})`);
+          }
+          lines.push('');
+        }
+        if (sysLogs.length > 0) {
+          lines.push('⚙️ <b>System Audit Actions</b>');
+          for (const l of sysLogs) {
             const ts = l.createdAt.toISOString().replace('T', ' ').slice(5, 16);
             lines.push(`• <code>${ts}</code> — <b>${escapeHtml(l.action)}</b> (${escapeHtml(l.targetType || 'system')})`);
           }
+        }
+        if (modLogs.length === 0 && sysLogs.length === 0) {
+          lines.push('<i>No moderation or audit log entries recorded yet.</i>');
         }
         replyText = lines.join('\n');
         break;
       }
 
       // ============================================================
-      // 3. EVENTS, TOURNAMENTS, POLLS & AUTOMATION (23)
+      // 3. EVENTS, TOURNAMENTS, POLLS & AUTOMATION
       // ============================================================
       case 'event':
       case 'tournament':
-      case 'giveaway':
-      case 'challenge': {
+      case 'giveaway': {
         const title = rawArgsText.trim();
         if (!title) {
           replyText = `${goldHeader(`CREATE ${command.toUpperCase()}`)}\n<b>Usage:</b> <code>/${command} &lt;Title | optional description&gt;</code>\nExample: <code>/${command} Friday Gold Cup | Winner gets 500 coins!</code>`;
@@ -855,38 +917,6 @@ export async function handleUltimateSuiteCommand(params: {
             description: descParts.join(' | ').slice(0, 300),
             creatorTelegramId: senderId,
             creatorName: senderName,
-            status: 'active',
-            optionsJson: [],
-            participantsJson: [],
-          })
-          .returning();
-        const rendered = renderEventCard(created);
-        replyText = rendered.text;
-        replyMarkup = rendered.replyMarkup;
-        break;
-      }
-
-      case 'dailychallenge': {
-        const challenges = [
-          'Win 1 game of /mines with 50+ points today!',
-          'Solve 2 /quiz or /trivia questions in a row!',
-          'Build a /wordchain streak of 8+ words with the group!',
-          'Beat /2048 to a 256+ tile and claim your coins!',
-          'Score under 450ms in /reaction!',
-        ];
-        const dayIndex = new Date().getUTCDate() % challenges.length;
-        const todayTask = challenges[dayIndex];
-        const grp = await ensureGroup();
-        const [created] = await db
-          .insert(tgGroupEvents)
-          .values({
-            chatId,
-            groupId: grp?.id ?? null,
-            eventType: 'challenge',
-            title: `Daily Challenge (${new Date().toISOString().slice(0, 10)})`,
-            description: todayTask,
-            creatorTelegramId: senderId,
-            creatorName: 'KRISH PRO Arena',
             status: 'active',
             optionsJson: [],
             participantsJson: [],
@@ -1506,7 +1536,7 @@ export async function handleUltimateSuiteCommand(params: {
         replyText = [
           goldHeader('ABOUT KRISH GROUP RANKING PRO', 'Ultimate All-in-One Telegram Platform'),
           '',
-          '👑 <b>KRISH GROUP RANKING PRO</b> combines verified real-time group leaderboards, 20 playable inline games, virtual coin economy, Gemini AI assistant, advanced group moderation &amp; security, music voice controls, broadcasts, and Cloud SQL persistence.',
+          '👑 <b>KRISH GROUP RANKING PRO</b> combines verified real-time group leaderboards, 20 playable inline games, virtual coin economy, Gemini AI assistant, advanced group moderation &amp; security, broadcasts, and Cloud SQL persistence.',
           '',
           '⚡ <b>Explore:</b> <code>/help</code> · <code>/rankings</code> · <code>/shop</code> · <code>/mines</code> · <code>/faq</code>',
         ].join('\n');
@@ -1634,7 +1664,8 @@ export async function handleUltimateSuiteCommand(params: {
     });
     return {
       handled: sent.ok,
-      failed: !sent.ok,
+      failed: !sent.ok && !isPermanentTelegramSendError(sent),
+      reason: sent.ok ? `ultimate_suite:${command}` : `ultimate_suite_send_failed:${command}:${sent.errorCode ?? 'err'}`,
       command,
       replyMessageId: sent.ok ? sent.messageId : undefined,
     };
@@ -1661,6 +1692,11 @@ export async function handleUltimateSuiteCallback(
     const parts = data.split(':');
     const action = parts[1];
     const targetId = parseInt(parts[2] || '0', 10);
+
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      await answerTelegramCallbackQuery(callback.id, 'Invalid or expired button.', true);
+      return { handled: true, reason: 'uev_invalid_id' };
+    }
 
     if (action === 'cancel_task') {
       const [task] = await db
@@ -1705,7 +1741,7 @@ export async function handleUltimateSuiteCallback(
       return { handled: true, reason: 'uev_not_found' };
     }
     if (ev.status !== 'active') {
-      await answerTelegramCallbackQuery(callback.id, 'This event is already closed.', true);
+      await answerTelegramCallbackQuery(callback.id, 'This event or poll is already closed.', true);
       return { handled: true, reason: 'uev_closed' };
     }
 
@@ -1754,6 +1790,38 @@ export async function handleUltimateSuiteCallback(
       });
       await answerTelegramCallbackQuery(callback.id, '🗳️ Vote recorded!');
       return { handled: true, reason: 'uev_voted' };
+    }
+
+    if (action === 'close') {
+      const canClose =
+        ev.creatorTelegramId === actorId ||
+        (await verifyGroupAdminOrOwner(chatId, callback.from.id, callback.from.username));
+      if (!canClose) {
+        await answerTelegramCallbackQuery(
+          callback.id,
+          'Only the creator or a group admin can close this poll/event.',
+          true
+        );
+        return { handled: true, reason: 'uev_close_denied' };
+      }
+      const [updated] = await db
+        .update(tgGroupEvents)
+        .set({ status: 'closed', updatedAt: new Date() })
+        .where(eq(tgGroupEvents.id, ev.id))
+        .returning();
+      const rendered = renderEventCard(updated);
+      await editTelegramMessageText({
+        chatId,
+        messageId,
+        text: rendered.text,
+        parseMode: 'HTML',
+        replyMarkup: rendered.replyMarkup,
+      });
+      await answerTelegramCallbackQuery(
+        callback.id,
+        ev.eventType === 'poll' ? '📊 Poll closed!' : '📅 Event closed!'
+      );
+      return { handled: true, reason: 'uev_closed_by_actor' };
     }
 
     if (action === 'pick') {
@@ -1949,81 +2017,87 @@ export async function handleIncomingUltimateSecurityAndAfk(
 
   // 2. Group Security Config Enforcement (cached 30s)
   const cfg = await getSecurityConfigCached(chatId);
-  if (!cfg) return { blocked: false };
-
-  // Captcha prompt for new joiners
-  const newChatMembers = (
-    message as unknown as {
-      new_chat_members?: Array<{ id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string }>;
-    }
-  ).new_chat_members;
-  if (cfg.captchaEnabled && Array.isArray(newChatMembers) && newChatMembers.length > 0) {
-    for (const member of newChatMembers) {
-      if (member.is_bot) continue;
-      await sendTelegramMessage({
-        chatId,
-        parseMode: 'HTML',
-        text: `🔐 <b>Welcome ${escapeHtml(formatUserLabel(member))}!</b>\nPlease tap the button below to confirm you are human.`,
-        replyMarkup: {
-          inline_keyboard: [
-            [{ text: '✅ I am Human — Verify Me', callback_data: `usec:captcha_ok:${member.id}` }],
-          ],
-        },
-      });
-    }
-  }
-
   const rawText = (message.text || message.caption || '').trim();
   const anyMsg = message as unknown as Record<string, any>;
 
-  const hasSecurityRuleActive =
-    cfg.antiForward ||
-    cfg.antiChannel ||
-    cfg.slowmodeSeconds > 0 ||
-    (Array.isArray(cfg.blacklistWordsJson) && cfg.blacklistWordsJson.length > 0);
+  if (cfg) {
+    // Captcha prompt for new joiners
+    const newChatMembers = (
+      message as unknown as {
+        new_chat_members?: Array<{ id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string }>;
+      }
+    ).new_chat_members;
+    if (cfg.captchaEnabled && Array.isArray(newChatMembers) && newChatMembers.length > 0) {
+      for (const member of newChatMembers) {
+        if (member.is_bot) continue;
+        await sendTelegramMessage({
+          chatId,
+          parseMode: 'HTML',
+          text: `🔐 <b>Welcome ${escapeHtml(formatUserLabel(member))}!</b>\nPlease tap the button below to confirm you are human.`,
+          replyMarkup: {
+            inline_keyboard: [
+              [{ text: '✅ I am Human — Verify Me', callback_data: `usec:captcha_ok:${member.id}` }],
+            ],
+          },
+        });
+      }
+    }
 
-  if (hasSecurityRuleActive) {
-    const isAdmin = await verifyGroupAdminOrOwner(chatId, from.id, from.username);
-    if (!isAdmin) {
-      if (cfg.antiForward && (anyMsg.forward_origin || anyMsg.forward_from || anyMsg.forward_from_chat)) {
-        await deleteTelegramMessage({ chatId, messageId: message.message_id });
-        return { blocked: true };
-      }
-      if (cfg.antiChannel && anyMsg.sender_chat && anyMsg.sender_chat.type === 'channel') {
-        await deleteTelegramMessage({ chatId, messageId: message.message_id });
-        return { blocked: true };
-      }
-      if (cfg.slowmodeSeconds > 0) {
-        const key = `${chatId}:${senderId}`;
-        const prev = slowmodeLastMsgMap.get(key) || 0;
-        if (Date.now() - prev < cfg.slowmodeSeconds * 1000) {
+    const hasSecurityRuleActive =
+      cfg.antiForward ||
+      cfg.antiChannel ||
+      cfg.slowmodeSeconds > 0 ||
+      (Array.isArray(cfg.blacklistWordsJson) && cfg.blacklistWordsJson.length > 0);
+
+    if (hasSecurityRuleActive) {
+      const isAdmin = await verifyGroupAdminOrOwner(chatId, from.id, from.username);
+      if (!isAdmin) {
+        if (cfg.antiForward && (anyMsg.forward_origin || anyMsg.forward_from || anyMsg.forward_from_chat)) {
           await deleteTelegramMessage({ chatId, messageId: message.message_id });
           return { blocked: true };
         }
-        slowmodeLastMsgMap.set(key, Date.now());
-      }
-      if (rawText && Array.isArray(cfg.blacklistWordsJson) && cfg.blacklistWordsJson.length > 0) {
-        const lower = rawText.toLowerCase();
-        if (cfg.blacklistWordsJson.some((w) => w && lower.includes(w.toLowerCase()))) {
+        if (cfg.antiChannel && anyMsg.sender_chat && anyMsg.sender_chat.type === 'channel') {
           await deleteTelegramMessage({ chatId, messageId: message.message_id });
           return { blocked: true };
         }
+        if (cfg.slowmodeSeconds > 0) {
+          const key = `${chatId}:${senderId}`;
+          const prev = slowmodeLastMsgMap.get(key) || 0;
+          if (Date.now() - prev < cfg.slowmodeSeconds * 1000) {
+            await deleteTelegramMessage({ chatId, messageId: message.message_id });
+            return { blocked: true };
+          }
+          slowmodeLastMsgMap.set(key, Date.now());
+        }
+        if (rawText && Array.isArray(cfg.blacklistWordsJson) && cfg.blacklistWordsJson.length > 0) {
+          const lower = rawText.toLowerCase();
+          if (cfg.blacklistWordsJson.some((w) => w && lower.includes(w.toLowerCase()))) {
+            await deleteTelegramMessage({ chatId, messageId: message.message_id });
+            return { blocked: true };
+          }
+        }
+      }
+    }
+
+    // 3. Auto-Responses (non-commands)
+    if (rawText && !rawText.startsWith('/') && Array.isArray(cfg.autoResponsesJson) && cfg.autoResponsesJson.length > 0) {
+      const lower = rawText.toLowerCase();
+      const match = cfg.autoResponsesJson.find((ar) => ar.trigger && lower.includes(ar.trigger));
+      if (match) {
+        await sendTelegramMessage({
+          chatId,
+          replyToMessageId: message.message_id,
+          parseMode: 'HTML',
+          text: escapeHtml(match.reply),
+        });
       }
     }
   }
 
-  // 3. Auto-Responses (non-commands)
-  if (rawText && !rawText.startsWith('/') && Array.isArray(cfg.autoResponsesJson) && cfg.autoResponsesJson.length > 0) {
-    const lower = rawText.toLowerCase();
-    const match = cfg.autoResponsesJson.find((ar) => ar.trigger && lower.includes(ar.trigger));
-    if (match) {
-      await sendTelegramMessage({
-        chatId,
-        replyToMessageId: message.message_id,
-        parseMode: 'HTML',
-        text: escapeHtml(match.reply),
-      });
-    }
+  // 4. Passive Group Challenge & Milestone Badge Tracking (non-commands, non-blocked)
+  if (rawText && !rawText.startsWith('/')) {
+    void trackChallengeActivity({ chatId, metric: 'messages', user: from, increment: 1 }).catch(() => {});
+    void checkPassiveAchievementsOnMessage({ chatId, user: from }).catch(() => {});
   }
 
   return { blocked: false };
@@ -2047,29 +2121,54 @@ async function tickScheduledTasks(): Promise<void> {
       .orderBy(tgScheduledTasks.runAt)
       .limit(10);
 
-    for (const task of due) {
-      const header =
-        task.taskType === 'autopost'
-          ? '🔁 <b>SCHEDULED AUTOPOST</b>'
-          : task.taskType === 'reminder'
-          ? `⏰ <b>REMINDER</b> (by ${escapeHtml(task.creatorName)})`
-          : `📅 <b>SCHEDULED MESSAGE</b>`;
-      await sendTelegramMessage({
-        chatId: task.chatId,
-        parseMode: 'HTML',
-        text: `${header}\n\n${escapeHtml(task.messageText)}`,
-      });
+    for (const row of due) {
+      // Atomically claim task so concurrent instances / overlapping ticks never double-execute
+      const [task] = await db
+        .update(tgScheduledTasks)
+        .set({ status: 'running', updatedAt: new Date() })
+        .where(and(eq(tgScheduledTasks.id, row.id), eq(tgScheduledTasks.status, 'pending')))
+        .returning();
+      if (!task) continue;
 
-      if (task.taskType === 'autopost' && task.intervalMinutes && task.intervalMinutes >= 5) {
-        const nextRun = new Date(Date.now() + task.intervalMinutes * 60_000);
+      try {
+        if (task.taskType === 'quiz_schedule') {
+          await executeScheduledQuizTask(task);
+          await db
+            .update(tgScheduledTasks)
+            .set({ status: 'sent', updatedAt: new Date() })
+            .where(eq(tgScheduledTasks.id, task.id));
+          continue;
+        }
+
+        const header =
+          task.taskType === 'autopost'
+            ? '🔁 <b>SCHEDULED AUTOPOST</b>'
+            : task.taskType === 'reminder'
+            ? `⏰ <b>REMINDER</b> (by ${escapeHtml(task.creatorName)})`
+            : `📅 <b>SCHEDULED MESSAGE</b>`;
+        await sendTelegramMessage({
+          chatId: task.chatId,
+          parseMode: 'HTML',
+          text: `${header}\n\n${escapeHtml(task.messageText)}`,
+        });
+
+        if (task.taskType === 'autopost' && task.intervalMinutes && task.intervalMinutes >= 5) {
+          const nextRun = new Date(Date.now() + task.intervalMinutes * 60_000);
+          await db
+            .update(tgScheduledTasks)
+            .set({ status: 'pending', runAt: nextRun, updatedAt: new Date() })
+            .where(eq(tgScheduledTasks.id, task.id));
+        } else {
+          await db
+            .update(tgScheduledTasks)
+            .set({ status: 'sent', updatedAt: new Date() })
+            .where(eq(tgScheduledTasks.id, task.id));
+        }
+      } catch (taskErr) {
+        console.warn(`[UltimateSuite] scheduled task #${task.id} failed:`, taskErr);
         await db
           .update(tgScheduledTasks)
-          .set({ runAt: nextRun, updatedAt: new Date() })
-          .where(eq(tgScheduledTasks.id, task.id));
-      } else {
-        await db
-          .update(tgScheduledTasks)
-          .set({ status: 'sent', updatedAt: new Date() })
+          .set({ status: 'failed', updatedAt: new Date() })
           .where(eq(tgScheduledTasks.id, task.id));
       }
     }

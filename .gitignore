@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+.voice-venv/
+__pycache__/
+*.pyc

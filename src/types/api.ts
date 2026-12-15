@@ -1051,35 +1051,9 @@ export interface SystemOverviewResponse {
       level: number;
     }>;
   };
-  music: {
-    workerStatus: 'connected' | 'pending_authorization' | 'unreachable' | 'not_configured' | 'error';
-    configured: boolean;
-    reachable: boolean;
-    ready: boolean;
-    assistantAuthorized: boolean;
-    assistantUsername: string | null;
-    activeVoiceChats: number;
-    reason: string;
-    deploymentStates: {
-      musicBackend: string;
-      voiceWorkerCode: string;
-      voiceWorkerService: string;
-      assistantAuthorization: string;
-      liveVoiceStreaming: string;
-    };
-    sessions: Array<{
-      id: number;
-      groupId: number;
-      groupTitle: string | null;
-      status: string;
-      currentTitle: string | null;
-      currentArtist: string | null;
-      volume: number;
-    }>;
-  };
   recentLogs: Array<{
     id: string;
-    source: 'system' | 'clone' | 'tag' | 'music';
+    source: 'system' | 'clone' | 'tag';
     level: 'info' | 'warn' | 'error';
     event: string;
     message: string;
@@ -1087,7 +1061,7 @@ export interface SystemOverviewResponse {
   }>;
   errorLogs: Array<{
     id: string;
-    source: 'system' | 'clone' | 'tag' | 'music';
+    source: 'system' | 'clone' | 'tag';
     level: 'info' | 'warn' | 'error';
     event: string;
     message: string;

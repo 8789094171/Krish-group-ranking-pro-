@@ -15,8 +15,6 @@ import {
   groups,
   groupSettings,
   groupWarnings,
-  tagOptOuts,
-  tagTasks,
   tgEconomyTransactions,
   tgGroupSecurityConfig,
   tgGroupSocial,
@@ -24,6 +22,7 @@ import {
   tgUserProfiles,
 } from '../db/schema.ts';
 import { escapeHtml } from './bot-leaderboard.ts';
+import { executeAtomicTransfer, executeAtomicWalletChange } from './economy-ledger-engine.ts';
 import type {
   BroadcastCommandMessage as TelegramMessage,
   TelegramCallbackQuery,
@@ -42,7 +41,13 @@ import {
 } from './telegram.ts';
 import { isAuthorizedTelegramAdmin } from './broadcast.ts';
 import { getOrCreateGroupSettings, updateGroupSettings } from './platform.ts';
-import { extractTranslateTargetAndText, translateTextSmart } from './translate-helper.ts';
+import {
+  buildTranslationTargetKeyboard,
+  extractTranslateTargetAndText,
+  formatKawaiiTranslationError,
+  formatKawaiiTranslationMessage,
+  translateTextSmart,
+} from './translate-helper.ts';
 import {
   awardUserCoinsAndXp,
   ensureTgUserProfile,
@@ -65,9 +70,7 @@ export const KRISH_EXTRA_COMMAND_NAMES = new Set<string>([
   'toprich',
   'topkill',
   'auraboard',
-  'bal',
   // Economy
-  'give',
   'tip',
   'aura',
   'shard',
@@ -89,33 +92,7 @@ export const KRISH_EXTRA_COMMAND_NAMES = new Set<string>([
   'flames',
   'luck',
   'mynameis',
-  // Tag System (full real persistent implementation)
-  'tagall',
-  'tagadmins',
-  'tagowner',
-  'tagonline',
-  'admintag',
-  'ownertag',
-  'hitag',
-  'entag',
-  'gmtag',
-  'gntag',
-  'jtag',
-  'all',
-  'memtag',
-  'stop',
-  'pause',
-  'resume',
-  'tagstop',
-  'tagpause',
-  'tagresume',
-  'tagcancel',
-  'cancel',
-  'tagstatus',
-  'tagoptout',
-  'tagoptin',
-  'taghelp',
-  // Moderation Extras
+  // Moderation Extras (Tag system moved cleanly to tag-all-system.ts)
   'dban',
   'dwarn',
   'warns',
@@ -148,12 +125,6 @@ export const KRISH_EXTRA_COMMAND_NAMES = new Set<string>([
   'mmf',
   'font',
 ]);
-
-// Runtime tag session controls (persisted to tag_tasks in PostgreSQL)
-const activeTagControls = new Map<
-  string,
-  { taskId: number; paused: boolean; stopped: boolean }
->();
 
 // Active crash sessions per (chatId:userId)
 const activeCrashSessions = new Map<
@@ -218,7 +189,7 @@ async function isCallerAdminOrOwner(chatId: number, userId: number): Promise<boo
   return check.isAdmin;
 }
 
-/** Atomic PostgreSQL coin deduction — prevents negative balances & race conditions */
+/** Atomic PostgreSQL coin deduction via permanent double-entry ledger */
 async function atomicSpendCoins(
   telegramUserId: string,
   amount: number,
@@ -226,38 +197,18 @@ async function atomicSpendCoins(
   description: string
 ): Promise<{ ok: boolean; balance: number }> {
   if (amount <= 0) return { ok: false, balance: 0 };
-  return db.transaction(async (tx) => {
-    const [updated] = await tx
-      .update(tgUserProfiles)
-      .set({
-        coins: sql`${tgUserProfiles.coins} - ${amount}`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(tgUserProfiles.telegramUserId, telegramUserId), gte(tgUserProfiles.coins, amount)))
-      .returning({ coins: tgUserProfiles.coins });
-
-    if (!updated) {
-      const [cur] = await tx
-        .select({ coins: tgUserProfiles.coins })
-        .from(tgUserProfiles)
-        .where(eq(tgUserProfiles.telegramUserId, telegramUserId))
-        .limit(1);
-      return { ok: false, balance: cur?.coins ?? 0 };
-    }
-
-    await tx.insert(tgEconomyTransactions).values({
-      txKey: `${txType}:${telegramUserId}:${Date.now()}:${crypto.randomBytes(3).toString('hex')}`,
-      fromTelegramId: telegramUserId,
-      toTelegramId: telegramUserId,
-      amount: -amount,
-      txType,
-      description,
-    });
-    return { ok: true, balance: updated.coins };
+  const res = await executeAtomicWalletChange({
+    user: { id: telegramUserId },
+    coinsDelta: -Math.trunc(amount),
+    xpDelta: 0,
+    txType: 'Spend',
+    description,
+    command: txType,
   });
+  return { ok: res.ok, balance: res.newBalance };
 }
 
-/** Atomic PostgreSQL coin transfer between two users */
+/** Atomic PostgreSQL coin transfer via permanent double-entry ledger */
 async function atomicTransferCoins(
   fromId: string,
   toId: string,
@@ -268,48 +219,31 @@ async function atomicTransferCoins(
   if (amount <= 0) return { ok: false, error: 'Amount must be greater than 0.', senderBalance: 0, receiverBalance: 0 };
   if (fromId === toId) return { ok: false, error: 'You cannot send coins to yourself.', senderBalance: 0, receiverBalance: 0 };
 
-  return db.transaction(async (tx) => {
-    const [deducted] = await tx
-      .update(tgUserProfiles)
-      .set({ coins: sql`${tgUserProfiles.coins} - ${amount}`, updatedAt: new Date() })
-      .where(and(eq(tgUserProfiles.telegramUserId, fromId), gte(tgUserProfiles.coins, amount)))
-      .returning({ coins: tgUserProfiles.coins });
-
-    if (!deducted) {
-      const [cur] = await tx
-        .select({ coins: tgUserProfiles.coins })
-        .from(tgUserProfiles)
-        .where(eq(tgUserProfiles.telegramUserId, fromId))
-        .limit(1);
-      return {
-        ok: false,
-        error: `Insufficient balance. You have ${(cur?.coins ?? 0).toLocaleString()} coins.`,
-        senderBalance: cur?.coins ?? 0,
-        receiverBalance: 0,
-      };
-    }
-
-    const [credited] = await tx
-      .update(tgUserProfiles)
-      .set({ coins: sql`${tgUserProfiles.coins} + ${amount}`, updatedAt: new Date() })
-      .where(eq(tgUserProfiles.telegramUserId, toId))
-      .returning({ coins: tgUserProfiles.coins });
-
-    await tx.insert(tgEconomyTransactions).values({
-      txKey: `${txType}:${fromId}:${toId}:${Date.now()}:${crypto.randomBytes(3).toString('hex')}`,
-      fromTelegramId: fromId,
-      toTelegramId: toId,
-      amount,
-      txType,
-      description,
-    });
-
-    return {
-      ok: true,
-      senderBalance: deducted.coins,
-      receiverBalance: credited?.coins ?? amount,
-    };
+  const res = await executeAtomicTransfer({
+    sender: { id: fromId },
+    recipient: { id: toId },
+    amount: Math.trunc(amount),
+    baseTxKey: `${txType}:${fromId}:${toId}:${Date.now()}:${crypto.randomBytes(4).toString('hex')}`,
+    senderTxType: 'Give',
+    recipientTxType: 'Receive',
+    senderDescription: description,
+    recipientDescription: description,
+    command: txType,
   });
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: res.errorMessage || 'Transfer failed.',
+      senderBalance: res.sender.newBalance,
+      receiverBalance: res.recipient.newBalance,
+    };
+  }
+  return {
+    ok: true,
+    senderBalance: res.sender.newBalance,
+    receiverBalance: res.recipient.newBalance,
+  };
 }
 
 function getInventoryQty(
@@ -458,23 +392,31 @@ export async function handleKrishExtraCommand(params: {
     }
 
     if (command === 'topkill') {
-      const rows = await db
+      const combatTop = await db
         .select({
-          firstName: tgUserProfiles.firstName,
-          nickname: tgUserProfiles.nickname,
-          repPoints: tgUserProfiles.repPoints,
-          xp: tgUserProfiles.xp,
+          userId: tgGroupSocial.userAId,
+          name: tgGroupSocial.userAName,
+          kills: tgGroupSocial.score,
         })
-        .from(tgUserProfiles)
-        .orderBy(desc(tgUserProfiles.repPoints), desc(tgUserProfiles.xp))
+        .from(tgGroupSocial)
+        .where(
+          and(
+            eq(tgGroupSocial.recordType, 'combat_profile'),
+            eq(tgGroupSocial.chatId, 'global'),
+            gte(tgGroupSocial.score, 1)
+          )
+        )
+        .orderBy(desc(tgGroupSocial.score), desc(tgGroupSocial.updatedAt))
         .limit(10);
 
-      const lines = [goldHeader('Top Arena Champions'), ''];
-      rows.forEach((r, idx) => {
-        lines.push(
-          `<b>#${idx + 1}</b> ${escapeHtml(r.nickname || r.firstName)} — <b>${r.repPoints.toLocaleString()} pts</b> (${r.xp.toLocaleString()} XP)`
-        );
-      });
+      const lines = [goldHeader('Top Killers Leaderboard'), ''];
+      if (combatTop.length === 0) {
+        lines.push('No confirmed arena kills recorded yet. Use <code>/kill @username</code> to battle!');
+      } else {
+        combatTop.forEach((r, idx) => {
+          lines.push(`<b>#${idx + 1}</b> ${escapeHtml(r.name)} — ⚔️ <b>${r.kills}</b> kills`);
+        });
+      }
       return reply(lines.join('\n'));
     }
 
@@ -500,21 +442,10 @@ export async function handleKrishExtraCommand(params: {
       return reply(lines.join('\n'));
     }
 
-    if (command === 'bal') {
-      const shards = getInventoryQty(profile.inventoryJson || [], 'aura_shard');
-      return reply(
-        `${goldHeader(`Wallet — ${escapeHtml(displayName)}`)}\n\n` +
-          `• Coins: <b>${profile.coins.toLocaleString()}</b>\n` +
-          `• Level: <b>${profile.level}</b> (${profile.xp.toLocaleString()} XP)\n` +
-          `• Aura: <b>${profile.karmaPoints.toLocaleString()}</b> | Shards: <b>${shards}</b>\n` +
-          `• Daily Streak: <b>${profile.streakDays} day(s)</b>`
-      );
-    }
-
     // =========================================================================
     // 2. ECONOMY COMMANDS (ATOMIC POSTGRESQL TRANSACTIONS)
     // =========================================================================
-    if (command === 'give' || command === 'tip') {
+    if (command === 'tip') {
       const targetUser = message.reply_to_message?.from;
       const amtStr = args[0] || '';
       const amount = Number.parseInt(amtStr, 10);
@@ -934,292 +865,7 @@ export async function handleKrishExtraCommand(params: {
       return reply(`Your display name has been updated to <b>${escapeHtml(newName)}</b>.`);
     }
 
-    // =========================================================================
-    // 5. COMPLETE PERSISTENT TAG SYSTEM (ADMIN-VERIFIED, RATE-LIMITED)
-    // =========================================================================
-    if (command === 'taghelp') {
-      return reply(
-        `${goldHeader('Group Tag System')}\n\n` +
-          `<b>Start Tagging (Admins Only):</b>\n` +
-          `• <code>/tagall [msg]</code> · <code>/all</code> — Mention all opted-in members\n` +
-          `• <code>/tagadmins</code> · <code>/admintag</code> — Mention group admins\n` +
-          `• <code>/tagowner</code> · <code>/ownertag</code> — Mention group owner\n` +
-          `• <code>/tagonline</code> · <code>/memtag</code> — Active / non-admin members\n` +
-          `• <code>/hitag</code> · <code>/entag</code> · <code>/gmtag</code> · <code>/gntag</code> · <code>/jtag</code>\n\n` +
-          `<b>Controls:</b> <code>/pause</code> · <code>/resume</code> · <code>/stop</code> · <code>/tagstatus</code>\n` +
-          `<b>Privacy:</b> <code>/tagoptout</code> · <code>/tagoptin</code>`
-      );
-    }
-
-    if (command === 'tagoptout' || command === 'tagoptin') {
-      if (!inGroup) return reply('Run this command inside a Telegram group.');
-      const groupId = await resolveGroupId();
-      if (!groupId) return reply('This group is not activated yet. Re-add the bot or send a message in the group to auto-activate.');
-      if (command === 'tagoptout') {
-        await db
-          .insert(tagOptOuts)
-          .values({ groupId, telegramUserId: userIdStr })
-          .onConflictDoNothing();
-        return reply('You have opted out of group tag mentions in this chat.');
-      }
-      await db
-        .delete(tagOptOuts)
-        .where(and(eq(tagOptOuts.groupId, groupId), eq(tagOptOuts.telegramUserId, userIdStr)));
-      return reply('You have opted back in to group tag mentions.');
-    }
-
-    if (command === 'tagstatus') {
-      if (!inGroup) return reply('Run <code>/tagstatus</code> inside a Telegram group.');
-      const [latest] = await db
-        .select()
-        .from(tagTasks)
-        .where(eq(tagTasks.telegramChatId, chatIdStr))
-        .orderBy(desc(tagTasks.startedAt))
-        .limit(1);
-      if (!latest) return reply('No tag tasks have been run in this group yet.');
-      return reply(
-        `${goldHeader(`Tag Task #${latest.id}`)}\n` +
-          `• Mode: <code>/${escapeHtml(latest.tagType)}</code>\n` +
-          `• Status: <b>${latest.status.toUpperCase()}</b>\n` +
-          `• Progress: <b>${latest.taggedCount}/${latest.totalTargets}</b> mentioned`
-      );
-    }
-
-    if (
-      command === 'stop' ||
-      command === 'pause' ||
-      command === 'resume' ||
-      command === 'tagstop' ||
-      command === 'tagpause' ||
-      command === 'tagresume' ||
-      command === 'tagcancel' ||
-      command === 'cancel'
-    ) {
-      if (!inGroup) return reply('Tag controls work inside Telegram groups.');
-      if (!(await isCallerAdminOrOwner(chatId, from.id))) {
-        return reply('Only group administrators can control tagging.');
-      }
-      const ctrl = activeTagControls.get(chatIdStr);
-      if (!ctrl) {
-        return reply('No active tagging session is running in this group.');
-      }
-      if (command === 'pause' || command === 'tagpause') {
-        ctrl.paused = true;
-        await db
-          .update(tagTasks)
-          .set({ status: 'paused', pausedAt: new Date(), updatedAt: new Date() })
-          .where(eq(tagTasks.id, ctrl.taskId));
-        return reply('Tagging <b>PAUSED</b>. Run <code>/resume</code> to continue.');
-      }
-      if (command === 'resume' || command === 'tagresume') {
-        ctrl.paused = false;
-        await db
-          .update(tagTasks)
-          .set({ status: 'running', pausedAt: null, updatedAt: new Date() })
-          .where(eq(tagTasks.id, ctrl.taskId));
-        return reply('Tagging <b>RESUMED</b>.');
-      }
-      ctrl.stopped = true;
-      ctrl.paused = false;
-      await db
-        .update(tagTasks)
-        .set({ status: 'stopped', completedAt: new Date(), updatedAt: new Date() })
-        .where(eq(tagTasks.id, ctrl.taskId));
-      return reply('Tagging <b>STOPPED</b>.');
-    }
-
-    if (
-      [
-        'tagall',
-        'tagadmins',
-        'tagowner',
-        'tagonline',
-        'admintag',
-        'ownertag',
-        'hitag',
-        'entag',
-        'gmtag',
-        'gntag',
-        'jtag',
-        'all',
-        'memtag',
-      ].includes(command)
-    ) {
-      if (!inGroup) return reply('Tagging commands only work inside Telegram groups.');
-      if (!(await isCallerAdminOrOwner(chatId, from.id))) {
-        return reply('Only group administrators can start tagging.');
-      }
-      if (activeTagControls.has(chatIdStr)) {
-        return reply('A tagging task is already running in this group. Use <code>/pause</code> or <code>/stop</code>.');
-      }
-
-      const groupId = await resolveGroupId();
-      if (!groupId) {
-        return reply('Could not activate this group yet. Make sure the bot has permission to view group messages.');
-      }
-
-      const presets: Record<string, string> = {
-        hitag: 'Namaste sabhi members! Group mein active ho jao!',
-        entag: 'Hello everyone! Check out the latest group update!',
-        gmtag: 'Good Morning everyone! Have a great day ahead!',
-        gntag: 'Good Night everyone! See you tomorrow!',
-        jtag: 'Quick group ping — drop in and say hello!',
-        tagadmins: 'Attention Group Administrators!',
-        admintag: 'Attention Group Administrators!',
-        tagowner: 'Attention Group Owner!',
-        ownertag: 'Attention Group Owner!',
-        tagonline: 'Calling recently active members!',
-        memtag: 'Calling all group members!',
-      };
-      const banner = rawArgsText.trim() || presets[command] || 'Attention everyone!';
-
-      const adminsRes = await getTelegramChatAdministrators(chatId);
-      const adminsList = adminsRes.ok ? adminsRes.admins : [];
-      const adminIds = new Set(adminsList.map((a) => String(a.user.id)));
-      const optOutRows = await db
-        .select({ telegramUserId: tagOptOuts.telegramUserId })
-        .from(tagOptOuts)
-        .where(eq(tagOptOuts.groupId, groupId));
-      const optedOut = new Set(optOutRows.map((o) => o.telegramUserId));
-
-      let targets: Array<{ telegramUserId: string; username: string | null; firstName: string }> = [];
-
-      if (command === 'tagowner' || command === 'ownertag') {
-        targets = adminsList
-          .filter((a) => a.status === 'creator' && !a.user.is_bot)
-          .map((a) => ({
-            telegramUserId: String(a.user.id),
-            username: a.user.username ?? null,
-            firstName: a.user.first_name || 'Owner',
-          }));
-      } else if (command === 'tagadmins' || command === 'admintag') {
-        targets = adminsList
-          .filter((a) => !a.user.is_bot)
-          .map((a) => ({
-            telegramUserId: String(a.user.id),
-            username: a.user.username ?? null,
-            firstName: a.user.first_name || 'Admin',
-          }));
-      } else {
-        const observed = await db
-          .select({
-            telegramUserId: groupMembers.telegramUserId,
-            username: groupMembers.username,
-            firstName: groupMembers.firstName,
-            lastSeenAt: groupMembers.lastSeenAt,
-          })
-          .from(groupMembers)
-          .where(and(eq(groupMembers.groupId, groupId), eq(groupMembers.isBot, false)))
-          .orderBy(desc(groupMembers.lastSeenAt))
-          .limit(300);
-
-        const merged = new Map<string, { telegramUserId: string; username: string | null; firstName: string }>();
-        for (const a of adminsList) {
-          if (a.user.is_bot) continue;
-          if (command === 'memtag') continue;
-          merged.set(String(a.user.id), {
-            telegramUserId: String(a.user.id),
-            username: a.user.username ?? null,
-            firstName: a.user.first_name || 'Admin',
-          });
-        }
-        const onlineCutoff = Date.now() - 24 * 3600 * 1000;
-        for (const m of observed) {
-          if (optedOut.has(m.telegramUserId)) continue;
-          if (command === 'memtag' && adminIds.has(m.telegramUserId)) continue;
-          if (command === 'tagonline' && m.lastSeenAt.getTime() < onlineCutoff) continue;
-          if (!merged.has(m.telegramUserId)) {
-            merged.set(m.telegramUserId, {
-              telegramUserId: m.telegramUserId,
-              username: m.username,
-              firstName: m.firstName || 'Member',
-            });
-          }
-        }
-        targets = Array.from(merged.values());
-      }
-
-      if (targets.length === 0) {
-        return reply('No eligible observed members or admins found to mention yet.');
-      }
-
-      const [taskRow] = await db
-        .insert(tagTasks)
-        .values({
-          groupId,
-          telegramChatId: chatIdStr,
-          tagType: command,
-          status: 'running',
-          source: 'telegram',
-          startedByTelegramId: userIdStr,
-          startedByName: displayName,
-          reasonMessage: banner.slice(0, 300),
-          totalTargets: targets.length,
-          batchSize: 5,
-          batchDelayMs: 2500,
-          targetSnapshot: targets,
-        })
-        .returning({ id: tagTasks.id });
-
-      const ctrl = { taskId: taskRow.id, paused: false, stopped: false };
-      activeTagControls.set(chatIdStr, ctrl);
-
-      await reply(
-        `Starting <code>/${command}</code> (Task #${taskRow.id}) for <b>${targets.length}</b> member(s). Use <code>/pause</code>, <code>/resume</code>, or <code>/stop</code>.`
-      );
-
-      // Run safely in background with 2.5s rate-limit spacing
-      void (async () => {
-        let tagged = 0;
-        let failed = 0;
-        try {
-          for (let i = 0; i < targets.length; i += 5) {
-            while (ctrl.paused && !ctrl.stopped) {
-              await new Promise((r) => setTimeout(r, 1000));
-            }
-            if (ctrl.stopped) break;
-            const batch = targets.slice(i, i + 5);
-            const mentions = batch
-              .map((u) => `<a href="tg://user?id=${u.telegramUserId}">${escapeHtml(u.firstName)}</a>`)
-              .join(' ');
-            try {
-              await sendTelegramMessage({
-                chatId,
-                text: `${escapeHtml(banner)}\n\n${mentions}`,
-                parseMode: 'HTML',
-              });
-              tagged += batch.length;
-            } catch {
-              failed += batch.length;
-            }
-            await db
-              .update(tagTasks)
-              .set({ taggedCount: tagged, failedCount: failed, cursorIndex: i + batch.length, updatedAt: new Date() })
-              .where(eq(tagTasks.id, taskRow.id));
-            await new Promise((r) => setTimeout(r, 2500));
-          }
-          await db
-            .update(tagTasks)
-            .set({
-              status: ctrl.stopped ? 'stopped' : 'completed',
-              taggedCount: tagged,
-              failedCount: failed,
-              completedAt: new Date(),
-              updatedAt: new Date(),
-            })
-            .where(eq(tagTasks.id, taskRow.id));
-          await sendTelegramMessage({
-            chatId,
-            text: `Tag Task #${taskRow.id} ${ctrl.stopped ? 'stopped' : 'completed'}: <b>${tagged}/${targets.length}</b> mentioned.`,
-            parseMode: 'HTML',
-          }).catch(() => {});
-        } finally {
-          activeTagControls.delete(chatIdStr);
-        }
-      })();
-
-      return { handled: true, command };
-    }
+    // Tagging system is handled cleanly by /src/server/tag-all-system.ts
 
     // =========================================================================
     // 6. MODERATION EXTRAS (/dban, /dwarn, /warns, /tpin)
@@ -1426,12 +1072,16 @@ export async function handleKrishExtraCommand(params: {
       const uptimeSec = Math.floor((Date.now() - serverBootMs) / 1000);
       const hrs = Math.floor(uptimeSec / 3600);
       const mins = Math.floor((uptimeSec % 3600) / 60);
+      const dbTagCountRes = await db.execute(
+        sql`SELECT count(*)::int AS cnt FROM tag_tasks WHERE status IN ('running', 'paused')`
+      ).catch(() => ({ rows: [{ cnt: 0 }] }));
+      const activeTags = Number((dbTagCountRes.rows?.[0] as { cnt?: number } | undefined)?.cnt || 0);
       return reply(
         `${goldHeader('Live System Pulse')}\n\n` +
           `• Bot Engine: <b>ONLINE</b>\n` +
           `• PostgreSQL Latency: <code>${dbMs} ms</code>\n` +
           `• Server Uptime: <code>${hrs}h ${mins}m</code>\n` +
-          `• Active Tag Tasks: <b>${activeTagControls.size}</b>`
+          `• Active Tag Tasks: <b>${activeTags}</b>`
       );
     }
 
@@ -1574,11 +1224,19 @@ export async function handleKrishExtraCommand(params: {
         explicitLang: parsedTr.explicitLang,
       });
       if (!trRes.ok || !trRes.translated) {
-        return reply(escapeHtml(trRes.error || 'Translation failed. Please try again.'));
+        return reply(formatKawaiiTranslationError(trRes.error || 'Translation failed. Please try again.'));
       }
-      const srcNote = trRes.detectedSourceLang ? ` · from ${escapeHtml(trRes.detectedSourceLang)}` : '';
       return reply(
-        `<b>Translated (${escapeHtml(trRes.targetLang)}${srcNote}):</b>\n${escapeHtml(trRes.translated)}`
+        formatKawaiiTranslationMessage({
+          originalText: parsedTr.sourceText,
+          translatedText: trRes.translated,
+          detectedSourceLang: trRes.detectedSourceLang,
+          targetLang: trRes.targetLang,
+        }),
+        buildTranslationTargetKeyboard({
+          sourceText: parsedTr.sourceText,
+          currentTargetLang: trRes.targetLang,
+        })
       );
     }
 
@@ -1623,7 +1281,10 @@ export async function handleKrishExtraCallback(callback: TelegramCallbackQuery):
 
   const chat = callback.message?.chat;
   const msgId = callback.message?.message_id;
-  if (!chat || !msgId) return true;
+  if (!chat || !msgId) {
+    await answerTelegramCallbackQuery(callback.id, 'Session unavailable.', true).catch(() => {});
+    return true;
+  }
   const chatIdStr = String(chat.id);
   const actorId = String(callback.from.id);
 

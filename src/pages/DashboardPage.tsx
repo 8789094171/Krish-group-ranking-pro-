@@ -17,7 +17,6 @@ import {
   LogIn,
   Megaphone,
   MessageSquare,
-  Music,
   Pause,
   Play,
   Radio,
@@ -242,23 +241,6 @@ function formatByteSize(bytes: number | null | undefined): string {
   return `${(mb / 1024).toFixed(2)} GB`;
 }
 
-function getMusicWorkerLabel(
-  status?: SystemOverviewResponse['music']['workerStatus']
-): { label: string; colorClass: string } {
-  switch (status) {
-    case 'connected':
-      return { label: 'CONNECTED', colorClass: 'text-emerald-400' };
-    case 'pending_authorization':
-      return { label: 'ASSISTANT PENDING', colorClass: 'text-amber-400' };
-    case 'unreachable':
-      return { label: 'UNREACHABLE', colorClass: 'text-rose-400' };
-    case 'error':
-      return { label: 'ERROR', colorClass: 'text-rose-400' };
-    default:
-      return { label: 'NOT DEPLOYED', colorClass: 'text-slate-400' };
-  }
-}
-
 export const DashboardPage: React.FC<DashboardPageProps> = ({
   platformData,
   refreshingIntegration,
@@ -399,7 +381,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   const notifList = data?.notifications?.items ?? data?.notifications?.notifications ?? [];
   const connectedBotsList = data?.connectedBots ?? [];
-  const musicMeta = getMusicWorkerLabel(overview?.music.workerStatus);
   const displayedLogs =
     logFilter === 'errors' ? overview?.errorLogs ?? [] : overview?.recentLogs ?? [];
   const kpis = ultra?.kpis;
@@ -1082,7 +1063,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               )}
             </div>
 
-            {/* Right 4 Cols: Recent Activities + Clone Network + Music Voice + System Health */}
+            {/* Right 4 Cols: Recent Activities + Clone Network + System Health */}
             <div className="divide-y divide-white/10 lg:col-span-4">
               {/* Recent Verified Activities */}
               <div className="p-6">
@@ -1250,12 +1231,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       {online?.aiConfigured ? 'ACTIVE' : 'KEY REQUIRED'}
                     </dd>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <dt className="text-slate-400">Music Voice Worker</dt>
-                    <dd className={`font-mono font-semibold ${musicMeta.colorClass}`}>
-                      {overview ? musicMeta.label : 'SIGN IN TO CHECK'}
-                    </dd>
-                  </div>
                 </dl>
 
                 {liveDb && liveDb.storage.topTables.length > 0 && (
@@ -1286,17 +1261,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <p className="mt-3 text-[11px] leading-relaxed text-zinc-500">
                     {liveDb.storage.firestoreStorageNote}
                   </p>
-                )}
-
-                {overview && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('updates')}
-                    className="glass-btn-secondary mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold"
-                  >
-                    <Music className="h-3.5 w-3.5 text-cyan-300" />
-                    Open Music Studio
-                  </button>
                 )}
               </div>
             </div>

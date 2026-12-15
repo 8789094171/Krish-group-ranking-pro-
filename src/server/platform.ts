@@ -438,6 +438,8 @@ export async function updateGroupSettings(
     floodMaxMessages?: number;
     floodWindowSeconds?: number;
     deleteFloodMessages?: boolean;
+    antiLinkEnabled?: boolean;
+    locks?: Record<string, boolean>;
     rulesText?: string;
     moderationLogEnabled?: boolean;
     rankingEnabled?: boolean;
@@ -476,6 +478,10 @@ export async function updateGroupSettings(
       ...(typeof updates.deleteFloodMessages === 'boolean'
         ? { deleteFloodMessages: updates.deleteFloodMessages }
         : {}),
+      ...(typeof updates.antiLinkEnabled === 'boolean'
+        ? { antiLinkEnabled: updates.antiLinkEnabled }
+        : {}),
+      ...(updates.locks && typeof updates.locks === 'object' ? { locks: updates.locks } : {}),
       ...(typeof updates.rulesText === 'string' ? { rulesText: updates.rulesText.trim().slice(0, 3000) } : {}),
       ...(typeof updates.moderationLogEnabled === 'boolean'
         ? { moderationLogEnabled: updates.moderationLogEnabled }

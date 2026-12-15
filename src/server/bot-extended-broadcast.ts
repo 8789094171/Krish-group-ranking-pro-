@@ -11,6 +11,7 @@ import {
 import { writeAuditLog } from '../db/users.ts';
 import { escapeHtml } from './bot-leaderboard.ts';
 import {
+  confirmAndStartBroadcastJob,
   createBroadcastJob,
   getBroadcastJobDetail,
   getTelegramActorContext,
@@ -347,26 +348,48 @@ export async function handleOwnerBroadcastCommand(params: {
     };
   }
 
+  const started = await confirmAndStartBroadcastJob(created.job.id, {
+    dryRunOverride: parsed.dryRun,
+    actorUid: params.actorUid,
+    actorTelegramId: params.message.from?.id ? String(params.message.from.id) : null,
+    awaitCompletion: parsed.dryRun,
+  });
+
+  if (!started.ok) {
+    return {
+      replyText: `<b>Owner Broadcast Failed to Start</b>\n${escapeHtml(started.error)}`,
+    };
+  }
+
+  const job = started.job;
+  if (parsed.dryRun) {
+    return {
+      replyText: [
+        `<b>Owner Broadcast Dry-Run Complete — Job #${job.id}</b>`,
+        `• Validated Ready: <b>${job.sentCount}</b>`,
+        `• Errors / Inaccessible: <b>${job.failedCount}</b>`,
+        `• Total Targets: <b>${job.totalRecipients}</b>`,
+      ].join('\n'),
+    };
+  }
+
+  const isScheduled = job.status === 'scheduled';
   return {
     replyText: [
-      `<b>Owner Broadcast Draft #${created.job.id} Ready</b>`,
-      `• Target: <b>${created.job.totalRecipients}</b> verified group(s)`,
-      `• Mode: <b>${parsed.dryRun ? 'Dry-Run Validation' : 'Live Delivery'}</b>${parsed.pinMessage ? ' · Pin Enabled' : ''}`,
+      isScheduled
+        ? `⏰ <b>Owner Broadcast #${job.id} Scheduled</b>`
+        : `🚀 <b>Owner Broadcast #${job.id} Started Directly</b>`,
+      `• Target: <b>${job.totalRecipients}</b> verified group(s)${parsed.pinMessage ? ' · Pin Enabled' : ''}`,
+      isScheduled && job.scheduledFor
+        ? `• Scheduled For: <code>${job.scheduledFor.toISOString().replace('T', ' ').slice(0, 19)} UTC</code>`
+        : '• Delivery: <b>Running now</b>',
       '',
       '<b>Preview:</b>',
       formattedText.slice(0, 800),
-      '',
-      '<i>Confirm below to start delivery.</i>',
     ].join('\n'),
     replyMarkup: {
       inline_keyboard: [
-        [
-          {
-            text: parsed.dryRun ? 'Confirm Dry-Run' : 'Confirm & Send Now',
-            callback_data: `bc:confirm:${created.job.id}`,
-          },
-          { text: 'Cancel Draft', callback_data: `bc:cancel:${created.job.id}` },
-        ],
+        [{ text: '❌ Cancel Broadcast', callback_data: `bc:cancel:${job.id}` }],
       ],
     },
   };
@@ -520,11 +543,12 @@ export async function handleExtendedBroadcastCommand(params: {
             '',
             '<b>Usage:</b>',
             '<code>/acast Announcement text [--dry-run] [--pin] [| Open :: https://url]</code>',
-            '<i>Creates confirmation-protected Group &amp; Channel jobs and delivers to opted-in DM users.</i>',
+            '<i>Starts Group &amp; Channel broadcast jobs directly (with cancel button) and previews DM count.</i>',
           ].join('\n');
           break;
         }
 
+        const actorTelegramId = message.from?.id ? String(message.from.id) : null;
         const [groupJob, channelJob, dmResult] = await Promise.all([
           createBroadcastJob({
             title: 'All-Cast (Groups)',
@@ -541,7 +565,7 @@ export async function handleExtendedBroadcastCommand(params: {
             dryRun: parsed.dryRun,
             scheduledFor: parsed.scheduledFor ?? null,
             createdByUid: adminCheck.profileUid,
-            createdByTelegramId: message.from?.id ? String(message.from.id) : null,
+            createdByTelegramId: actorTelegramId,
             source: 'telegram',
           }),
           createBroadcastJob({
@@ -559,7 +583,7 @@ export async function handleExtendedBroadcastCommand(params: {
             dryRun: parsed.dryRun,
             scheduledFor: parsed.scheduledFor ?? null,
             createdByUid: adminCheck.profileUid,
-            createdByTelegramId: message.from?.id ? String(message.from.id) : null,
+            createdByTelegramId: actorTelegramId,
             source: 'telegram',
           }),
           runDirectUsersBroadcast({
@@ -567,44 +591,69 @@ export async function handleExtendedBroadcastCommand(params: {
             inlineButtons: parsed.buttons,
             dryRun: true, // Always preview DM count safely before sending
             actorUid: adminCheck.profileUid,
-            actorTelegramId: message.from?.id ? String(message.from.id) : null,
+            actorTelegramId,
           }),
+        ]);
+
+        const [startedGroups, startedChannels] = await Promise.all([
+          groupJob.ok
+            ? confirmAndStartBroadcastJob(groupJob.job.id, {
+                dryRunOverride: parsed.dryRun,
+                actorUid: adminCheck.profileUid,
+                actorTelegramId,
+                awaitCompletion: parsed.dryRun,
+              })
+            : Promise.resolve(null),
+          channelJob.ok
+            ? confirmAndStartBroadcastJob(channelJob.job.id, {
+                dryRunOverride: parsed.dryRun,
+                actorUid: adminCheck.profileUid,
+                actorTelegramId,
+                awaitCompletion: parsed.dryRun,
+              })
+            : Promise.resolve(null),
         ]);
 
         const keyboard: Array<Array<Record<string, string>>> = [];
         const lines = [
-          `<b>All-Destinations Broadcast Prepared (${parsed.dryRun ? 'Dry-Run' : 'Live'})</b>`,
+          parsed.dryRun
+            ? '<b>All-Destinations Broadcast Dry-Run Complete</b>'
+            : '🚀 <b>All-Destinations Broadcast Started Directly</b>',
           '',
         ];
 
-        if (groupJob.ok) {
+        if (groupJob.ok && startedGroups?.ok) {
+          const gj = startedGroups.job;
           lines.push(
-            `• Groups Job <b>#${groupJob.job.id}</b>: <b>${groupJob.job.totalRecipients}</b> group(s) awaiting confirmation`
+            parsed.dryRun
+              ? `• Groups Job <b>#${gj.id}</b>: <b>${gj.sentCount}/${gj.totalRecipients}</b> ready (${gj.failedCount} failed)`
+              : `• Groups Job <b>#${gj.id}</b>: <b>${gj.status === 'scheduled' ? 'scheduled' : 'running'}</b> across <b>${gj.totalRecipients}</b> group(s)`
           );
-          keyboard.push([
-            {
-              text: `Confirm Groups (#${groupJob.job.id})`,
-              callback_data: `bc:confirm:${groupJob.job.id}`,
-            },
-            { text: `Cancel #${groupJob.job.id}`, callback_data: `bc:cancel:${groupJob.job.id}` },
-          ]);
+          if (!parsed.dryRun) {
+            keyboard.push([
+              { text: `❌ Cancel Groups (#${gj.id})`, callback_data: `bc:cancel:${gj.id}` },
+            ]);
+          }
         } else {
-          lines.push(`• Groups: <i>${escapeHtml(groupJob.error)}</i>`);
+          const err = !groupJob.ok ? groupJob.error : startedGroups?.ok === false ? startedGroups.error : 'Failed to start.';
+          lines.push(`• Groups: <i>${escapeHtml(err)}</i>`);
         }
 
-        if (channelJob.ok) {
+        if (channelJob.ok && startedChannels?.ok) {
+          const cj = startedChannels.job;
           lines.push(
-            `• Channels Job <b>#${channelJob.job.id}</b>: <b>${channelJob.job.totalRecipients}</b> channel(s) awaiting confirmation`
+            parsed.dryRun
+              ? `• Channels Job <b>#${cj.id}</b>: <b>${cj.sentCount}/${cj.totalRecipients}</b> ready (${cj.failedCount} failed)`
+              : `• Channels Job <b>#${cj.id}</b>: <b>${cj.status === 'scheduled' ? 'scheduled' : 'running'}</b> across <b>${cj.totalRecipients}</b> channel(s)`
           );
-          keyboard.push([
-            {
-              text: `Confirm Channels (#${channelJob.job.id})`,
-              callback_data: `bc:confirm:${channelJob.job.id}`,
-            },
-            { text: `Cancel #${channelJob.job.id}`, callback_data: `bc:cancel:${channelJob.job.id}` },
-          ]);
+          if (!parsed.dryRun) {
+            keyboard.push([
+              { text: `❌ Cancel Channels (#${cj.id})`, callback_data: `bc:cancel:${cj.id}` },
+            ]);
+          }
         } else {
-          lines.push(`• Channels: <i>${escapeHtml(channelJob.error)}</i>`);
+          const err = !channelJob.ok ? channelJob.error : startedChannels?.ok === false ? startedChannels.error : 'Failed to start.';
+          lines.push(`• Channels: <i>${escapeHtml(err)}</i>`);
         }
 
         lines.push(
@@ -796,19 +845,26 @@ export async function handleExtendedBroadcastCommand(params: {
           break;
         }
 
+        const armed = await confirmAndStartBroadcastJob(created.job.id, {
+          dryRunOverride: parsed.dryRun,
+          actorUid: actorCtx.profile?.uid ?? adminCheck.profileUid,
+          actorTelegramId: message.from?.id ? String(message.from.id) : null,
+          awaitCompletion: parsed.dryRun,
+        });
+
+        if (!armed.ok) {
+          replyText = `<b>Unable to Arm Scheduled Broadcast</b>\n${escapeHtml(armed.error)}`;
+          break;
+        }
+
         replyText = [
-          `<b>Scheduled Broadcast Draft #${created.job.id}</b>`,
-          `• Target: <b>${targetType.toUpperCase()}</b> (${created.job.totalRecipients} destination(s))`,
+          `⏰ <b>Broadcast #${armed.job.id} Scheduled Directly</b>`,
+          `• Target: <b>${targetType.toUpperCase()}</b> (${armed.job.totalRecipients} destination(s))`,
           `• Scheduled For: <code>${scheduledFor.toISOString().replace('T', ' ').slice(0, 19)} UTC</code>`,
-          '',
-          '<i>Confirm below to arm this scheduled job.</i>',
         ].join('\n');
         replyMarkup = {
           inline_keyboard: [
-            [
-              { text: 'Confirm Schedule', callback_data: `bc:confirm:${created.job.id}` },
-              { text: 'Cancel', callback_data: `bc:cancel:${created.job.id}` },
-            ],
+            [{ text: '❌ Cancel Broadcast', callback_data: `bc:cancel:${armed.job.id}` }],
           ],
         };
         break;

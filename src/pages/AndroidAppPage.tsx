@@ -7,7 +7,6 @@ import {
   Shield,
   ShieldCheck,
   Gamepad2,
-  Music,
   MessageSquare,
   Megaphone,
   UserCheck,
@@ -104,13 +103,6 @@ const ANDROID_MODULES: Array<{
     route: 'arena-games',
     icon: Gamepad2,
     accentClass: 'text-amber-300 bg-amber-400/15 border-amber-400/30',
-  },
-  {
-    title: 'Music',
-    subtitle: 'Voice chat music player, tracks & queue control',
-    route: 'music',
-    icon: Music,
-    accentClass: 'text-sky-300 bg-sky-400/15 border-sky-400/30',
   },
   {
     title: 'User Profile',

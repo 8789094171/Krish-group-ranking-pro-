@@ -29,6 +29,7 @@ const MAX_NETWORK_BACKOFF_MS = 60000;
 const MAX_CONCURRENT_CHAT_WORKERS = 8;
 const STALE_BACKLOG_MIN_BATCH = 20;
 const STALE_GROUP_MESSAGE_AGE_SEC = 180;
+const STALE_GROUP_COMMAND_AGE_SEC = 600;
 
 export interface PollUpdateOutcome {
   updateId: number;
@@ -84,6 +85,20 @@ let lastError: string | null = null;
 let deadLetteredCount = 0;
 let skippedStaleBacklogCount = 0;
 const consecutiveUpdateFailures = new Map<number, number>();
+const completedPollUpdateIds = new Set<number>();
+
+function markPollUpdateCompleted(updateId: number) {
+  completedPollUpdateIds.add(updateId);
+  if (completedPollUpdateIds.size > 3000) {
+    const excess = completedPollUpdateIds.size - 2000;
+    let removed = 0;
+    for (const id of completedPollUpdateIds) {
+      completedPollUpdateIds.delete(id);
+      removed += 1;
+      if (removed >= excess) break;
+    }
+  }
+}
 
 export function getTelegramPollerStatus(): TelegramPollerStatus {
   return {
@@ -222,6 +237,7 @@ async function acquireClusterPollLock(): Promise<PollLockHandle> {
   const handle: PollLockHandle = { acquired: false, client: null, broken: false };
   try {
     const client = await pool.connect();
+    client.setMaxListeners(30);
     handle.client = client;
     handle.onError = (err: Error) => {
       handle.broken = true;
@@ -232,11 +248,55 @@ async function acquireClusterPollLock(): Promise<PollLockHandle> {
       }
     };
     client.on('error', handle.onError);
-    const lockRes = await client.query<{ locked: boolean }>(
+
+    // Ensure PostgreSQL auto-closes this lock session if a Cloud Run container freezes/stalls
+    await client.query("SET idle_session_timeout = '90s'").catch(() => {});
+
+    let lockRes = await client.query<{ locked: boolean }>(
       'SELECT pg_try_advisory_lock($1) AS locked',
       [TELEGRAM_POLLER_ADVISORY_LOCK_KEY]
     );
-    const acquired = Boolean(lockRes.rows[0]?.locked);
+    let acquired = Boolean(lockRes.rows[0]?.locked);
+
+    // If another session holds the lock, check if it is a stale/zombie idle session (>90s idle)
+    // from a previously frozen or terminated container and evict it safely.
+    if (!acquired) {
+      try {
+        const staleHolders = await client.query<{ pid: number; idle_sec: number }>(
+          `SELECT l.pid, EXTRACT(EPOCH FROM (now() - a.state_change))::int AS idle_sec
+           FROM pg_locks l
+           JOIN pg_stat_activity a ON a.pid = l.pid
+           WHERE l.locktype = 'advisory'
+             AND l.classid = 0
+             AND l.objid = $1
+             AND l.granted = true
+             AND a.pid <> pg_backend_pid()
+             AND a.usename = current_user
+             AND a.state = 'idle'
+             AND a.state_change < now() - interval '90 seconds'`,
+          [TELEGRAM_POLLER_ADVISORY_LOCK_KEY]
+        );
+        if (staleHolders.rows.length > 0) {
+          for (const holder of staleHolders.rows) {
+            console.warn(
+              `[Telegram Poller] Evicting stale zombie lock holder pid=${holder.pid} (idle ${holder.idle_sec}s).`
+            );
+            await client.query('SELECT pg_terminate_backend($1)', [holder.pid]).catch(() => {});
+          }
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          lockRes = await client.query<{ locked: boolean }>(
+            'SELECT pg_try_advisory_lock($1) AS locked',
+            [TELEGRAM_POLLER_ADVISORY_LOCK_KEY]
+          );
+          acquired = Boolean(lockRes.rows[0]?.locked);
+        }
+      } catch (staleErr) {
+        console.warn(
+          `[Telegram Poller] Stale lock inspection skipped: ${staleErr instanceof Error ? staleErr.message : String(staleErr)}`
+        );
+      }
+    }
+
     if (!acquired) {
       client.off('error', handle.onError);
       client.release(handle.broken);
@@ -263,6 +323,7 @@ async function releaseClusterPollLock(lock: PollLockHandle | null) {
   try {
     if (!shouldDestroy) {
       await client.query('SELECT pg_advisory_unlock($1)', [TELEGRAM_POLLER_ADVISORY_LOCK_KEY]);
+      await client.query('RESET idle_session_timeout').catch(() => {});
     }
   } catch {
     shouldDestroy = true;
@@ -310,6 +371,7 @@ export async function runSingleConflictSafePollCycle(options?: {
     // Cluster-wide PostgreSQL advisory lock guarantees only ONE instance calls getUpdates at once
     const lock = await acquireClusterPollLock();
     if (!lock.acquired) {
+      lastSkipReason = 'another_instance_holding_poll_lock';
       return empty({ skipped: true, skipReason: 'another_instance_holding_poll_lock' });
     }
     lockHandle = lock;
@@ -418,15 +480,32 @@ export async function runSingleConflictSafePollCycle(options?: {
     let batchSkippedStale = 0;
 
     for (const update of validUpdates) {
-      // NEVER skip commands (/start, /help, /rankings, etc.), callbacks, private messages,
-      // membership changes, or recent group messages (<= 3 min old).
-      const isCallback = Boolean(update.callback_query);
+      if (completedPollUpdateIds.has(update.update_id)) {
+        slotByUpdateId.set(update.update_id, {
+          updateId: update.update_id,
+          retryNeeded: false,
+          outcome: {
+            updateId: update.update_id,
+            handled: false,
+            reason: 'already_processed_in_prior_cycle',
+          },
+        });
+        continue;
+      }
+
+      // NEVER skip private messages, callbacks, poll_answer, membership changes, or recent group messages/commands.
+      const isCallback = Boolean(update.callback_query || (update as { poll_answer?: unknown }).poll_answer);
       const isMembership = Boolean(update.my_chat_member || update.chat_member);
       const msg = update.message;
       const isPrivateMsg = Boolean(msg && msg.chat?.type === 'private');
+      const isGroupMsg = Boolean(
+        msg && (msg.chat?.type === 'group' || msg.chat?.type === 'supergroup')
+      );
       const cmdText = (msg?.text ?? msg?.caption ?? '').trim();
       const isCommand = cmdText.startsWith('/');
       const isGroupService = Boolean(msg?.new_chat_members?.length || msg?.left_chat_member);
+      const msgAgeSec =
+        typeof msg?.date === 'number' && msg.date > 0 ? nowEpochSec - msg.date : 0;
 
       const isStaleGroupChatter =
         isBacklogDrainBatch &&
@@ -435,21 +514,31 @@ export async function runSingleConflictSafePollCycle(options?: {
         !isPrivateMsg &&
         !isCommand &&
         !isGroupService &&
-        Boolean(msg && (msg.chat?.type === 'group' || msg.chat?.type === 'supergroup')) &&
-        typeof msg?.date === 'number' &&
-        msg.date > 0 &&
-        nowEpochSec - msg.date > STALE_GROUP_MESSAGE_AGE_SEC;
+        isGroupMsg &&
+        msgAgeSec > STALE_GROUP_MESSAGE_AGE_SEC;
 
-      if (isStaleGroupChatter) {
+      const isStaleGroupCommand =
+        isBacklogDrainBatch &&
+        !isCallback &&
+        !isMembership &&
+        !isPrivateMsg &&
+        isCommand &&
+        isGroupMsg &&
+        msgAgeSec > STALE_GROUP_COMMAND_AGE_SEC;
+
+      if (isStaleGroupChatter || isStaleGroupCommand) {
         batchSkippedStale += 1;
         skippedStaleBacklogCount += 1;
+        markPollUpdateCompleted(update.update_id);
         slotByUpdateId.set(update.update_id, {
           updateId: update.update_id,
           retryNeeded: false,
           outcome: {
             updateId: update.update_id,
             handled: false,
-            reason: 'stale_backlog_chatter_fast_skipped',
+            reason: isStaleGroupCommand
+              ? 'stale_backlog_command_fast_skipped'
+              : 'stale_backlog_chatter_fast_skipped',
           },
         });
         continue;
@@ -460,14 +549,14 @@ export async function runSingleConflictSafePollCycle(options?: {
 
     if (batchSkippedStale > 0) {
       console.log(
-        `[Telegram Poller] Fast-skipped ${batchSkippedStale} stale non-command group message(s) (>3m old) during backlog catch-up so live commands reply immediately.`
+        `[Telegram Poller] Fast-skipped ${batchSkippedStale} stale group backlog update(s) so live commands reply immediately.`
       );
     }
 
-    // Prioritize commands (/start, etc.), callback queries, and private messages FIRST
+    // Prioritize commands (/start, etc.), callback queries, poll answers, and private messages FIRST
     // so interactive replies never wait behind plain group chatter in the same batch.
     const isPriorityUpdate = (u: TelegramWebhookUpdate): boolean => {
-      if (u.callback_query) return true;
+      if (u.callback_query || u.inline_query || u.chosen_inline_result || u.poll_answer) return true;
       if (u.message?.chat?.type === 'private') return true;
       const text = (u.message?.text ?? u.message?.caption ?? '').trim();
       return text.startsWith('/');
@@ -526,12 +615,38 @@ export async function runSingleConflictSafePollCycle(options?: {
           console.log(logLine);
         }
 
-        if (outcome.failed) {
+        if (outcome.failed && !outcome.handled) {
+          const isPermanentSendReason = Boolean(
+            outcome.reason &&
+              /(send_failed|reply_failed|chat_inaccessible|not enough rights|forbidden|\b400\b|\b403\b|\b404\b)/i.test(
+                outcome.reason
+              ) &&
+              !/(429|5\d\d|network|timeout)/i.test(outcome.reason)
+          );
+          if (isPermanentSendReason) {
+            consecutiveUpdateFailures.delete(update.update_id);
+            markPollUpdateCompleted(update.update_id);
+            slotByUpdateId.set(update.update_id, {
+              updateId: update.update_id,
+              retryNeeded: false,
+              outcome: {
+                updateId: update.update_id,
+                handled: outcome.handled,
+                failed: false,
+                reason: outcome.reason,
+                command: outcome.command,
+                replyMessageId: outcome.replyMessageId,
+              },
+            });
+            return;
+          }
+
           const attempts = (consecutiveUpdateFailures.get(update.update_id) ?? 0) + 1;
           consecutiveUpdateFailures.set(update.update_id, attempts);
 
           if (attempts >= MAX_CONSECUTIVE_UPDATE_FAILURES) {
             consecutiveUpdateFailures.delete(update.update_id);
+            markPollUpdateCompleted(update.update_id);
             deadLetteredCount += 1;
             lastError = `Dead-lettered update_id=${update.update_id} after ${attempts} failures (${outcome.reason})`;
             console.warn(`[Telegram Poller] ${lastError}`);
@@ -576,6 +691,7 @@ export async function runSingleConflictSafePollCycle(options?: {
         }
 
         consecutiveUpdateFailures.delete(update.update_id);
+        markPollUpdateCompleted(update.update_id);
         slotByUpdateId.set(update.update_id, {
           updateId: update.update_id,
           retryNeeded: false,
@@ -819,6 +935,7 @@ export function restartTelegramPollerServices(): {
   const previousOffset = lastConfirmedOffset ?? null;
   stopTelegramPoller();
   consecutiveUpdateFailures.clear();
+  completedPollUpdateIds.clear();
   consecutiveConflictCount = 0;
   consecutiveNetworkErrorCount = 0;
   nextAllowedPollAt = 0;

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   achievements,
@@ -9,6 +9,7 @@ import {
   broadcastRecipients,
   channels,
   dailyScores,
+  groupFilters,
   groupReports,
   groups,
   groupUserStats,
@@ -20,10 +21,25 @@ import {
   retainedMessages,
   scoreRules,
   systemSettings,
+  tagTasks,
   tgPlayableGames,
   weeklyScores,
 } from '../db/schema.ts';
 import { writeAuditLog } from '../db/users.ts';
+import {
+  ADVANCED_MULTI_FEATURE_COMMANDS,
+  handleAdvancedCommand,
+} from './advanced-commands-fix.ts';
+import {
+  ADVANCED_GROUP_MGMT_COMMANDS,
+  handleAdvancedGroupManagementCommand,
+} from './advanced-group-management-module.ts';
+import {
+  ADVANCED_PROTECTION_COMMANDS,
+  getGroupProtectionConfig,
+  handleAdvancedProtectionCommand,
+  verifyAndSyncBotGroupPermissions,
+} from './advanced-protection-system.ts';
 import {
   getActiveBotContext,
   isCloneOwnerOrCloneAdmin,
@@ -48,7 +64,16 @@ import {
   normalizeLeaderboardLimit,
   normalizeLeaderboardPeriod,
 } from './bot-leaderboard.ts';
-import { handleWhisperCallbackQuery } from './whisper-system.ts';
+import {
+  handleWhisperCallbackQuery,
+  handleWhisperStartDeepLink,
+} from './whisper-system.ts';
+import {
+  WHISPER_PRO_COMMAND_NAMES,
+  handleWhisperProCallbackQuery,
+  handleWhisperProCommand,
+  recordMemberRecord,
+} from './whisper-pro.ts';
 import { CORE_ADMIN_COMMAND_NAMES, handleTelegramAdminCommand } from './bot-admin-commands.ts';
 import {
   EXTENDED_BROADCAST_COMMAND_NAMES,
@@ -69,6 +94,7 @@ import {
 import {
   GROUP_MGMT_UPGRADE_COMMAND_NAMES,
   handleGroupManagementUpgradeCommand,
+  invalidateGroupFiltersCache,
 } from './group-management.ts';
 import {
   GROWTH_COMMAND_NAMES,
@@ -95,6 +121,19 @@ import {
   ULTIMATE_GAMING_ECONOMY_COMMANDS,
   handleUltimateGamingEconomyCommand,
 } from './ultimate-gaming-economy.ts';
+import {
+  ECONOMY_COMBAT_COMMAND_NAMES,
+  handleEconomyCombatCommand,
+} from './bot-economy-combat.ts';
+import {
+  ECONOMY_REPAIR_COMMAND_NAMES,
+  handleEconomyRepairCallbackQuery,
+  handleEconomyRepairCommand,
+} from './economy-repair-commands.ts';
+import {
+  computeLiveLevelProgress,
+  ensureLiveEconomyProfile,
+} from './economy-ledger-engine.ts';
 import {
   ULTIMATE_GAME_COMMAND_NAMES,
   handleUltimateGameCallback,
@@ -134,8 +173,15 @@ import {
   handlePromoStartCommand,
   handlePromoCallbackQuery,
   getStoredStartMessage,
+  sendStartWelcomeBanner,
   START_INLINE_KEYBOARD,
 } from './promo-start-manager.ts';
+import {
+  PET_GARDEN_COMMAND_NAMES,
+  handlePetGardenAndMenuCallback,
+  handlePetGardenCommand,
+} from './pet-garden-system.ts';
+import { handleAutoPromoCallbackQuery } from './auto-promo-pro.ts';
 import {
   MODERATION_COMMAND_NAMES,
   handleGroupModerationCommand,
@@ -145,16 +191,40 @@ import {
   handleFreePermissionCommand,
 } from './free-permissions.ts';
 import {
+  MEMBER_ACCESS_CONTROL_COMMAND_NAMES,
+  checkGroupCommandMemberAllowlist,
+  handleMemberAccessControlCommand,
+} from './member-access-control.ts';
+import {
   KRISH_EXTRA_COMMAND_NAMES,
   handleKrishExtraCallback,
   handleKrishExtraCommand,
 } from './bot-krish-extra.ts';
-import { formatBotCard } from './bot-reply-formatter.ts';
 import {
-  MUSIC_COMMAND_NAMES,
-  handleMusicBotCommand,
-  hasActiveVoiceMusicSession,
-} from './music-vc.ts';
+  formatBotCard,
+  formatKawaiiErrorCard,
+  resolveEmojiSlot,
+  sanitizeTelegramErrorReason,
+} from './bot-reply-formatter.ts';
+import {
+  buildCategoryPage,
+  buildDirectoryOverview,
+  findDirectoryCategoryIndex,
+  handleDirectoryAndKawaiiCallback,
+} from './kawaii-command-directory.ts';
+import {
+  KAWAII_UPGRADE_COMMAND_NAMES,
+  buildRealKawaiiProfileCard,
+  handleAutomodCallbackQuery,
+  handleKawaiiUpgradeCommand,
+} from './kawaii-upgrade-commands.ts';
+import {
+  EMOJI_ADMIN_COMMAND_NAMES,
+  handleEmojiSystemCallbackQuery,
+  handleEmojiSystemCommand,
+  isEmojiSystemCallbackData,
+  isStickerPhotoConversionIntent,
+} from './emoji-system.ts';
 import {
   VIDEO_COMMAND_NAMES,
   handleVideoBotCommand,
@@ -168,13 +238,55 @@ import {
   handlePicWorkBotCommand,
 } from './pic-work-bot.ts';
 import {
+  PHOTO_STUDIO_COMMAND_NAMES,
+  handlePhotoStudioCallback,
+  handlePhotoStudioCommand,
+} from './photo-studio-pro.ts';
+import {
+  EXPANSION_COMMAND_NAMES,
+  handleExpansionCommand,
+  recordCommandActivityLog,
+} from './group-systems-expansion.ts';
+import {
+  VOICE_INVITE_COMMAND_NAMES,
+  handleVoiceInviteCallbackQuery,
+  handleVoiceInviteCommand,
+} from './voice-invite-tracker.ts';
+import {
+  LEVEL4_COMMAND_NAMES,
+  handleLevel4CallbackQuery,
+  handleLevel4Command,
+} from './expansion-level4.ts';
+import {
+  SOCIAL_AND_EXP3_COMMAND_NAMES,
+  handleSocialAndExp3Command,
+  handleSocialExp3CallbackQuery,
+} from './expansion-social-and-three.ts';
+import {
+  GROUP_LINK_COMMAND_NAMES,
+  handleGroupLinkCallbackQuery,
+  handleGroupLinkCommand,
+} from './group-link-system.ts';
+import {
   UTILITY_CALC_COMMAND_NAMES,
   handleUtilityCalcCommand,
 } from './utility-calc.ts';
 import {
+  ADV_INFO_COMMAND_NAMES,
+  handleAdvancedInfoCallback,
+  handleAdvancedInfoCommand,
+} from './advanced-info-system.ts';
+import {
   STARS_COMMAND_NAMES,
   handleStarsBotCommand,
 } from './telegram-stars.ts';
+import {
+  buildPaidPlansKeyboard,
+  buildPaidUpgradePromptText,
+  checkMemberPaidAccess,
+  handlePaidPlanCallbackQuery,
+  sendSubscriptionStarsInvoice,
+} from './paid-membership.ts';
 import {
   AUTO_DELETE_COMMAND_NAMES,
   enqueueAutoDeleteByChatId,
@@ -189,6 +301,61 @@ import {
   recordRetainedMessage,
   updateGroupMessagePolicy,
 } from './message-retention.ts';
+import {
+  CHALLENGE_COMMAND_NAMES,
+  handleChallengeCallbackQuery,
+  handleChallengeCommand,
+} from './challenge-system.ts';
+import {
+  TAG_ALL_COMMAND_NAMES,
+  handleTagAllCallbackQuery,
+  handleTagAllCommand,
+} from './tag-all-system.ts';
+import { handleTranslationCallbackQuery } from './translate-helper.ts';
+import {
+  COMMUNITY_UPGRADE_COMMAND_NAMES,
+  handleCommunityUpgradeCallbackQuery,
+  handleCommunityUpgradeCommand,
+} from './community-upgrade-system.ts';
+import {
+  APPROVAL_COMMAND_NAMES,
+  handleApprovalCallbackQuery,
+  handleApprovalCommand,
+} from './group-approval-system.ts';
+import {
+  SECRET_EVENT_COMMAND_NAMES,
+  handleSecretEventCallbackQuery,
+  handleSecretEventCommand,
+} from './secret-event-system.ts';
+import {
+  ARENA_ANALYTICS_COMMAND_NAMES,
+  PHOTO_REPORT_COMMAND_NAMES,
+  handleArenaAnalyticsCallbackQuery,
+  handleArenaAnalyticsCommand,
+  handlePhotoReportCommand,
+} from './arena-analytics-system.ts';
+import {
+  PROMO_CORE_COMMAND_NAMES,
+  handlePromoCoreCallbackQuery,
+  handlePromoCoreCommand,
+} from './telegram-ads-system.ts';
+import {
+  PROMO_ADVANCED_COMMAND_NAMES,
+  handlePromoAdvancedCallbackQuery,
+  handlePromoAdvancedCommand,
+} from './telegram-ads-advanced.ts';
+import {
+  ANIME_MEGA_COMMAND_NAMES,
+  handleAnimeMegaCallbackQuery,
+  handleAnimeMegaCommand,
+} from './anime-mega-upgrade.ts';
+import {
+  QUIZ_SYSTEM_ONLY_COMMANDS,
+  getActiveQuizRunnerSession,
+  getUserDraftSession,
+  handleAdvancedQuizCommand,
+  handleQuizCallbackQuery,
+} from './advanced-quiz-system.ts';
 
 import {
   BROADCAST_COMMAND_NAMES,
@@ -230,8 +397,10 @@ import {
   answerTelegramCallbackQuery,
   editTelegramMessageText,
   getPublicWebsiteUrl,
+  getTelegramChatAdministrators,
   getVerifiedBotInfo,
   hashTelegramActorId,
+  isPermanentTelegramSendError,
   isTelegramChatAdministrator,
   sendTelegramDice,
   sendTelegramDocumentBuffer,
@@ -378,6 +547,8 @@ function getCloneModuleForCommand(command: string): keyof CloneEnabledModules | 
   }
   if (
     GROUP_MGMT_UPGRADE_COMMAND_NAMES.has(command) ||
+    ADVANCED_GROUP_MGMT_COMMANDS.has(command) ||
+    ADVANCED_PROTECTION_COMMANDS.has(command) ||
     [
       'addgroup',
       'removegroup',
@@ -528,14 +699,37 @@ async function resolveChannelFromArg(query?: string): Promise<typeof channels.$i
   );
 }
 
-async function canManageGroupSettings(params: {
+export function isAnonymousGroupAdminMessage(msg: {
+  from?: { id?: number; is_bot?: boolean };
+  sender_chat?: { id?: number };
+  chat?: { id?: number; type?: string };
+}): boolean {
+  const isGroup = msg.chat?.type === 'group' || msg.chat?.type === 'supergroup';
+  return Boolean(
+    isGroup &&
+      msg.from?.id === 1087968824 &&
+      msg.sender_chat?.id !== undefined &&
+      msg.chat?.id !== undefined &&
+      msg.sender_chat.id === msg.chat.id
+  );
+}
+
+export async function canManageGroupSettings(params: {
   chatId: number | string;
   userId?: number;
   username?: string;
+  senderChatId?: number;
 }): Promise<{ allowed: boolean; actorUid: string | null; reason: string }> {
   const actor = await getTelegramActorContext(params.userId, params.username);
   if (actor.isAdmin) {
     return { allowed: true, actorUid: actor.profileUid, reason: 'platform_admin' };
+  }
+  if (
+    params.userId === 1087968824 &&
+    params.senderChatId !== undefined &&
+    String(params.senderChatId) === String(params.chatId)
+  ) {
+    return { allowed: true, actorUid: null, reason: 'group_anonymous_admin' };
   }
   if (!params.userId) {
     return { allowed: false, actorUid: null, reason: 'missing_user' };
@@ -555,34 +749,108 @@ function buildHelpCategoryText(category: string, isAdmin: boolean, botUsername: 
   const botLabel = botUsername ? `@${escapeHtml(botUsername)}` : 'this bot';
   const cat = category.toLowerCase();
 
-  if (cat === 'ranking' || cat === 'rewards') {
+  if (cat === 'ranking') {
     return formatBotCard({
       theme: 'ranking',
-      title: 'Ranking & Leaderboard Guide',
+      title: '1. Ranking System (Locked Core)',
       statusBadge: 'RANKING',
       lines: [
         '• <code>/leaderboard</code> · <code>/rankings</code> — Live global podium with pagination',
-        '• <code>/top</code> · <code>/top10</code> · <code>/top20</code> · <code>/top50</code> · <code>/top100</code>',
-        '• <code>/dailytop</code> · <code>/weeklytop</code> · <code>/monthlytop</code> · <code>/countrytop [ISO2]</code>',
-        '• <code>/rank</code> · <code>/myrank</code> · <code>/grouprank &lt;group&gt;</code> · <code>/mytop</code>',
+        '• <code>/ranking</code> · <code>/top</code> · <code>/top10</code> · <code>/top20</code> · <code>/top50</code> · <code>/top100</code>',
+        '• <code>/daily</code> · <code>/weekly</code> · <code>/monthly</code> · <code>/dailytop</code> · <code>/weeklytop</code> · <code>/monthlytop</code>',
+        '• <code>/rank</code> · <code>/myrank</code> · <code>/grouprank</code> · <code>/countrytop</code> · <code>/mytop</code>',
         '• <code>/points</code> · <code>/score</code> · <code>/rankhistory</code> · <code>/compare &lt;g1&gt; &lt;g2&gt;</code>',
-        '• <b>Rewards:</b> <code>/level</code> · <code>/xp</code> · <code>/badges</code> · <code>/achievements</code> · <code>/trophy</code>',
+      ],
+      footer: 'Original ranking points, math & history preserved 100% untouched',
+    });
+  }
+  if (cat === 'challenges' || cat === 'challenge') {
+    return formatBotCard({
+      theme: 'ranking',
+      title: '2. Group Challenge System',
+      statusBadge: '7 COMMANDS',
+      lines: [
+        '• <code>/challenge [title | target | reward]</code> — Launch or join group challenge',
+        '• <code>/dailychallenge</code> — Daily community challenge with live target bar',
+        '• <code>/weeklychallenge</code> — Weekly group competition &amp; prize pool',
+        '• <code>/challengeinfo</code> — View active challenge progress &amp; buttons',
+        '• <code>/challengeleaderboard</code> — Top challenge scorers (separate score pool)',
+        '• <code>/challengehistory</code> · <code>/challengeend</code> — Archive &amp; winner control',
+      ],
+      footer: 'Separate challenge scores · Passive message & game-win tracking',
+    });
+  }
+  if (cat === 'tag' || cat === 'tagall') {
+    return formatBotCard({
+      theme: 'group',
+      title: '3. Advanced Tag All System',
+      statusBadge: '9 COMMANDS',
+      lines: [
+        '• <code>/tagall [message]</code> — Mention eligible real members 1-by-1',
+        '• <code>/tagadmins</code> · <code>/admintag</code> — Tag real group administrators',
+        '• <code>/ownertag</code> · <code>/tagowner</code> — Tag verified group creator',
+        '• <code>/tagpause</code> · <code>/tagresume</code> · <code>/tagstop</code> — Live session controls',
+        '• <code>/tagstatus</code> — Inspect active task progress &amp; FloodWait state',
+        '• <code>/tagcount</code> — Telegram total member count vs reachable members',
+      ],
+      footer: '1 member per message · No duplicates · No artificial member cap',
+    });
+  }
+  if (cat === 'achievements' || cat === 'achievement') {
+    return formatBotCard({
+      theme: 'ranking',
+      title: '6. Achievements & Badges',
+      statusBadge: '7 BADGES',
+      lines: [
+        '• <code>/myachievements</code> — Inspect unlocked &amp; upcoming milestone badges',
+        '• <code>/groupachievements</code> — Recent member achievements in this group',
+        '• <code>/achievementleaderboard</code> — Members ranked by badge count',
+        '• <b>Milestones:</b> First Message · Active Member · Quiz Champion · Challenge Winner · Weekly Champion · Helpful Member · Group Veteran',
       ],
     });
   }
-  if (cat === 'music') {
+  if (cat === 'analytics' || cat === 'activity') {
     return formatBotCard({
-      theme: 'music',
-      title: 'Music & Voice Chat Commands',
-      statusBadge: '14 COMMANDS',
+      theme: 'utility',
+      title: '7. Group Analytics & Insights',
+      statusBadge: '5 COMMANDS',
       lines: [
-        '• <code>/play &lt;song or audio URL&gt;</code> — Queue &amp; play audio in group VC',
-        '• <code>/song &lt;query&gt;</code> — Search &amp; send direct audio file',
-        '• <code>/pause</code> · <code>/resume</code> · <code>/skip</code> · <code>/stop</code> — VC playback controls',
-        '• <code>/queue</code> · <code>/nowplaying</code> · <code>/clearqueue</code> · <code>/remove &lt;pos&gt;</code>',
-        '• <code>/volume &lt;1-200&gt;</code> · <code>/shuffle</code> · <code>/loop &lt;off|track|queue&gt;</code>',
-        '• <code>/musichelp</code> — Detailed Music Player &amp; VC worker guide',
+        '• <code>/dailyactivity</code> — Real 24-hour message &amp; active member breakdown',
+        '• <code>/weeklyactivity</code> — Real 7-day group activity timeline &amp; peaks',
+        '• <code>/monthlyactivity</code> — Real 30-day growth &amp; participation summary',
+        '• <code>/topchatters</code> — Most active message senders in this group',
+        '• <code>/messagecount [@user]</code> — Verified group &amp; member message totals',
       ],
+      footer: '100% live PostgreSQL telemetry — zero fabricated numbers',
+    });
+  }
+  if (cat === 'tools' || cat === 'smarttools') {
+    return formatBotCard({
+      theme: 'utility',
+      title: '10. Smart Group Tools',
+      statusBadge: '8 COMMANDS',
+      lines: [
+        '• <code>/keywords</code> · <code>/addkeyword</code> · <code>/delkeyword</code> — Auto-reply triggers',
+        '• <code>/save &lt;key&gt; &lt;text&gt;</code> · <code>/get &lt;key&gt;</code> · <code>/groupnotes</code> — Shared group notes',
+        '• <code>/quickpoll &lt;question&gt;</code> — Instant Yes/No/Maybe Telegram group poll',
+        '• <code>/groupvote &lt;question | opt1 | opt2 ...&gt;</code> — Custom multi-option poll',
+        '• <code>/eventcreate &lt;title | date | details&gt;</code> · <code>/eventlist</code> — Group events',
+      ],
+    });
+  }
+  if (cat === 'rewards') {
+    return formatBotCard({
+      theme: 'ranking',
+      title: '5. Daily Rewards & Streaks',
+      statusBadge: 'REWARDS',
+      lines: [
+        '• <code>/myrewards</code> — Claim daily bonus, inspect streak &amp; claim history',
+        '• <code>/streak</code> — Consecutive active UTC day streak tracker',
+        '• <code>/rewards</code> — Group reward progression &amp; unlocked milestones',
+        '• <code>/rewardleaderboard</code> — Separate daily reward &amp; streak rankings',
+        '• <code>/level</code> · <code>/xp</code> · <code>/badges</code> · <code>/trophy</code> — Bonus tiers',
+      ],
+      footer: 'Protected by daily duplicate-claim guard (rewards != ranking points)',
     });
   }
   if (cat === 'video') {
@@ -603,30 +871,60 @@ function buildHelpCategoryText(category: string, isAdmin: boolean, botUsername: 
   if (cat === 'sticker') {
     return formatBotCard({
       theme: 'sticker',
-      title: 'Sticker & Kang System',
-      statusBadge: '8 COMMANDS',
+      title: 'Sticker, Custom Emoji & Animation Studio',
+      statusBadge: '15 COMMANDS',
       lines: [
-        '• <code>/kang [emoji]</code> — Reply to sticker/photo to add to your pack',
-        '• <code>/addsticker [pack] [emoji]</code> — Add replied image/sticker to pack',
-        '• <code>/stickerid</code> — Inspect file_id, unique_id, emoji &amp; pack',
-        '• <code>/packinfo &lt;pack&gt;</code> — View sticker pack count &amp; emojis',
-        '• <code>/packclone &lt;source_pack&gt; [title]</code> — Clone up to 20 stickers',
+        '• <code>/sticker [round]</code> — Convert replied photo into 512x512 WebP sticker',
+        '• <code>/kang [emoji]</code> · <code>/addsticker [pack] [emoji]</code> — Add to sticker pack',
+        '• <code>/stickerid</code> · <code>/packinfo &lt;pack&gt;</code> · <code>/packclone &lt;pack&gt;</code>',
         '• <code>/delsticker</code> · <code>/renamepack &lt;pack&gt; &lt;title&gt;</code> · <code>/kanghelp</code>',
+        '• <b>[Admin Emoji Studio]:</b> <code>/emoji</code> · <code>/emojistatus</code> · <code>/emojiset</code> · <code>/emojilist</code> · <code>/emojiremove</code> · <code>/stickerlist</code>',
       ],
     });
   }
   if (cat === 'group' || cat === 'channel' || cat === 'broadcast') {
     return formatBotCard({
       theme: 'group',
-      title: 'Group Management, Tag & Broadcast',
-      statusBadge: 'GROUP MGMT',
+      title: '8. Group Security & Moderation',
+      statusBadge: 'SECURITY',
       lines: [
-        '<b>ALL FREE &amp; Admins:</b> <code>/free</code> · <code>/unfree</code> · <code>/freelist</code> · <code>/admins</code> · <code>/adminlist</code> · <code>/promote</code> · <code>/demote</code>',
-        '<b>Moderation:</b> <code>/ban</code> · <code>/unban</code> · <code>/kick</code> · <code>/mute</code> · <code>/unmute</code> · <code>/warn</code> · <code>/resetwarn</code> · <code>/purge</code> · <code>/lock</code> · <code>/unlock</code> · <code>/antilink</code> · <code>/filter</code>',
-        '<b>Anti-Flood Security:</b> <code>/antiflood</code> · <code>/setflood</code> · <code>/setfloodtime</code> · <code>/floodstatus</code> · <code>/spamusers</code> · <code>/floodstats</code> · <code>/clearspam</code>',
-        '<b>Tagging:</b> <code>/tagall</code> · <code>/tagadmins</code> · <code>/tagowner</code> · <code>/tagonline</code> · <code>/tagstop</code> · <code>/cancel</code> · <code>/tagstatus</code>',
-        '<b>Broadcast &amp; Channels:</b> <code>/broadcast</code> · <code>/gbroadcast</code> · <code>/cbroadcast</code> · <code>/channels</code> · <code>/addchannel</code>',
+        '<b>Admins &amp; Locks:</b> <code>/admins</code> · <code>/promote</code> · <code>/demote</code> · <code>/lock</code> · <code>/unlock</code> · <code>/antilink</code> · <code>/antiflood</code>',
+        '<b>Moderation:</b> <code>/ban</code> · <code>/unban</code> · <code>/kick</code> · <code>/mute</code> · <code>/unmute</code> · <code>/warn</code> · <code>/warnings</code> · <code>/resetwarns</code> · <code>/purge</code>',
+        '<b>Rules &amp; Audit Logs:</b> <code>/rules</code> · <code>/setrules</code> · <code>/adminlog</code> · <code>/modreport</code> · <code>/modreports</code>',
+        '<b>Tag All &amp; Broadcast:</b> <code>/tagall</code> · <code>/tagadmins</code> · <code>/tagcount</code> · <code>/broadcast</code> · <code>/gbroadcast</code> · <code>/cbroadcast</code>',
       ],
+    });
+  }
+  if (cat === 'voice' || cat === 'voiceinvite' || cat === 'voiceinvites' || cat === 'vc') {
+    return formatBotCard({
+      theme: 'utility',
+      title: 'Voice Chat & Video Chat Invite Tracker',
+      statusBadge: '17 COMMANDS',
+      lines: [
+        '• <code>/voiceinvite</code> · <code>/voiceinviteon</code> · <code>/voiceinviteoff</code> — Enable &amp; inspect live VC invite tracking',
+        '• <code>/voiceinvites</code> · <code>/voiceinviteinfo</code> · <code>/voiceinvitelog</code> — View recent invites &amp; log toggle',
+        '• <code>/voicechatstats</code> · <code>/voiceleaderboard</code> · <code>/voiceinvitetop</code> — Top inviters &amp; group VC stats',
+        '• <code>/voiceactive</code> · <code>/voicehistory</code> · <code>/voiceparticipants</code> — Active calls &amp; verified join history',
+        '• <code>/voiceinviteexport</code> · <code>/voiceinviteclear</code> · <code>/voiceadminstats</code> · <code>/voicechatreport</code>',
+        '• <code>/voiceinvitehelp</code> — Detailed Voice Invite verification &amp; permissions guide',
+      ],
+      footer: 'Zero fake attribution — Telegram identity & verification status shown live',
+    });
+  }
+  if (cat === 'links' || cat === 'link' || cat === 'grouplinks') {
+    return formatBotCard({
+      theme: 'group',
+      title: '9. Group Link Management & Referral System',
+      statusBadge: '9 COMMANDS',
+      lines: [
+        '• <code>/link</code> · <code>/setlink &lt;url&gt;</code> — Get or set group invite links',
+        '• <code>/linkinfo [hash]</code> · <code>/linklist</code> — Inspect link metadata &amp; status',
+        '• <code>/linkrefresh</code> · <code>/linkrevoke [hash|all]</code> — Rotate or revoke links (Admin/Owner)',
+        '• <code>/linkstats</code> — Daily/weekly/monthly invite stats &amp; Top Inviters',
+        '• <code>/linkqr [gold|purple|dark|classic]</code> — Styled group QR code',
+        '• <code>/linkhelp</code> — Security rules &amp; anti-spam referral details',
+      ],
+      footer: 'Tracked via Telegram ChatMemberUpdated & Bot API invite links',
     });
   }
   if (cat === 'admin') {
@@ -636,6 +934,7 @@ function buildHelpCategoryText(category: string, isAdmin: boolean, botUsername: 
       statusBadge: isAdmin ? 'AUTHORIZED' : 'RESTRICTED',
       lines: [
         '• <code>/admin</code> · <code>/adminlist</code> · <code>/users</code> · <code>/userinfo</code>',
+        '• <code>/emoji</code> · <code>/emojistatus</code> · <code>/emojiset</code> · <code>/emojilist</code> · <code>/emojiremove</code> · <code>/stickerlist</code>',
         '• <code>/addadmin</code> · <code>/removeadmin</code> · <code>/blockuser</code> · <code>/unblockuser</code>',
         '• <code>/antiflood</code> · <code>/setflood</code> · <code>/setfloodtime</code> · <code>/floodstatus</code> · <code>/spamusers</code> · <code>/clearspam</code>',
         '• <code>/system</code> · <code>/webhook</code> · <code>/logs</code> · <code>/backup</code> · <code>/maintenance</code>',
@@ -666,21 +965,24 @@ function buildHelpCategoryText(category: string, isAdmin: boolean, botUsername: 
         '',
         '• Type <code>Krish</code> — Start AI Chat Mode (or <code>Krish &lt;question&gt;</code>)',
         '• <code>/ai &lt;question&gt;</code> or <code>/ask &lt;question&gt;</code> — Ask directly',
-        '• <code>/translate</code> · <code>/summarize</code> · <code>/grammar</code> · <code>/code</code> · <code>/wiki</code>',
+        '• <code>/translate</code> · <code>/trlang</code> · <code>/detectlang</code> · <code>/trcard</code> — Smart translation',
+        '• <code>/summarize</code> · <code>/grammar</code> · <code>/code</code> · <code>/wiki</code>',
         '• <code>/reset</code> · <code>/clearai</code> · <code>/stop</code> — Manage AI chat session',
       ],
     });
   }
-  if (cat === 'utility' || cat === 'reports') {
+  if (cat === 'utility' || cat === 'reports' || cat === 'expansion') {
     return formatBotCard({
       theme: 'utility',
-      title: 'Utility, Calculator & Donations',
+      title: 'Utility, QR, Reminders & Reports',
       statusBadge: 'UTILITY',
       lines: [
         '• <code>/calc &lt;expr&gt;</code> · <code>/scientific &lt;expr&gt;</code> — Safe precision calculator',
-        '• <code>/alive</code> · <code>/systemhealth</code> · <code>/databasehealth</code> — Runtime status',
-        '• <code>/donate [stars]</code> · <code>/stars</code> — Telegram Stars (XTR) support',
-        '• <code>/id</code> · <code>/info</code> · <code>/stats</code> · <code>/export</code> · <code>/updates</code> · <code>/version</code>',
+        '• <code>/qrcode &lt;text&gt;</code> · <code>/qrstyle</code> · <code>/qrgroup</code> — QR code generator',
+        '• <code>/remind &lt;time&gt; &lt;msg&gt;</code> · <code>/delremind</code> · <code>/clearreminders</code> — Reminders',
+        '• <code>/base64</code> · <code>/hash</code> · <code>/passgen</code> · <code>/colorhex</code> — Developer &amp; color utilities',
+        '• <code>/dailyactivity</code> · <code>/weeklyactivity</code> · <code>/monthlyactivity</code> · <code>/topchatters</code>',
+        '• <code>/alive</code> · <code>/donate [stars]</code> · <code>/id</code> · <code>/info</code> · <code>/stats</code> · <code>/version</code>',
       ],
     });
   }
@@ -690,9 +992,10 @@ function buildHelpCategoryText(category: string, isAdmin: boolean, botUsername: 
       title: 'Group & Auto-Delete Settings',
       statusBadge: 'SETTINGS',
       lines: [
-        '• <code>/settings</code> · <code>/groupsettings</code> — Interactive group control toggles',
+        '• <code>/settings</code> · <code>/groupsettings</code> · <code>/groupconfig</code> — Group configuration',
         '• <code>/autodelete [on|off|30s|5m]</code> · <code>/cleanup</code> — Auto-delete queue &amp; cleanup',
-        '• <code>/welcome</code> · <code>/goodbye</code> · <code>/rules</code> · <code>/setrules</code>',
+        '• <code>/welcomeon</code> · <code>/welcomeoff</code> · <code>/goodbyeon</code> · <code>/goodbyeoff</code> · <code>/setwelcomeimg</code>',
+        '• <code>/rules</code> · <code>/setrules</code> · <code>/clearrules</code> · <code>/settimezone</code> · <code>/resetconfig</code>',
         '• <code>/antispam</code> · <code>/antiflood</code> · <code>/antilink</code> · <code>/setlanguage</code>',
       ],
     });
@@ -714,19 +1017,15 @@ function buildHelpCategoryText(category: string, isAdmin: boolean, botUsername: 
   if (cat === 'picwork' || cat === 'pic') {
     return formatBotCard({
       theme: 'picwork',
-      title: 'PIC WORK BOT — AI Image Studio',
-      statusBadge: '11 COMMANDS',
+      title: 'PIC WORK BOT — AI Photo Studio',
+      statusBadge: '39 COMMANDS',
       lines: [
         'Reply to any photo, image file, or static sticker with:',
-        '• <code>/picwork</code> · <code>/pic</code> — Open PIC WORK BOT interactive guide',
-        '• <code>/removebg [tolerance]</code> — Transparent PNG background removal',
-        '• <code>/enhance</code> — Auto-exposure, sharpness &amp; vibrance',
-        '• <code>/picfilter &lt;royal_gold|neon_purple|cyber_blue|noir|vivid|warm_sunset|vintage|cool_ice&gt;</code>',
-        '• <code>/crop &lt;1:1|16:9|4:3|9:16&gt;</code> · <code>/resize &lt;w&gt; [h]</code> — Smart crop &amp; resize',
-        '• <code>/imgtosticker [round]</code> — Convert to 512×512 Telegram WebP sticker',
-        '• <code>/textonpic &lt;text&gt;</code> — Render Royal Gold headline typography',
-        '• <code>/aiimg &lt;prompt&gt;</code> — Gemini Vision AI Photo Editor',
-        '• <code>/convertimg &lt;png|jpg|webp|avif|tiff&gt;</code> — Convert image format',
+        '• <code>/picwork</code> · <code>/pic</code> · <code>/piclimits</code> · <code>/pichistory</code> · <code>/picprojects</code>',
+        '• <b>Background &amp; AI:</b> <code>/removebg</code> · <code>/bgblur</code> · <code>/bgcolor</code> · <code>/upscale</code> · <code>/denoise</code> · <code>/sharpen</code> · <code>/restore</code> · <code>/colorize</code> · <code>/cartoon</code> · <code>/aiimg</code>',
+        '• <b>Creators:</b> <code>/avatar</code> · <code>/logo</code> · <code>/thumbnail</code> · <code>/collage</code> · <code>/memegen</code> · <code>/watermark</code> · <code>/textonpic</code>',
+        '• <b>Adjust &amp; Frame:</b> <code>/enhance</code> · <code>/picfilter</code> · <code>/brightness</code> · <code>/contrast</code> · <code>/saturation</code> · <code>/border</code> · <code>/frame</code> · <code>/shadow</code>',
+        '• <b>Transform &amp; Info:</b> <code>/crop</code> · <code>/resize</code> · <code>/rotate</code> · <code>/flipimg</code> · <code>/compress</code> · <code>/convertimg</code> · <code>/imgtosticker</code> · <code>/palette</code> · <code>/imginfo</code>',
       ],
       footer: 'Synced live with Web & Android PIC WORK BOT Studio',
     });
@@ -734,28 +1033,16 @@ function buildHelpCategoryText(category: string, isAdmin: boolean, botUsername: 
   if (cat === 'games' || cat === 'game') {
     return formatBotCard({
       theme: 'ranking',
-      title: 'Games, Trivia & Virtual Economy',
+      title: '4. Premium Group Games',
       statusBadge: 'GAMES',
       lines: [
-        '• <code>/games</code> — List all playable interactive group &amp; DM games',
-        '• <code>/hangman</code> · <code>/stophangman</code> — Live multiplayer Hangman',
-        '• <code>/wordsearch</code> · <code>/wordgrid</code> · <code>/wordle</code> — Word puzzle challenges',
-        '• <code>/chess</code> · <code>/uno</code> · <code>/ludo</code> · <code>/mines</code> · <code>/dice</code> · <code>/slot</code>',
-        '• <code>/cricket</code> · <code>/quiz</code> — Tournament &amp; trivia battles',
-        '• <code>/balance</code> · <code>/dailybonus</code> · <code>/richlist</code> — Coins &amp; XP rewards',
+        '• <code>/game</code> · <code>/games</code> — Interactive group game arcade hub',
+        '• <code>/quiz</code> · <code>/trivia</code> — Multiplayer quiz &amp; trivia battles',
+        '• <code>/guess [num]</code> · <code>/wordgame</code> · <code>/riddle</code> — Guessing &amp; puzzle games',
+        '• <code>/gameleaderboard</code> · <code>/gamestats</code> — Separate game score &amp; win stats',
+        '• <code>/hangman</code> · <code>/cricket</code> · <code>/mines</code> · <code>/dice</code> · <code>/chess</code> · <code>/uno</code>',
       ],
-    });
-  }
-  if (cat === 'rewards') {
-    return formatBotCard({
-      theme: 'ranking',
-      title: 'Rewards & Gamification Commands',
-      statusBadge: 'REWARDS',
-      lines: [
-        '• <code>/level [group]</code> · <code>/xp [group]</code> — Group XP progress bar',
-        '• <code>/badges [group]</code> · <code>/achievements [group]</code> — Milestone badges',
-        '• <code>/trophy [group]</code> — Trophy tier &amp; Top 3 Podium',
-      ],
+      footer: 'Game wins update separate game stats & active challenges',
     });
   }
 
@@ -776,27 +1063,28 @@ function buildHelpCategoryText(category: string, isAdmin: boolean, botUsername: 
   }
 
   const lines = [
-    '<b>👑 KRISH GROUP RANKING PRO — Live Suites:</b>',
-    '',
-    '1. <b>Ranking (10+):</b> <code>/ranking</code> · <code>/leaderboard</code> · <code>/daily</code> · <code>/weekly</code> · <code>/monthly</code> · <code>/groupscore</code> · <code>/rankstats</code>',
-    '2. <b>Profile &amp; Group:</b> <code>/profile</code> · <code>/userinfo</code> · <code>/mystats</code> · <code>/groupinfo</code> · <code>/groupdaily</code> · <code>/badges</code>',
-    '3. <b>Tags &amp; Moderation:</b> <code>/tagall</code> · <code>/tagadmins</code> · <code>/ownertag</code> · <code>/warn</code> · <code>/mute</code> · <code>/ban</code> · <code>/purge</code>',
-    '4. <b>PIC WORK BOT (10+):</b> <code>/pic</code> · <code>/editphoto</code> · <code>/removebg</code> · <code>/enhance</code> · <code>/filter</code> · <code>/sticker</code> · <code>/addtext</code> · <code>/convert</code>',
-    '5. <b>Message Tools (46):</b> <code>/searchmsg</code> · <code>/editmsg</code> · <code>/delmsg</code> · <code>/cleanservice</code> · <code>/cleanlinks</code> · <code>/keyword</code> · <code>/messageaudit</code>',
-    '6. <b>Games &amp; Music:</b> <code>/game</code> · <code>/mines</code> · <code>/quiz</code> · <code>/wordgame</code> · <code>/dice</code> · <code>/play</code> · <code>/queue</code> · <code>/musichelp</code>',
-    '7. <b>Admin &amp; Clones:</b> <code>/admin</code> · <code>/broadcast</code> · <code>/channelbroadcast</code> · <code>/clonebot</code> · <code>/systemstatus</code> · <code>/apistatus</code>',
+    '<b>1. 🏆 Ranking System:</b> <code>/ranking</code> · <code>/leaderboard</code> · <code>/daily</code> · <code>/weekly</code> · <code>/monthly</code> · <code>/rank</code>',
+    '<b>2. 🎯 Group Challenges:</b> <code>/challenge</code> · <code>/dailychallenge</code> · <code>/weeklychallenge</code> · <code>/challengeleaderboard</code>',
+    '<b>3. 👑 Tag All System:</b> <code>/tagall</code> · <code>/tagadmins</code> · <code>/ownertag</code> · <code>/tagpause</code> · <code>/tagstatus</code> · <code>/tagcount</code>',
+    '<b>4. 🎮 Group Games:</b> <code>/game</code> · <code>/quiz</code> · <code>/trivia</code> · <code>/guess</code> · <code>/wordgame</code> · <code>/riddle</code> · <code>/gameleaderboard</code>',
+    '<b>5. 🎁 Daily Rewards:</b> <code>/myrewards</code> · <code>/rewards</code> · <code>/streak</code> · <code>/rewardleaderboard</code>',
+    '<b>6. 🏅 Achievements:</b> <code>/myachievements</code> · <code>/groupachievements</code> · <code>/achievementleaderboard</code>',
+    '<b>7. 📈 Group Analytics:</b> <code>/dailyactivity</code> · <code>/weeklyactivity</code> · <code>/monthlyactivity</code> · <code>/topchatters</code> · <code>/messagecount</code>',
+    '<b>8. 🛡️ Security &amp; Mod:</b> <code>/warn</code> · <code>/mute</code> · <code>/ban</code> · <code>/lock</code> · <code>/unlock</code> · <code>/setrules</code> · <code>/adminlog</code>',
+    '<b>9. 🔗 Group Links:</b> <code>/link</code> · <code>/setlink</code> · <code>/linkinfo</code> · <code>/linkrefresh</code> · <code>/linkstats</code> · <code>/linkqr</code>',
+    '<b>10. 🧰 Smart Tools:</b> <code>/keywords</code> · <code>/save</code> · <code>/get</code> · <code>/groupnotes</code> · <code>/quickpoll</code> · <code>/groupvote</code> · <code>/eventcreate</code>',
   ];
 
   if (!isAdmin) {
-    lines.push('', `<i>Verified Bot: ${botLabel} · Live PostgreSQL + Firebase Auth.</i>`);
+    lines.push('', `<i>Verified Bot: ${botLabel} · Black &amp; Gold Community Engine.</i>`);
   }
 
   return formatBotCard({
-    theme: 'utility',
-    title: 'KRISH GROUP RANKING PRO — Command Hub',
+    theme: 'owner',
+    title: 'KRISH GROUP RANKING PRO — 10-Suite Command Hub',
     statusBadge: `${BOT_COMMAND_REGISTRY.length} CMDS`,
     lines,
-    footer: 'Use /commands [category] or /help <category> (e.g. /help messagetools)',
+    footer: 'Tap any category below or run /help <challenges|tag|games|rewards|achievements|analytics|tools>',
   });
 }
 
@@ -804,24 +1092,32 @@ function buildHelpKeyboard(_botUsername?: string | null) {
   return {
     inline_keyboard: [
       [
-        { text: '🏆 Ranking', callback_data: 'menu:help:ranking' },
+        { text: '🏆 Ranking System', callback_data: 'menu:help:ranking' },
+        { text: '🎯 Group Challenges', callback_data: 'menu:help:challenges' },
+      ],
+      [
+        { text: '👑 Tag All System', callback_data: 'menu:help:tag' },
+        { text: '🎮 Group Games', callback_data: 'menu:help:games' },
+      ],
+      [
+        { text: '🎁 Daily Rewards', callback_data: 'menu:help:rewards' },
+        { text: '🏅 Achievements', callback_data: 'menu:help:achievements' },
+      ],
+      [
+        { text: '📈 Group Analytics', callback_data: 'menu:help:analytics' },
+        { text: '🛡️ Group Security', callback_data: 'menu:help:group' },
+      ],
+      [
+        { text: '🔗 Group Links', callback_data: 'menu:help:links' },
+        { text: '🧰 Smart Tools', callback_data: 'menu:help:tools' },
+      ],
+      [
         { text: '🎨 PIC WORK BOT', callback_data: 'menu:help:picwork' },
+        { text: '🤖 Krish AI', callback_data: 'menu:help:ai' },
       ],
       [
-        { text: '💬 Message Tools', callback_data: 'menu:help:messagetools' },
-        { text: '🛡️ Group Mgmt', callback_data: 'menu:help:group' },
-      ],
-      [
-        { text: '🎮 Games', callback_data: 'menu:help:games' },
-        { text: '🎵 Music', callback_data: 'menu:help:music' },
-      ],
-      [
-        { text: '🤖 AI & Tools', callback_data: 'menu:help:ai' },
-        { text: '⚙️ Settings', callback_data: 'menu:help:settings' },
-      ],
-      [
-        { text: '💎 VIP Plans', callback_data: 'sub_plans' },
-        { text: '📖 All Suites', callback_data: 'menu:help:all' },
+        { text: '🏠 Main Menu', callback_data: 'menu:open' },
+        { text: '📖 All 10 Suites', callback_data: 'menu:help:all' },
       ],
     ],
   };
@@ -831,28 +1127,28 @@ function buildMainMenuKeyboard(isAdmin: boolean) {
   const webUrl = getPublicWebsiteUrl();
   const rows: Array<Array<Record<string, string>>> = [
     [
-      { text: '🏆 Global Leaderboard', callback_data: 'lb:a:10:1:' },
-      { text: '⚡ Daily Top', callback_data: 'lb:d:10:1:' },
+      { text: '🏆 Ranking System', callback_data: 'menu:help:ranking' },
+      { text: '🎯 Group Challenges', callback_data: 'menu:help:challenges' },
     ],
     [
-      { text: '📅 Weekly Top', callback_data: 'lb:w:10:1:' },
-      { text: '🗓️ Monthly Top', callback_data: 'lb:m:10:1:' },
+      { text: '👑 Tag All System', callback_data: 'menu:help:tag' },
+      { text: '🎮 Group Games', callback_data: 'menu:help:games' },
     ],
     [
+      { text: '🎁 Daily Rewards', callback_data: 'menu:help:rewards' },
+      { text: '🏅 Achievements', callback_data: 'menu:help:achievements' },
+    ],
+    [
+      { text: '📈 Group Analytics', callback_data: 'menu:help:analytics' },
+      { text: '🛡️ Group Security', callback_data: 'menu:help:group' },
+    ],
+    [
+      { text: '🔗 Group Links', callback_data: 'menu:help:links' },
+      { text: '🧰 Smart Tools', callback_data: 'menu:help:tools' },
+    ],
+    [
+      { text: '📊 Global Leaderboard', callback_data: 'lb:a:10:1:' },
       { text: '🎨 PIC WORK BOT', callback_data: 'menu:help:picwork' },
-      { text: '💬 Message Tools', callback_data: 'menu:help:messagetools' },
-    ],
-    [
-      { text: '🛡️ Group Mgmt', callback_data: 'menu:help:group' },
-      { text: '🎮 Games & Voice', callback_data: 'menu:help:games' },
-    ],
-    [
-      { text: '📊 Platform Stats', callback_data: 'menu:stats' },
-      { text: '🏅 Trophy Podium', callback_data: 'menu:trophy' },
-    ],
-    [
-      { text: '🚀 Updates & Version', callback_data: 'menu:updates' },
-      { text: '📖 Command Guide', callback_data: 'menu:help:all' },
     ],
   ];
   if (isAdmin) {
@@ -862,6 +1158,47 @@ function buildMainMenuKeyboard(isAdmin: boolean) {
     rows.push([{ text: '🌐 Open KRISH GROUP RANKING PRO', url: webUrl }]);
   }
   return { inline_keyboard: rows };
+}
+
+const COMMAND_CATEGORY_BY_NAME = new Map<string, string>(
+  BOT_COMMAND_REGISTRY.map((spec) => [spec.command, spec.category])
+);
+
+const USER_CMD_RATE_WINDOW_MS = 10_000;
+const USER_CMD_RATE_MAX = 15;
+const userCommandTimestamps = new Map<number, number[]>();
+
+export function resetUserCommandRateLimit(userId?: number): void {
+  if (typeof userId === 'number') {
+    userCommandTimestamps.delete(userId);
+  } else {
+    userCommandTimestamps.clear();
+  }
+}
+
+export function checkUserCommandRateLimit(
+  userId?: number
+): { allowed: boolean; retryAfterSeconds: number } {
+  if (!userId || userId <= 0) return { allowed: true, retryAfterSeconds: 0 };
+  const now = Date.now();
+  const cutoff = now - USER_CMD_RATE_WINDOW_MS;
+  const recent = (userCommandTimestamps.get(userId) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= USER_CMD_RATE_MAX) {
+    const oldest = recent[0] || now;
+    const retryAfterSeconds = Math.max(1, Math.ceil((oldest + USER_CMD_RATE_WINDOW_MS - now) / 1000));
+    userCommandTimestamps.set(userId, recent);
+    return { allowed: false, retryAfterSeconds };
+  }
+  recent.push(now);
+  userCommandTimestamps.set(userId, recent);
+  if (userCommandTimestamps.size > 5000) {
+    for (const [uid, arr] of userCommandTimestamps.entries()) {
+      if (arr.length === 0 || arr[arr.length - 1] < cutoff) {
+        userCommandTimestamps.delete(uid);
+      }
+    }
+  }
+  return { allowed: true, retryAfterSeconds: 0 };
 }
 
 export type CommandUpdateMessage = BroadcastCommandMessage;
@@ -885,7 +1222,7 @@ export async function handleTelegramCommandUpdate(params: {
     return { isCommand: false, handled: false, reason: 'not_a_command' };
   }
 
-  if (params.message.from?.is_bot) {
+  if (params.message.from?.is_bot && !isAnonymousGroupAdminMessage(params.message)) {
     return { isCommand: true, handled: false, reason: 'ignored_bot_command_sender' };
   }
 
@@ -928,6 +1265,9 @@ export async function handleTelegramCommandUpdate(params: {
       chatId: params.message.chat.id,
       isPrivateChat: params.message.chat.type === 'private',
     });
+    if (params.message.chat.type === 'group' || params.message.chat.type === 'supergroup') {
+      void recordMemberRecord({ chatId: params.message.chat.id, user: params.message.from });
+    }
   } catch (interactionErr) {
     console.error(
       `[Telegram Command] Failed to record user interaction for update_id=${params.updateId} command=/${parsed.command}:`,
@@ -935,6 +1275,25 @@ export async function handleTelegramCommandUpdate(params: {
     );
   }
 
+  const activeBotCtx = getActiveBotContext();
+  const baseEnsureGroupRegistered = params.ensureGroupRegistered;
+  const ensureGroupRegisteredWithCloneLink = async (chatIdStr: string) => {
+    const grp = await baseEnsureGroupRegistered(chatIdStr);
+    if (grp && activeBotCtx?.isClone) {
+      await linkGroupToCloneIfActive(grp);
+    }
+    return grp;
+  };
+  params = { ...params, ensureGroupRegistered: ensureGroupRegisteredWithCloneLink };
+
+  const executeCommandBody = async (): Promise<{
+    isCommand: boolean;
+    handled: boolean;
+    failed?: boolean;
+    reason: string;
+    command?: string;
+    replyMessageId?: number;
+  }> => {
   // Enforce /blockuser restriction (authorized platform administrators are never locked out)
   let blockCheck: { blocked: boolean; reason?: string | null } = { blocked: false };
   try {
@@ -963,11 +1322,46 @@ export async function handleTelegramCommandUpdate(params: {
       return {
         isCommand: true,
         handled: denied.ok,
-        failed: !denied.ok,
+        failed: !denied.ok && !isPermanentTelegramSendError(denied),
         reason: 'blocked_telegram_user',
         command: parsed.command,
         replyMessageId: denied.ok ? denied.messageId : undefined,
       };
+    }
+  }
+
+  // Centralized per-user command rate limiter (Platform Admins, Bot Owners & automated batch dry-run tests are exempt)
+  if (params.message.from?.id && (!activeBotCtx?.dryRunCapture || process.env.FORCE_RATE_LIMIT_TEST === '1')) {
+    const rateCheck = checkUserCommandRateLimit(params.message.from.id);
+    if (!rateCheck.allowed) {
+      const adminBypass = await isAuthorizedTelegramAdmin(
+        params.message.from.id,
+        params.message.from.username
+      ).catch(() => ({ authorized: false }));
+      if (!adminBypass.authorized) {
+        const rateSent = await sendTelegramMessage({
+          chatId: params.message.chat.id,
+          parseMode: 'HTML',
+          replyToMessageId:
+            params.message.chat.type === 'group' || params.message.chat.type === 'supergroup'
+              ? params.message.message_id
+              : undefined,
+          text: formatKawaiiErrorCard({
+            commandName: parsed.command,
+            reason: `Command rate limit reached. Too many commands in a short burst.`,
+            solution: `Wait ${rateCheck.retryAfterSeconds}s before running another command.`,
+            permission: 'Rate Limit Guard (15 cmds / 10s)',
+          }),
+        });
+        return {
+          isCommand: true,
+          handled: rateSent.ok,
+          failed: !rateSent.ok && !isPermanentTelegramSendError(rateSent),
+          reason: 'user_rate_limit_exceeded',
+          command: parsed.command,
+          replyMessageId: rateSent.ok ? rateSent.messageId : undefined,
+        };
+      }
     }
   }
 
@@ -1003,17 +1397,6 @@ export async function handleTelegramCommandUpdate(params: {
   }
 
   // Per-clone isolation guards: maintenance mode, module toggles, group auto-link & clone-scoped broadcast
-  const activeBotCtx = getActiveBotContext();
-  const baseEnsureGroupRegistered = params.ensureGroupRegistered;
-  const ensureGroupRegisteredWithCloneLink = async (chatIdStr: string) => {
-    const grp = await baseEnsureGroupRegistered(chatIdStr);
-    if (grp && activeBotCtx?.isClone) {
-      await linkGroupToCloneIfActive(grp);
-    }
-    return grp;
-  };
-  params = { ...params, ensureGroupRegistered: ensureGroupRegisteredWithCloneLink };
-
   if (activeBotCtx?.isClone) {
     const cloneDisplayName = activeBotCtx.displayName || activeBotCtx.firstName || 'Clone Bot';
     const cloneActor = await getTelegramActorContext(
@@ -1043,7 +1426,7 @@ export async function handleTelegramCommandUpdate(params: {
       return {
         isCommand: true,
         handled: sentMaint.ok,
-        failed: !sentMaint.ok,
+        failed: !sentMaint.ok && !isPermanentTelegramSendError(sentMaint),
         reason: 'clone_maintenance_active',
         command: parsed.command,
         replyMessageId: sentMaint.ok ? sentMaint.messageId : undefined,
@@ -1064,7 +1447,7 @@ export async function handleTelegramCommandUpdate(params: {
       return {
         isCommand: true,
         handled: sentDisabled.ok,
-        failed: !sentDisabled.ok,
+        failed: !sentDisabled.ok && !isPermanentTelegramSendError(sentDisabled),
         reason: `clone_module_disabled:${requiredModule}`,
         command: parsed.command,
         replyMessageId: sentDisabled.ok ? sentDisabled.messageId : undefined,
@@ -1090,7 +1473,7 @@ export async function handleTelegramCommandUpdate(params: {
         return {
           isCommand: true,
           handled: denied.ok,
-          failed: !denied.ok,
+          failed: !denied.ok && !isPermanentTelegramSendError(denied),
           reason: 'clone_broadcast_unauthorized',
           command: parsed.command,
           replyMessageId: denied.ok ? denied.messageId : undefined,
@@ -1155,7 +1538,7 @@ export async function handleTelegramCommandUpdate(params: {
       return {
         isCommand: true,
         handled: sentCast.ok,
-        failed: !sentCast.ok,
+        failed: !sentCast.ok && !isPermanentTelegramSendError(sentCast),
         reason: `clone_broadcast_${parsed.command}`,
         command: parsed.command,
         replyMessageId: sentCast.ok ? sentCast.messageId : undefined,
@@ -1164,9 +1547,67 @@ export async function handleTelegramCommandUpdate(params: {
   }
 
 
+  // 1.0 Owner 100% Free Unlimited · Members Paid Access Gate
+  const paidAccess = await checkMemberPaidAccess({
+    userId: params.message.from?.id,
+    username: params.message.from?.username,
+    command: parsed.command,
+    chatId: params.message.chat.id,
+  });
+  if (!paidAccess.allowed) {
+    const sentGate = await sendTelegramMessage({
+      chatId: params.message.chat.id,
+      parseMode: 'HTML',
+      replyToMessageId:
+        params.message.chat.type === 'group' || params.message.chat.type === 'supergroup'
+          ? params.message.message_id
+          : undefined,
+      text: buildPaidUpgradePromptText({
+        command: parsed.command,
+        config: paidAccess.config,
+        expired: paidAccess.expired,
+      }),
+      replyMarkup: buildPaidPlansKeyboard(paidAccess.config),
+    });
+    return {
+      isCommand: true,
+      handled: sentGate.ok,
+      failed: !sentGate.ok && !isPermanentTelegramSendError(sentGate),
+      reason: 'paid_membership_required',
+      command: parsed.command,
+      replyMessageId: sentGate.ok ? sentGate.messageId : undefined,
+    };
+  }
+
   // 1a. Route KRISH SECURITY SYSTEM Command Anti-Flood commands (and group-scoped /blockuser & /unblockuser)
   const isGroupMessageCtx =
     params.message.chat.type === 'group' || params.message.chat.type === 'supergroup';
+
+  // 1.0b Enforce Per-Group Selected-Member Command Allowlist (/allowcmd) if configured
+  if (isGroupMessageCtx) {
+    const allowCheck = await checkGroupCommandMemberAllowlist({
+      chatId: params.message.chat.id,
+      userId: params.message.from?.id,
+      username: params.message.from?.username,
+      command: parsed.command,
+    });
+    if (!allowCheck.allowed) {
+      const sentAllowDenied = await sendTelegramMessage({
+        chatId: params.message.chat.id,
+        parseMode: 'HTML',
+        replyToMessageId: params.message.message_id,
+        text: `🔒 <b>Selected-Member Command</b>\n<code>/${escapeHtml(parsed.command)}</code> is currently restricted to <b>${allowCheck.restrictedCount}</b> selected member(s) &amp; Group Admins in this group.`,
+      });
+      return {
+        isCommand: true,
+        handled: sentAllowDenied.ok,
+        failed: !sentAllowDenied.ok && !isPermanentTelegramSendError(sentAllowDenied),
+        reason: 'command_member_allowlist_denied',
+        command: parsed.command,
+        replyMessageId: sentAllowDenied.ok ? sentAllowDenied.messageId : undefined,
+      };
+    }
+  }
   const isExplicitGlobalBlock =
     parsed.command === 'blockuser' &&
     /^\s*\d+\s+global\b/i.test(parsed.rawArgsText || '');
@@ -1196,6 +1637,295 @@ export async function handleTelegramCommandUpdate(params: {
     }
   }
 
+  // 1a-approve. Member Approve / Unapprove System (/approve, /unapprove, /approved, /unapproveall, /approval)
+  const ensureGroupFromChat = (chat: { id: number }) => params.ensureGroupRegistered(String(chat.id));
+
+  if (APPROVAL_COMMAND_NAMES.has(parsed.command)) {
+    const apprRes = await handleApprovalCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: ensureGroupFromChat,
+    });
+    if (apprRes.handled || apprRes.failed) {
+      return {
+        isCommand: true,
+        handled: apprRes.handled,
+        failed: apprRes.failed,
+        reason: apprRes.reason,
+        command: apprRes.command,
+        replyMessageId: apprRes.replyMessageId,
+      };
+    }
+  }
+
+  // 1a-secret-event. Secret Number Guessing Event System (/g, /guess, /event, /eventinfo, /eventstatus, /eventhistory, /eventleaderboard, /startevent, /stopevent, /cancelled)
+  if (SECRET_EVENT_COMMAND_NAMES.has(parsed.command)) {
+    const evRes = await handleSecretEventCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: ensureGroupFromChat,
+    });
+    if (evRes.handled || evRes.failed) {
+      return {
+        isCommand: true,
+        handled: evRes.handled,
+        failed: evRes.failed,
+        reason: evRes.reason,
+        command: evRes.command,
+        replyMessageId: evRes.replyMessageId,
+      };
+    }
+  }
+
+  // 1a-promo-ads. Telegram Ads & Promotion System + Advanced Features
+  // Preserve group admin /promote when used inside a group replying to a user or targeting @username / numeric user ID / 'full'
+  const isGroupAdminPromoteTarget =
+    parsed.command === 'promote' &&
+    isGroupMessageCtx &&
+    (Boolean(params.message.reply_to_message) ||
+      Boolean(
+        parsed.args[0] &&
+          !parsed.rawArgsText?.includes('|') &&
+          (/^@/.test(parsed.args[0]) || /^\d{5,}$/.test(parsed.args[0]) || /^full$/i.test(parsed.args[0]))
+      ));
+
+  if (PROMO_CORE_COMMAND_NAMES.has(parsed.command) && !isGroupAdminPromoteTarget) {
+    const adsRes = await handlePromoCoreCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    if (adsRes.handled || adsRes.failed) {
+      return {
+        isCommand: true,
+        handled: adsRes.handled,
+        failed: adsRes.failed,
+        reason: adsRes.reason,
+        command: adsRes.command,
+        replyMessageId: adsRes.replyMessageId,
+      };
+    }
+  }
+
+  if (PROMO_ADVANCED_COMMAND_NAMES.has(parsed.command)) {
+    const advAdsRes = await handlePromoAdvancedCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    if (advAdsRes.handled || advAdsRes.failed) {
+      return {
+        isCommand: true,
+        handled: advAdsRes.handled,
+        failed: advAdsRes.failed,
+        reason: advAdsRes.reason,
+        command: advAdsRes.command,
+        replyMessageId: advAdsRes.replyMessageId,
+      };
+    }
+  }
+
+  // 1a-quiz-system. KRISH Advanced Quiz Creator, Runner, Test Series PDF, AI Quiz & Scheduling Engine
+  if (
+    QUIZ_SYSTEM_ONLY_COMMANDS.has(parsed.command) ||
+    parsed.command === 'aiquiz' ||
+    parsed.command === 'quiz'
+  ) {
+    const qzRes = await handleAdvancedQuizCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (qzRes.handled || qzRes.failed) {
+      return {
+        isCommand: true,
+        handled: qzRes.handled,
+        failed: qzRes.failed,
+        reason: qzRes.reason,
+        command: qzRes.command,
+        replyMessageId: qzRes.replyMessageId,
+      };
+    }
+  }
+
+  // Smart /cancel during active Quiz Creator or Edit session
+  if (parsed.command === 'cancel' && params.message.from?.id) {
+    const activeDraft = await getUserDraftSession(params.message.from.id, params.message.chat.id);
+    if (activeDraft) {
+      const qzCancelRes = await handleAdvancedQuizCommand({
+        updateId: params.updateId,
+        command: 'cancel',
+        rawArgsText: parsed.rawArgsText || '',
+        args: parsed.args,
+        message: params.message,
+        ensureGroupRegistered: params.ensureGroupRegistered,
+      });
+      if (qzCancelRes.handled || qzCancelRes.failed) {
+        return {
+          isCommand: true,
+          handled: qzCancelRes.handled,
+          failed: qzCancelRes.failed,
+          reason: qzCancelRes.reason,
+          command: qzCancelRes.command,
+          replyMessageId: qzCancelRes.replyMessageId,
+        };
+      }
+    }
+  }
+
+  // Smart /search: route "/search quiz ..." or matching public quiz searches cleanly, else fall through to Global Search
+  if (parsed.command === 'search') {
+    const qzSearchRes = await handleAdvancedQuizCommand({
+      updateId: params.updateId,
+      command: 'search',
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (qzSearchRes.handled || qzSearchRes.failed) {
+      return {
+        isCommand: true,
+        handled: qzSearchRes.handled,
+        failed: qzSearchRes.failed,
+        reason: qzSearchRes.reason,
+        command: qzSearchRes.command,
+        replyMessageId: qzSearchRes.replyMessageId,
+      };
+    }
+  }
+
+  // Smart /pause, /resume, /stop when an active Quiz Runner session is live in this chat
+  if (['pause', 'resume', 'stop'].includes(parsed.command)) {
+    const activeQuiz = await getActiveQuizRunnerSession(String(params.message.chat.id));
+    if (activeQuiz) {
+      const qzCtrlRes = await handleAdvancedQuizCommand({
+        updateId: params.updateId,
+        command: parsed.command,
+        rawArgsText: parsed.rawArgsText || '',
+        args: parsed.args,
+        message: params.message,
+        ensureGroupRegistered: params.ensureGroupRegistered,
+      });
+      if (qzCtrlRes.handled || qzCtrlRes.failed) {
+        return {
+          isCommand: true,
+          handled: qzCtrlRes.handled,
+          failed: qzCtrlRes.failed,
+          reason: qzCtrlRes.reason,
+          command: qzCtrlRes.command,
+          replyMessageId: qzCtrlRes.replyMessageId,
+        };
+      }
+    }
+  }
+
+  // 1a-anime-mega. Kawaii Anime Mega Upgrade Suite (27 new real commands)
+  if (ANIME_MEGA_COMMAND_NAMES.has(parsed.command)) {
+    const animeRes = await handleAnimeMegaCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    if (animeRes.handled || animeRes.failed) {
+      return {
+        isCommand: true,
+        handled: animeRes.handled,
+        failed: animeRes.failed,
+        reason: animeRes.reason,
+        command: animeRes.command,
+        replyMessageId: animeRes.replyMessageId,
+      };
+    }
+  }
+
+  // 1a-info. Route 15 Advanced AI, Member, User, Group & Growth Info Commands
+  // (preserve web UID/email admin lookup via CORE_ADMIN_COMMAND_NAMES for /userinfo <email|uid>)
+  const firstUserInfoArg = parsed.args[0]?.trim() || '';
+  const isWebAdminUserinfoLookup =
+    parsed.command === 'userinfo' &&
+    Boolean(firstUserInfoArg) &&
+    ((firstUserInfoArg.includes('@') && firstUserInfoArg.includes('.') && !firstUserInfoArg.startsWith('@')) ||
+      /^[a-zA-Z0-9]{20,}$/.test(firstUserInfoArg));
+
+  // 1a-visual. Real sharp PNG visual report cards for /rankings, /today, /userinfo, /groupinfo, /compare, /groupcompare
+  if (PHOTO_REPORT_COMMAND_NAMES.has(parsed.command) && !isWebAdminUserinfoLookup) {
+    const photoRes = await handlePhotoReportCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: ensureGroupFromChat,
+    });
+    if (photoRes.handled || photoRes.failed) {
+      return {
+        isCommand: true,
+        handled: photoRes.handled,
+        failed: photoRes.failed,
+        reason: photoRes.reason,
+        command: photoRes.command,
+        replyMessageId: photoRes.replyMessageId,
+      };
+    }
+  }
+
+  // 1a-arena. Ultimate Arena, Wrapped (1080x1920), Directory, Missions, Streaks, AI Recaps/Insights, Studio, Explorer & Passes
+  if (ARENA_ANALYTICS_COMMAND_NAMES.has(parsed.command)) {
+    const aaRes = await handleArenaAnalyticsCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: ensureGroupFromChat,
+    });
+    if (aaRes.handled || aaRes.failed) {
+      return {
+        isCommand: true,
+        handled: aaRes.handled,
+        failed: aaRes.failed,
+        reason: aaRes.reason,
+        command: aaRes.command,
+        replyMessageId: aaRes.replyMessageId,
+      };
+    }
+  }
+
+  if (ADV_INFO_COMMAND_NAMES.has(parsed.command) && !isWebAdminUserinfoLookup) {
+    const advRes = await handleAdvancedInfoCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: advRes.handled,
+      failed: advRes.failed,
+      reason: advRes.reason,
+      command: advRes.command,
+      replyMessageId: advRes.replyMessageId,
+    };
+  }
+
   // 1b. Route strictly protected Core Administrator & Owner commands
   if (CORE_ADMIN_COMMAND_NAMES.has(parsed.command)) {
     const res = await handleTelegramAdminCommand({
@@ -1213,6 +1943,32 @@ export async function handleTelegramCommandUpdate(params: {
         reason: res.reason,
         command: res.command,
         replyMessageId: res.replyMessageId,
+      };
+    }
+  }
+
+  // 1c. Route Admin Real Emoji, Sticker & Animation commands (preserving /sticker photo-to-sticker intent)
+  if (
+    EMOJI_ADMIN_COMMAND_NAMES.has(parsed.command) &&
+    !(
+      parsed.command === 'sticker' &&
+      isStickerPhotoConversionIntent(params.message, parsed.rawArgsText || '')
+    )
+  ) {
+    const emjRes = await handleEmojiSystemCommand({
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    if (emjRes.handled || emjRes.failed) {
+      return {
+        isCommand: true,
+        handled: emjRes.handled,
+        failed: emjRes.failed,
+        reason: emjRes.reason,
+        command: emjRes.command,
+        replyMessageId: emjRes.replyMessageId,
       };
     }
   }
@@ -1274,12 +2030,103 @@ export async function handleTelegramCommandUpdate(params: {
     };
   }
 
-  // 3a. Smart /stop routing: in private chat (or in a group where user has active Krish AI Chat Mode and no active voice music),
-  // route /stop to Krish AI Chat Mode; otherwise preserve existing Telegram Voice Chat Music /stop 100%!
+  // 3a. Smart /stop routing:
+  // - /stop <keyword> in a group (when no active tag session) removes a custom /filter entry
+  // - /stop (no args) in private or active AI chat stops Krish AI Chat Mode, else falls through to Tag-All / Quiz
   if (parsed.command === 'stop') {
     const isPrivateStop = params.message.chat.type === 'private';
     let routeStopToKrishChat = isPrivateStop;
     if (!isPrivateStop && params.message.from?.id) {
+      if (parsed.args.length > 0) {
+        const [activeTag] = await db
+          .select({ id: tagTasks.id })
+          .from(tagTasks)
+          .where(
+            and(
+              eq(tagTasks.telegramChatId, String(params.message.chat.id)),
+              inArray(tagTasks.status, ['running', 'paused'])
+            )
+          )
+          .limit(1);
+        if (!activeTag) {
+          const group = await params.ensureGroupRegistered(String(params.message.chat.id));
+          if (group) {
+            const perm = await canManageGroupSettings({
+              chatId: params.message.chat.id,
+              userId: params.message.from.id,
+              username: params.message.from.username,
+              senderChatId: params.message.sender_chat?.id,
+            });
+            if (!perm.allowed) {
+              await sendTelegramMessage({
+                chatId: params.message.chat.id,
+                replyToMessageId: params.message.message_id,
+                parseMode: 'HTML',
+                text: [
+                  `╭━━━〔 ✧ <b>FILTER PERMISSION</b> ✧ 〕━━━╮`,
+                  `│`,
+                  `│ 🔒 Only <b>Group Admins</b> can delete filters with <code>/stop &lt;keyword&gt;</code>.`,
+                  `│`,
+                  `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`,
+                  `୨୧ ♡ ✧ ꒰ Admin Protection ꒱ ʚɞ`,
+                ].join('\n'),
+              });
+              return { isCommand: true, handled: true, reason: 'stop_filter_permission_denied', command: 'stop' };
+            }
+            const keyword = parsed.args.join(' ').trim().toLowerCase().replace(/^["']|["']$/g, '').slice(0, 64);
+            const [existingFilter] = await db
+              .select()
+              .from(groupFilters)
+              .where(and(eq(groupFilters.groupId, group.id), eq(groupFilters.keyword, keyword)))
+              .limit(1);
+            if (existingFilter) {
+              await db
+                .delete(groupFilters)
+                .where(and(eq(groupFilters.groupId, group.id), eq(groupFilters.keyword, keyword)));
+              invalidateGroupFiltersCache(group.id);
+              await logModerationAction({
+                groupId: group.id,
+                telegramChatId: String(params.message.chat.id),
+                action: 'filter_remove',
+                actorTelegramId: String(params.message.from.id),
+                actorName: params.message.from.first_name || 'Admin',
+                reason: `Removed auto-filter "${keyword}" via /stop`,
+              });
+              await sendTelegramMessage({
+                chatId: params.message.chat.id,
+                replyToMessageId: params.message.message_id,
+                parseMode: 'HTML',
+                text: [
+                  `╭━━━〔 ✧ <b>FILTER REMOVED</b> ✧ 〕━━━╮`,
+                  `│`,
+                  `│ 🗑️ <b>Keyword:</b> <code>${escapeHtml(keyword)}</code>`,
+                  `│ 🏷️ <b>Group:</b> ${escapeHtml(group.title)}`,
+                  `│ ✨ Status: Removed from Auto-Filters`,
+                  `│`,
+                  `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`,
+                  `୨୧ ♡ ✧ ꒰ Auto Filter System ꒱ ʚɞ`,
+                ].join('\n'),
+              });
+              return { isCommand: true, handled: true, reason: 'stop_filter_removed', command: 'stop' };
+            }
+            await sendTelegramMessage({
+              chatId: params.message.chat.id,
+              replyToMessageId: params.message.message_id,
+              parseMode: 'HTML',
+              text: [
+                `╭━━━〔 ✧ <b>FILTER NOT FOUND</b> ✧ 〕━━━╮`,
+                `│`,
+                `│ 🔍 No active filter found for <code>${escapeHtml(keyword)}</code>.`,
+                `│ 📋 Use <code>/filters</code> to view all saved filters or <code>/stopall</code> to clear all.`,
+                `│`,
+                `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`,
+                `୨୧ ♡ ✧ ꒰ Auto Filter System ꒱ ʚɞ`,
+              ].join('\n'),
+            });
+            return { isCommand: true, handled: true, reason: 'stop_filter_not_found', command: 'stop' };
+          }
+        }
+      }
       const botId = activeBotCtx?.isClone ? activeBotCtx.botId : null;
       routeStopToKrishChat = await isKrishChatModeActive(
         botId,
@@ -1308,8 +2155,8 @@ export async function handleTelegramCommandUpdate(params: {
   }
 
 
-  // 3b-ai. Route AI Chatbot & Persona commands (/ai, /ask, /clearai, /aichat, /setpersona)
-  if (AI_CHAT_COMMAND_NAMES.has(parsed.command)) {
+  // 3b-ai. Route AI Chatbot & Persona commands (/ai, /ask, /clearai, /aichat, /setpersona; /stop handled cleanly by 3a above)
+  if (parsed.command !== 'stop' && AI_CHAT_COMMAND_NAMES.has(parsed.command)) {
     const res = await handleAiChatCommand({
       updateId: params.updateId,
       command: parsed.command,
@@ -1345,8 +2192,14 @@ export async function handleTelegramCommandUpdate(params: {
     };
   }
 
-  // 3c-free. Route ALL FREE Permission commands (/free, /unfree, /freelist — strict Group Admin security)
-  if (FREE_COMMAND_NAMES.has(parsed.command)) {
+  // 3c-free. Route ALL FREE Permission commands (/free <target>, /unfree, /freelist — strict Group Admin security)
+  // Bare `/free` (no target/reply), `/free plan`, or DM `/free` falls through to Free Plan Details
+  const isBareFreePlanQuery =
+    parsed.command === 'free' &&
+    (!isGroupMessageCtx ||
+      parsed.args[0]?.toLowerCase() === 'plan' ||
+      (parsed.args.length === 0 && !params.message.reply_to_message));
+  if (FREE_COMMAND_NAMES.has(parsed.command) && !isBareFreePlanQuery) {
     const freeRes = await handleFreePermissionCommand({
       updateId: params.updateId,
       command: parsed.command,
@@ -1362,6 +2215,75 @@ export async function handleTelegramCommandUpdate(params: {
       reason: freeRes.reason,
       command: freeRes.command,
       replyMessageId: freeRes.replyMessageId,
+    };
+  }
+
+  // 3c-member-access. Route Selected-Member All-System Unlimited & Per-Command Allowlist commands
+  if (MEMBER_ACCESS_CONTROL_COMMAND_NAMES.has(parsed.command)) {
+    const macRes = await handleMemberAccessControlCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: macRes.handled,
+      failed: macRes.failed,
+      reason: macRes.reason,
+      command: macRes.command,
+      replyMessageId: macRes.replyMessageId,
+    };
+  }
+
+  // Smart /create routing: Whisper uses @user | numeric_user_id | reply_to_message; Quiz uses title/no-target
+  if (parsed.command === 'create') {
+    const firstTok = (parsed.args[0] || '').trim();
+    const looksLikeWhisperTarget =
+      firstTok.startsWith('@') ||
+      /^\d{5,}$/.test(firstTok) ||
+      Boolean(params.message.reply_to_message);
+    if (!looksLikeWhisperTarget) {
+      const qzCreateRes = await handleAdvancedQuizCommand({
+        updateId: params.updateId,
+        command: 'create',
+        rawArgsText: parsed.rawArgsText || '',
+        args: parsed.args,
+        message: params.message,
+        ensureGroupRegistered: params.ensureGroupRegistered,
+      });
+      if (qzCreateRes.handled || qzCreateRes.failed) {
+        return {
+          isCommand: true,
+          handled: qzCreateRes.handled,
+          failed: qzCreateRes.failed,
+          reason: qzCreateRes.reason,
+          command: qzCreateRes.command,
+          replyMessageId: qzCreateRes.replyMessageId,
+        };
+      }
+    }
+  }
+
+  // 3c-whisper-pro. Route Advanced Member Management, Whisper System & Forum Topic commands
+  if (WHISPER_PRO_COMMAND_NAMES.has(parsed.command)) {
+    const wpRes = await handleWhisperProCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: wpRes.handled,
+      failed: wpRes.failed,
+      reason: wpRes.reason,
+      command: wpRes.command,
+      replyMessageId: wpRes.replyMessageId,
     };
   }
 
@@ -1394,6 +2316,28 @@ export async function handleTelegramCommandUpdate(params: {
         reason: picRes.reason,
         command: picRes.command,
         replyMessageId: picRes.replyMessageId,
+      };
+    }
+  }
+
+  // Smart /info <Quiz_ID> routing before group /info
+  if (parsed.command === 'info' && /^#?(?:qz_)?\d{1,7}$/i.test((parsed.args[0] || '').trim())) {
+    const qzInfoRes = await handleAdvancedQuizCommand({
+      updateId: params.updateId,
+      command: 'info',
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (qzInfoRes.handled || qzInfoRes.failed) {
+      return {
+        isCommand: true,
+        handled: qzInfoRes.handled,
+        failed: qzInfoRes.failed,
+        reason: qzInfoRes.reason,
+        command: qzInfoRes.command,
+        replyMessageId: qzInfoRes.replyMessageId,
       };
     }
   }
@@ -1487,6 +2431,26 @@ export async function handleTelegramCommandUpdate(params: {
     };
   }
 
+  if (PET_GARDEN_COMMAND_NAMES.has(parsed.command)) {
+    const petRes = await handlePetGardenCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    if (petRes.handled || petRes.failed) {
+      return {
+        isCommand: true,
+        handled: petRes.handled,
+        failed: petRes.failed,
+        reason: petRes.reason,
+        command: petRes.command,
+        replyMessageId: petRes.replyMessageId,
+      };
+    }
+  }
+
   // 3d5. Route Ultimate v5.0 Playable Games (20), Economy/Social/Growth (64), and AI/Security/Events/Owner/Clean/Support (61)
   // Zero overlap with any existing commands — all old commands remain 100% unchanged!
   if (WORD_GAMES_COMMAND_NAMES.has(parsed.command)) {
@@ -1497,13 +2461,15 @@ export async function handleTelegramCommandUpdate(params: {
       args: parsed.args,
       message: params.message,
     });
-    return {
-      isCommand: true,
-      handled: wordRes.handled,
-      failed: wordRes.failed,
-      reason: wordRes.reason || `word_game:${wordRes.command}`,
-      command: wordRes.command,
-    };
+    if (wordRes.handled || wordRes.failed) {
+      return {
+        isCommand: true,
+        handled: wordRes.handled,
+        failed: wordRes.failed,
+        reason: wordRes.reason || `word_game:${wordRes.command}`,
+        command: wordRes.command,
+      };
+    }
   }
 
   if (USER_INFO_SYSTEM_COMMANDS.has(parsed.command)) {
@@ -1554,6 +2520,60 @@ export async function handleTelegramCommandUpdate(params: {
       reason: gameRes.reason || `ultimate_game:${gameRes.command}`,
       command: gameRes.command,
       replyMessageId: gameRes.replyMessageId,
+    };
+  }
+
+  if (ECONOMY_REPAIR_COMMAND_NAMES.has(parsed.command)) {
+    const repairRes = await handleEconomyRepairCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    return {
+      isCommand: true,
+      handled: repairRes.handled,
+      failed: repairRes.failed,
+      reason: repairRes.reason || `economy_repair:${repairRes.command}`,
+      command: repairRes.command,
+      replyMessageId: repairRes.replyMessageId,
+    };
+  }
+
+  if (ECONOMY_REPAIR_COMMAND_NAMES.has(parsed.command)) {
+    const repairRes = await handleEconomyRepairCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    return {
+      isCommand: true,
+      handled: repairRes.handled,
+      failed: repairRes.failed,
+      reason: repairRes.reason || `economy_repair:${repairRes.command}`,
+      command: repairRes.command,
+      replyMessageId: repairRes.replyMessageId,
+    };
+  }
+
+  if (ECONOMY_COMBAT_COMMAND_NAMES.has(parsed.command)) {
+    const ecRes = await handleEconomyCombatCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    return {
+      isCommand: true,
+      handled: ecRes.handled,
+      failed: ecRes.failed,
+      reason: ecRes.reason || `economy_combat:${ecRes.command}`,
+      command: ecRes.command,
+      replyMessageId: ecRes.replyMessageId,
     };
   }
 
@@ -1623,6 +2643,33 @@ export async function handleTelegramCommandUpdate(params: {
     }
   }
 
+  // Smart /schedule <Quiz_ID> <HH:MM> routing before general /schedule <delay> <text>
+  if (
+    parsed.command === 'schedule' &&
+    parsed.args.length >= 2 &&
+    /^\d+$/.test((parsed.args[0] || '').replace(/^#|^qz_/i, '')) &&
+    /^\d{1,2}:\d{2}$/.test((parsed.args[1] || '').trim())
+  ) {
+    const qzSchedRes = await handleAdvancedQuizCommand({
+      updateId: params.updateId,
+      command: 'schedule',
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (qzSchedRes.handled || qzSchedRes.failed) {
+      return {
+        isCommand: true,
+        handled: qzSchedRes.handled,
+        failed: qzSchedRes.failed,
+        reason: qzSchedRes.reason,
+        command: qzSchedRes.command,
+        replyMessageId: qzSchedRes.replyMessageId,
+      };
+    }
+  }
+
   if (ULTIMATE_SUITE_COMMAND_NAMES.has(parsed.command)) {
     const suiteRes = await handleUltimateSuiteCommand({
       updateId: params.updateId,
@@ -1640,6 +2687,27 @@ export async function handleTelegramCommandUpdate(params: {
       command: suiteRes.command,
       replyMessageId: suiteRes.replyMessageId,
     };
+  }
+
+  if (ADVANCED_PROTECTION_COMMANDS.has(parsed.command)) {
+    const protRes = await handleAdvancedProtectionCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (protRes.handled || protRes.failed) {
+      return {
+        isCommand: true,
+        handled: protRes.handled,
+        failed: protRes.failed,
+        reason: protRes.reason,
+        command: protRes.command,
+        replyMessageId: protRes.replyMessageId,
+      };
+    }
   }
 
   if (GROUP_CONTROL_COMMAND_NAMES.has(parsed.command)) {
@@ -1670,6 +2738,8 @@ export async function handleTelegramCommandUpdate(params: {
   }) => {
     let replyMsgId = res.alreadySentMessageId;
     let sentOk = Boolean(replyMsgId);
+    let permanentTelegramError = false;
+    let sendErrorReason: string | null = null;
     if (!replyMsgId && res.replyText) {
       const sent = await sendTelegramMessage({
         chatId: params.message.chat.id,
@@ -1680,6 +2750,28 @@ export async function handleTelegramCommandUpdate(params: {
       });
       sentOk = sent.ok;
       replyMsgId = sent.ok ? sent.messageId : undefined;
+      if (!sent.ok) {
+        permanentTelegramError =
+          Boolean(sent.chatInaccessible) || sent.errorCode === 403 || sent.errorCode === 400;
+        sendErrorReason = sent.chatInaccessible
+          ? 'chat_inaccessible'
+          : `telegram_send_failed:${sent.errorCode ?? 'unknown'}`;
+        if (!activeBotCtx?.dryRunCapture) {
+          await writeAuditLog({
+            action: 'telegram_command_reply_failed',
+            targetType: 'telegram_update',
+            targetId: getScopedUpdateDedupId(params.updateId),
+            status: sent.chatInaccessible ? 'rejected' : 'error',
+            details: {
+              botId: activeBotCtx?.botId ?? null,
+              command: parsed.command,
+              chatId: String(params.message.chat.id),
+              errorCode: sent.errorCode ?? null,
+              error: sent.error,
+            },
+          }).catch(() => {});
+        }
+      }
     }
     if (isGroupCtx) {
       if (replyMsgId && res.replyText) {
@@ -1714,28 +2806,32 @@ export async function handleTelegramCommandUpdate(params: {
     return {
       isCommand: true,
       handled: sentOk,
-      failed: !sentOk,
-      reason: `command_replied:${parsed.command}`,
+      failed: !sentOk && !permanentTelegramError,
+      reason: sentOk ? `command_replied:${parsed.command}` : sendErrorReason || `telegram_send_failed:${parsed.command}`,
       command: parsed.command,
       replyMessageId: replyMsgId,
     };
   };
 
-  if (MUSIC_COMMAND_NAMES.has(parsed.command)) {
-    const isPauseResumeStop = ['pause', 'resume', 'stop'].includes(parsed.command);
-    let routeToMusic = !isPauseResumeStop;
-    if (isPauseResumeStop && isGroupCtx) {
-      routeToMusic = await hasActiveVoiceMusicSession(String(params.message.chat.id));
-    }
-    if (routeToMusic) {
-      const musicRes = await handleMusicBotCommand({
-        command: parsed.command,
-        rawArgsText: parsed.rawArgsText || '',
-        args: parsed.args,
-        message: params.message,
-        ensureGroupRegistered: params.ensureGroupRegistered,
-      });
-      return await sendModularReply(musicRes);
+  // 3d6. Route Video Center, Sticker Kang, Utility Calc, Telegram Stars, and Auto-Delete commands
+  if (parsed.command === 'remove') {
+    const qzRemRes = await handleAdvancedQuizCommand({
+      updateId: params.updateId,
+      command: 'remove',
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (qzRemRes.handled || qzRemRes.failed) {
+      return {
+        isCommand: true,
+        handled: qzRemRes.handled,
+        failed: qzRemRes.failed,
+        reason: qzRemRes.reason,
+        command: qzRemRes.command,
+        replyMessageId: qzRemRes.replyMessageId,
+      };
     }
   }
 
@@ -1775,6 +2871,118 @@ export async function handleTelegramCommandUpdate(params: {
       reason: picRes.reason,
       command: picRes.command,
       replyMessageId: picRes.replyMessageId,
+    };
+  }
+
+  if (PHOTO_STUDIO_COMMAND_NAMES.has(parsed.command)) {
+    const psRes = await handlePhotoStudioCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: psRes.handled,
+      failed: psRes.failed,
+      reason: psRes.reason,
+      command: psRes.command,
+      replyMessageId: psRes.replyMessageId,
+    };
+  }
+
+  if (VOICE_INVITE_COMMAND_NAMES.has(parsed.command)) {
+    const viRes = await handleVoiceInviteCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message as never,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: viRes.handled,
+      failed: viRes.failed,
+      reason: viRes.reason,
+      command: viRes.command,
+      replyMessageId: viRes.alreadySentMessageId,
+    };
+  }
+
+  if (LEVEL4_COMMAND_NAMES.has(parsed.command)) {
+    const l4Res = await handleLevel4Command({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    return {
+      isCommand: true,
+      handled: l4Res.handled,
+      failed: l4Res.failed,
+      reason: l4Res.reason,
+      command: l4Res.command,
+      replyMessageId: l4Res.replyMessageId,
+    };
+  }
+
+  if (SOCIAL_AND_EXP3_COMMAND_NAMES.has(parsed.command)) {
+    const sRes = await handleSocialAndExp3Command({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+    });
+    return {
+      isCommand: true,
+      handled: sRes.handled,
+      failed: sRes.failed,
+      reason: sRes.reason,
+      command: sRes.command,
+      replyMessageId: sRes.replyMessageId,
+    };
+  }
+
+  if (GROUP_LINK_COMMAND_NAMES.has(parsed.command)) {
+    const glRes = await handleGroupLinkCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: glRes.handled,
+      failed: glRes.failed,
+      reason: glRes.reason,
+      command: glRes.command,
+      replyMessageId: glRes.replyMessageId,
+    };
+  }
+
+  if (EXPANSION_COMMAND_NAMES.has(parsed.command)) {
+    const expRes = await handleExpansionCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    return {
+      isCommand: true,
+      handled: expRes.handled,
+      failed: expRes.failed,
+      reason: expRes.reason,
+      command: expRes.command,
+      replyMessageId: expRes.replyMessageId,
     };
   }
 
@@ -1829,6 +3037,111 @@ export async function handleTelegramCommandUpdate(params: {
     }
   }
 
+  if (CHALLENGE_COMMAND_NAMES.has(parsed.command)) {
+    const chRes = await handleChallengeCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (chRes.handled || chRes.failed) {
+      return {
+        isCommand: true,
+        handled: chRes.handled,
+        failed: chRes.failed,
+        reason: chRes.reason || `challenge:${chRes.command}`,
+        command: chRes.command,
+        replyMessageId: chRes.replyMessageId,
+      };
+    }
+  }
+
+  if (TAG_ALL_COMMAND_NAMES.has(parsed.command)) {
+    let routeCancelToWhisper = false;
+    if (parsed.command === 'cancel') {
+      if (!isGroupCtx) {
+        routeCancelToWhisper = true;
+      } else {
+        const [activeTag] = await db
+          .select({ id: tagTasks.id })
+          .from(tagTasks)
+          .where(
+            and(
+              eq(tagTasks.telegramChatId, String(params.message.chat.id)),
+              inArray(tagTasks.status, ['running', 'paused'])
+            )
+          )
+          .limit(1);
+        if (!activeTag) {
+          routeCancelToWhisper = true;
+        }
+      }
+    }
+    if (routeCancelToWhisper) {
+      const wpCancelRes = await handleWhisperProCommand({
+        updateId: params.updateId,
+        command: 'cancel',
+        rawArgsText: parsed.rawArgsText || '',
+        args: parsed.args,
+        message: params.message,
+        ensureGroupRegistered: params.ensureGroupRegistered,
+      });
+      return {
+        isCommand: true,
+        handled: wpCancelRes.handled,
+        failed: wpCancelRes.failed,
+        reason: wpCancelRes.reason,
+        command: wpCancelRes.command,
+        replyMessageId: wpCancelRes.replyMessageId,
+      };
+    }
+
+    const tagRes = await handleTagAllCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (tagRes.handled || tagRes.failed) {
+      return {
+        isCommand: true,
+        handled: tagRes.handled,
+        failed: tagRes.failed,
+        reason: tagRes.reason || `tag:${tagRes.command}`,
+        command: tagRes.command,
+        replyMessageId: tagRes.replyMessageId,
+      };
+    }
+  }
+
+  if (
+    COMMUNITY_UPGRADE_COMMAND_NAMES.has(parsed.command) ||
+    (parsed.command === 'save' && isGroupCtx)
+  ) {
+    const cuRes = await handleCommunityUpgradeCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (cuRes.handled || cuRes.failed) {
+      return {
+        isCommand: true,
+        handled: cuRes.handled,
+        failed: cuRes.failed,
+        reason: cuRes.reason || `community:${cuRes.command}`,
+        command: cuRes.command,
+        replyMessageId: cuRes.replyMessageId,
+      };
+    }
+  }
+
   if (KRISH_EXTRA_COMMAND_NAMES.has(parsed.command)) {
     const extraRes = await handleKrishExtraCommand({
       updateId: params.updateId,
@@ -1848,6 +3161,28 @@ export async function handleTelegramCommandUpdate(params: {
     };
   }
 
+  // Smart /setpromo <Quiz_ID> <text> routing before platform owner promo manager
+  if (parsed.command === 'setpromo' && /^#?(?:qz_)?\d{1,7}$/i.test((parsed.args[0] || '').trim())) {
+    const qzPromoRes = await handleAdvancedQuizCommand({
+      updateId: params.updateId,
+      command: 'setpromo',
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (qzPromoRes.handled || qzPromoRes.failed) {
+      return {
+        isCommand: true,
+        handled: qzPromoRes.handled,
+        failed: qzPromoRes.failed,
+        reason: qzPromoRes.reason,
+        command: qzPromoRes.command,
+        replyMessageId: qzPromoRes.replyMessageId,
+      };
+    }
+  }
+
   if (PROMO_START_COMMAND_NAMES.has(parsed.command)) {
     const promoRes = await handlePromoStartCommand({
       updateId: params.updateId,
@@ -1863,6 +3198,28 @@ export async function handleTelegramCommandUpdate(params: {
       reason: promoRes.reason || `promo_start:${promoRes.command}`,
       command: promoRes.command,
     };
+  }
+
+  // Smart /del <Quiz_ID> routing before group moderation message /del
+  if (parsed.command === 'del' && parsed.args.length > 0 && !params.message.reply_to_message) {
+    const qzDelRes = await handleAdvancedQuizCommand({
+      updateId: params.updateId,
+      command: 'del',
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (qzDelRes.handled || qzDelRes.failed) {
+      return {
+        isCommand: true,
+        handled: qzDelRes.handled,
+        failed: qzDelRes.failed,
+        reason: qzDelRes.reason,
+        command: qzDelRes.command,
+        replyMessageId: qzDelRes.replyMessageId,
+      };
+    }
   }
 
   if (MODERATION_COMMAND_NAMES.has(parsed.command)) {
@@ -1882,6 +3239,27 @@ export async function handleTelegramCommandUpdate(params: {
     };
   }
 
+  if (KAWAII_UPGRADE_COMMAND_NAMES.has(parsed.command)) {
+    const kRes = await handleKawaiiUpgradeCommand({
+      updateId: params.updateId,
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: params.ensureGroupRegistered,
+    });
+    if (kRes.handled || kRes.failed) {
+      return {
+        isCommand: true,
+        handled: kRes.handled,
+        failed: kRes.failed,
+        reason: kRes.reason || `kawaii:${kRes.command}`,
+        command: kRes.command,
+        replyMessageId: kRes.replyMessageId,
+      };
+    }
+  }
+
   // 4. Handle all remaining 49 Basic, Ranking, Group Mgmt, Channel Mgmt, Rewards, Reports & Updates commands
   const chat = params.message.chat;
   const isGroupChat = chat.type === 'group' || chat.type === 'supergroup';
@@ -1896,13 +3274,88 @@ export async function handleTelegramCommandUpdate(params: {
   let replyText = '';
   let replyMarkup: Record<string, unknown> | undefined = buildWebsiteKeyboard(botUsername);
   let alreadySentMessageId: number | undefined;
+  let mediaAlreadySent = false;
 
   try {
+    if (ADVANCED_MULTI_FEATURE_COMMANDS.has(parsed.command)) {
+      const advRes = await handleAdvancedCommand({
+        command: parsed.command,
+        rawArgsText,
+        args,
+        message: params.message,
+        ensureGroupRegistered: params.ensureGroupRegistered,
+      });
+      if (advRes.handled) {
+        replyText = advRes.replyText || '';
+        if (advRes.replyMarkup !== undefined) {
+          replyMarkup = advRes.replyMarkup;
+        }
+        if (advRes.alreadySent || advRes.alreadySentMessageId !== undefined) {
+          mediaAlreadySent = true;
+          alreadySentMessageId = advRes.alreadySentMessageId;
+        }
+      } else {
+        return { isCommand: false, handled: false, reason: 'unhandled_command' };
+      }
+    } else if (ADVANCED_GROUP_MGMT_COMMANDS.has(parsed.command)) {
+      const mgmtHandled = await handleAdvancedGroupManagementCommand(
+        params.message,
+        parsed.command,
+        args
+      );
+      if (mgmtHandled) {
+        return {
+          isCommand: true,
+          handled: true,
+          reason: `advanced_group_management:${parsed.command}`,
+          command: parsed.command,
+        };
+      }
+      return { isCommand: false, handled: false, reason: 'unhandled_command' };
+    } else {
     switch (parsed.command) {
       // ============================================================
       // 1. BASIC COMMANDS
       // ============================================================
       case 'start': {
+        // Quiz Runner launch via /start <Quiz_ID> or /start qz_<Quiz_ID>
+        if (args[0] && /^#?(?:qz_)?\d{1,7}$/i.test(args[0])) {
+          const qzStartRes = await handleAdvancedQuizCommand({
+            updateId: params.updateId,
+            command: 'start',
+            rawArgsText: parsed.rawArgsText || '',
+            args: parsed.args,
+            message: params.message,
+            ensureGroupRegistered: params.ensureGroupRegistered,
+          });
+          if (qzStartRes.handled || qzStartRes.failed) {
+            return {
+              isCommand: true,
+              handled: qzStartRes.handled,
+              failed: qzStartRes.failed,
+              reason: qzStartRes.reason,
+              command: 'start',
+              replyMessageId: qzStartRes.replyMessageId,
+            };
+          }
+        }
+
+        // Real Private Whisper deep-link unlock: /start whisper_<token> or /start whisper_list
+        if (args[0] && args[0].startsWith('whisper_') && params.message.from?.id) {
+          const dlRes = await handleWhisperStartDeepLink({
+            startPayload: args[0],
+            message: params.message,
+          });
+          return {
+            isCommand: true,
+            handled: dlRes.handled,
+            failed: dlRes.failed,
+            reason: dlRes.reason,
+            command: 'start',
+            replyMessageId: dlRes.replyMessageId,
+          };
+        }
+
         // Non-breaking deep-link referral credit: /start ref_<referrerTelegramId>
         if (args[0] && /^ref_\d+$/.test(args[0]) && params.message.from?.id) {
           const referrerId = args[0].slice(4);
@@ -1944,81 +3397,158 @@ export async function handleTelegramCommandUpdate(params: {
             }
           }
         }
-        replyMarkup = START_INLINE_KEYBOARD;
-        replyText = await getStoredStartMessage();
+        if (
+          (args[0] === 'subscribe_monthly' || args[0] === 'subscribe_yearly') &&
+          params.message.from?.id
+        ) {
+          const plan = args[0] === 'subscribe_yearly' ? 'yearly' : 'monthly';
+          const access = await checkMemberPaidAccess({
+            userId: params.message.from.id,
+            username: params.message.from.username,
+            command: 'subscribe',
+          });
+          if (access.isOwner || !access.config.memberPaidMode) {
+            replyText = formatBotCard({
+              theme: 'owner',
+              title: access.isOwner
+                ? 'Bot Owner — 100% Free Unlimited Access'
+                : '100% Free Unlimited Access Active',
+              statusBadge: 'FREE FOR ALL',
+              lines: access.isOwner
+                ? [
+                    '👑 <b>You are the Bot Owner!</b>',
+                    '• Every command, AI Studio tool, and group suite is <b>100% FREE forever</b> for you.',
+                    '• Member access is also currently <b>100% FREE</b> (0 ⭐).',
+                  ]
+                : [
+                    '🎉 <b>All features are 100% FREE for Owner &amp; Members!</b>',
+                    '• No paid plan or Stars payment is required — enjoy all 775+ commands right away.',
+                  ],
+            });
+            replyMarkup = START_INLINE_KEYBOARD;
+            break;
+          }
+          const inv = await sendSubscriptionStarsInvoice({
+            chatId: params.message.chat.id,
+            user: params.message.from,
+            plan,
+            replyToMessageId:
+              params.message.chat.type === 'group' || params.message.chat.type === 'supergroup'
+                ? params.message.message_id
+                : undefined,
+          });
+          if (inv.ok) {
+            return {
+              isCommand: true,
+              handled: true,
+              reason: `start_subscribe_${plan}`,
+              command: parsed.command,
+            };
+          }
+          replyText = buildPaidUpgradePromptText({
+            command: 'subscribe',
+            config: access.config,
+            expired: access.expired,
+          });
+          replyMarkup = buildPaidPlansKeyboard(access.config);
+          break;
+        }
+        if (activeBotCtx?.isClone) {
+          const cloneTitle = escapeHtml(
+            activeBotCtx.displayName || activeBotCtx.firstName || 'Clone Bot'
+          );
+          const cloneWelcome = escapeHtml(
+            activeBotCtx.welcomeMessage?.trim() ||
+              `Welcome to ${activeBotCtx.displayName || 'this bot'}!`
+          );
+          const cloneHandle = botUsername ? `@${escapeHtml(botUsername)}` : 'Clone Bot';
+          replyMarkup = buildWebsiteKeyboard(botUsername);
+          replyText = formatBotCard({
+            theme: 'start',
+            title: cloneTitle,
+            statusBadge: cloneHandle,
+            lines: [
+              `🤖 <b>${cloneTitle}</b>`,
+              cloneWelcome,
+              '',
+              '• Use <code>/help</code> or <code>/menu</code> to view active commands.',
+              '• Use <code>/leaderboard</code> and <code>/rank</code> to track group rankings.',
+            ],
+          });
+          break;
+        }
+        const bannerRes = await sendStartWelcomeBanner({
+          chatId: chat.id,
+          replyToMessageId: isGroupChat ? params.message.message_id : undefined,
+          user: params.message.from,
+          isGroup: isGroupChat,
+        });
+        if (bannerRes.ok) {
+          mediaAlreadySent = true;
+          alreadySentMessageId = bannerRes.messageId;
+          replyText = bannerRes.fallbackText;
+        } else {
+          replyMarkup = START_INLINE_KEYBOARD;
+          replyText = bannerRes.fallbackText || (await getStoredStartMessage());
+        }
         break;
       }
 
       case 'help':
-      case 'commands': {
-        const actor = await getTelegramActorContext(
-          params.message.from?.id,
-          params.message.from?.username
-        );
-        const category = args[0] || 'all';
-        replyText = buildHelpCategoryText(category, actor.isAdmin, botUsername);
-        replyMarkup = buildHelpKeyboard(botUsername);
-        break;
-      }
-
+      case 'commands':
       case 'menu': {
         const actor = await getTelegramActorContext(
           params.message.from?.id,
           params.message.from?.username
         );
-        replyMarkup = buildMainMenuKeyboard(actor.isAdmin);
-        replyText = [
-          '<b>KRISH GROUP RANKING PRO — Main Menu</b>',
-          '',
-          'Select a live module below or use slash commands directly:',
-          `• Account Status: <b>${actor.isAdmin ? 'Platform Administrator' : actor.profile ? `Linked (${escapeHtml(actor.profile.role)})` : 'Telegram Guest'}</b>`,
-          `• Platform Version: <b>v${PLATFORM_VERSION}</b> (${BOT_COMMAND_REGISTRY.length} commands active)`,
-        ].join('\n');
+        const queryArg = (args[0] || '').trim();
+        const catIdx = findDirectoryCategoryIndex(queryArg);
+        if (catIdx >= 0) {
+          const catView = buildCategoryPage({
+            catIndex: catIdx,
+            page: 1,
+            isOwnerOrAdmin: actor.isAdmin,
+          });
+          replyText = catView.text;
+          replyMarkup = catView.replyMarkup;
+        } else {
+          const overview = buildDirectoryOverview({
+            botUsername,
+            isOwnerOrAdmin: actor.isAdmin,
+          });
+          replyText = overview.text;
+          replyMarkup = overview.replyMarkup;
+        }
         break;
       }
 
       case 'profile': {
         const tgUser = params.message.from;
-        const actor = await getTelegramActorContext(tgUser?.id, tgUser?.username);
-
-        if (!actor.profile) {
-          replyText = [
-            '<b>Your Telegram Profile</b>',
-            '',
-            `• Name: <b>${escapeHtml(tgUser?.first_name || 'Unknown')}</b>`,
-            `• Telegram User ID: <code>${tgUser?.id ?? 'unknown'}</code>`,
-            tgUser?.username ? `• Username: @${escapeHtml(tgUser.username)}` : '• Username: <i>None set</i>',
-            `• Platform Admin: <b>${actor.isAdmin ? 'Yes' : 'No'}</b>`,
-            '• Web Account Link: <b>Not linked yet</b>',
-            '',
-            '<i>Sign in on KRISH GROUP RANKING PRO and save your Telegram User ID above in Profile Settings to manage owned groups, channels, and broadcasts directly from Telegram.</i>',
-          ].join('\n');
-        } else {
-          const [ownedGroups, ownedChannels, perms, todayLive] = await Promise.all([
-            db
-              .select({ cnt: sql<number>`count(*)::int` })
-              .from(groups)
-              .where(eq(groups.registeredByUid, actor.profile.uid)),
-            db
-              .select({ cnt: sql<number>`count(*)::int` })
-              .from(channels)
-              .where(eq(channels.registeredByUid, actor.profile.uid)),
-            getOrCreateUserPermissions(actor.profile.uid),
-            countUserBroadcastJobsToday(actor.profile.uid),
-          ]);
-
-          replyText = [
-            '<b>KRISH GROUP RANKING PRO — Linked Profile</b>',
-            '',
-            `• Display Name: <b>${escapeHtml(actor.profile.displayName || actor.profile.email)}</b>`,
-            `• Role: <b>${escapeHtml(actor.profile.role.toUpperCase())}</b>`,
-            `• Telegram ID: <code>${tgUser?.id ?? '—'}</code>${tgUser?.username ? ` (@${escapeHtml(tgUser.username)})` : ''}`,
-            `• Connected Groups Owned: <b>${ownedGroups[0]?.cnt ?? 0}</b> / ${perms.maxDestinations}`,
-            `• Connected Channels Owned: <b>${ownedChannels[0]?.cnt ?? 0}</b>`,
-            `• Broadcast Quota Today: <b>${todayLive}</b> / ${perms.dailyBroadcastLimit} live jobs`,
-            `• Permissions: Groups=${perms.canBroadcastGroups ? 'ON' : 'OFF'} · Channels=${perms.canBroadcastChannels ? 'ON' : 'OFF'}`,
-          ].join('\n');
+        if (!tgUser) {
+          replyText = formatKawaiiErrorCard({
+            commandName: 'profile',
+            reason: 'Could not identify your Telegram profile.',
+            solution: 'Send /profile from a regular user account.',
+          });
+          break;
         }
+        replyText = await buildRealKawaiiProfileCard({
+          targetUser: tgUser,
+          chatId: chat.id,
+          isGroup: isGroupChat,
+        });
+        replyMarkup = {
+          inline_keyboard: [
+            [
+              { text: '✧ Group Ranking', callback_data: 'kui:grprank' },
+              { text: '📖 15 Categories', callback_data: 'dir:home' },
+            ],
+            [
+              { text: '✧ Refresh', callback_data: 'kui:profile' },
+              { text: 'Close', callback_data: 'kui:close' },
+            ],
+          ],
+        };
         break;
       }
 
@@ -2114,6 +3644,27 @@ export async function handleTelegramCommandUpdate(params: {
       case 'dailytop':
       case 'weeklytop':
       case 'monthlytop': {
+        if (parsed.command === 'leaderboard') {
+          const qzLbRes = await handleAdvancedQuizCommand({
+            updateId: params.updateId,
+            command: 'leaderboard',
+            rawArgsText: parsed.rawArgsText || '',
+            args: parsed.args,
+            message: params.message,
+            ensureGroupRegistered: params.ensureGroupRegistered,
+          });
+          if (qzLbRes.handled || qzLbRes.failed) {
+            return {
+              isCommand: true,
+              handled: qzLbRes.handled,
+              failed: qzLbRes.failed,
+              reason: qzLbRes.reason,
+              command: 'leaderboard',
+              replyMessageId: qzLbRes.replyMessageId,
+            };
+          }
+        }
+
         let period = normalizeLeaderboardPeriod('all_time');
         let limit = normalizeLeaderboardLimit(10);
         let page = 1;
@@ -2256,21 +3807,23 @@ export async function handleTelegramCommandUpdate(params: {
         });
         const trophy = formatTrophyLabel(getTrophyTier(targetGroup.allTimeRank));
 
-        replyText = [
-          `<b>${escapeHtml(targetGroup.title)} — Verified Rank</b>`,
-          targetGroup.username
-            ? `@${escapeHtml(targetGroup.username)}`
-            : `Chat ID: <code>${escapeHtml(targetGroup.telegramChatId)}</code>`,
-          '',
-          `<b>All-Time Rank:</b> ${targetGroup.allTimeRank ? `#${targetGroup.allTimeRank}` : 'Unranked'} (${Number(targetGroup.allTimeScore).toFixed(2)} pts)`,
-          `<b>Daily (${periods.scoreDate}):</b> ${dRow[0]?.rank ? `#${dRow[0].rank}` : '—'} (${Number(dRow[0]?.totalScore ?? 0).toFixed(2)} pts)`,
-          `<b>Weekly (${periods.scoreWeek}):</b> ${wRow[0]?.rank ? `#${wRow[0].rank}` : '—'} (${Number(wRow[0]?.totalScore ?? 0).toFixed(2)} pts)`,
-          `<b>Monthly (${periods.scoreMonth}):</b> ${mRow[0]?.rank ? `#${mRow[0].rank}` : '—'} (${Number(mRow[0]?.totalScore ?? 0).toFixed(2)} pts)`,
-          '',
-          `<b>Trophy:</b> ${trophy} · <b>Level ${xpInfo.level}</b> (${xpInfo.xp.toLocaleString()} XP)`,
-          `<b>Members:</b> ${targetGroup.memberCount.toLocaleString()} · <b>Verified Events:</b> ${targetGroup.totalVerifiedEvents.toLocaleString()}`,
-          `<b>Today Active Users:</b> ${(dRow[0]?.activeParticipants ?? 0).toLocaleString()} · <b>Bot Role:</b> ${escapeHtml(targetGroup.botStatus)}`,
-        ].join('\n');
+        replyText = formatBotCard({
+          theme: 'ranking',
+          title: `${targetGroup.title} — Verified Group Rank`,
+          statusBadge: targetGroup.allTimeRank ? `RANK #${targetGroup.allTimeRank}` : 'UNRANKED',
+          lines: [
+            targetGroup.username
+              ? `@${escapeHtml(targetGroup.username)}`
+              : `Chat ID: <code>${escapeHtml(targetGroup.telegramChatId)}</code>`,
+            `All-Time Rank: <b>${targetGroup.allTimeRank ? `#${targetGroup.allTimeRank}` : 'Unranked'}</b> (${Number(targetGroup.allTimeScore).toFixed(2)} pts)`,
+            `Daily (${periods.scoreDate}): <b>${dRow[0]?.rank ? `#${dRow[0].rank}` : '—'}</b> (${Number(dRow[0]?.totalScore ?? 0).toFixed(2)} pts)`,
+            `Weekly (${periods.scoreWeek}): <b>${wRow[0]?.rank ? `#${wRow[0].rank}` : '—'}</b> (${Number(wRow[0]?.totalScore ?? 0).toFixed(2)} pts)`,
+            `Monthly (${periods.scoreMonth}): <b>${mRow[0]?.rank ? `#${mRow[0].rank}` : '—'}</b> (${Number(mRow[0]?.totalScore ?? 0).toFixed(2)} pts)`,
+            `Trophy: ${trophy} · Level <b>${xpInfo.level}</b> (${xpInfo.xp.toLocaleString()} XP)`,
+            `Members: <b>${targetGroup.memberCount.toLocaleString()}</b> · Verified Events: <b>${targetGroup.totalVerifiedEvents.toLocaleString()}</b>`,
+            `Today Active Users: <b>${(dRow[0]?.activeParticipants ?? 0).toLocaleString()}</b> · Bot Role: <b>${escapeHtml(targetGroup.botStatus)}</b>`,
+          ],
+        });
         break;
       }
 
@@ -2298,14 +3851,17 @@ export async function handleTelegramCommandUpdate(params: {
                 )
             : [];
 
-          replyText = [
-            `<b>My Rank — ${escapeHtml(group.title)}</b>`,
-            '',
-            `• Group Global Rank: <b>${group.allTimeRank ? `#${group.allTimeRank}` : 'Unranked'}</b> (${Number(group.allTimeScore).toFixed(2)} pts)`,
-            `• Your Verified Messages Here: <b>${userActivity[0]?.acceptedMsgs ?? 0}</b>`,
-            `• Points Contributed by You: <b>${Number(userActivity[0]?.pointsContributed ?? 0).toFixed(2)} pts</b>`,
-            `• Group Level: <b>Lv.${group.level}</b> (${group.xp.toLocaleString()} XP)`,
-          ].join('\n');
+          replyText = formatBotCard({
+            theme: 'ranking',
+            title: `My Rank — ${group.title}`,
+            statusBadge: group.allTimeRank ? `#${group.allTimeRank}` : 'ACTIVE',
+            lines: [
+              `Group Global Rank: <b>${group.allTimeRank ? `#${group.allTimeRank}` : 'Unranked'}</b> (${Number(group.allTimeScore).toFixed(2)} pts)`,
+              `Your Verified Messages Here: <b>${userActivity[0]?.acceptedMsgs ?? 0}</b>`,
+              `Points Contributed by You: <b>${Number(userActivity[0]?.pointsContributed ?? 0).toFixed(2)} pts</b>`,
+              `Group Level: <b>Lv.${group.level}</b> (${group.xp.toLocaleString()} XP)`,
+            ],
+          });
         } else {
           const actor = await getTelegramActorContext(tgUser?.id, tgUser?.username);
           const owned = actor.profileUid
@@ -2317,21 +3873,24 @@ export async function handleTelegramCommandUpdate(params: {
             : [];
 
           if (owned.length === 0) {
-            replyText = [
-              '<b>My Group Rankings</b>',
-              '',
-              'You do not have any verified Telegram groups linked to your account yet.',
-              '• Run <code>/myrank</code> inside any tracked group to see your personal activity &amp; that group’s rank.',
-              '• Or link your Telegram ID in Profile Settings on the web dashboard and register your group.',
-            ].join('\n');
+            replyText = formatBotCard({
+              theme: 'ranking',
+              title: 'My Group Rankings',
+              lines: [
+                'You do not have any verified Telegram groups linked to your account yet.',
+                'Run <code>/myrank</code> inside any tracked group to see your personal activity &amp; that group’s rank.',
+                'Or link your Telegram ID in Profile Settings on the web dashboard and register your group.',
+              ],
+            });
           } else {
-            const lines = [`<b>My Connected Groups (${owned.length})</b>`, ''];
-            for (const g of owned.slice(0, 15)) {
-              lines.push(
-                `• <b>${g.allTimeRank ? `#${g.allTimeRank}` : 'Unranked'}</b> — <b>${escapeHtml(g.title)}</b>\n  Score: <code>${Number(g.allTimeScore).toFixed(2)}</code> pts · ${g.memberCount.toLocaleString()} members · Lv.${g.level}`
-              );
-            }
-            replyText = lines.join('\n');
+            replyText = formatBotCard({
+              theme: 'ranking',
+              title: `My Connected Groups (${owned.length})`,
+              lines: owned.slice(0, 15).map(
+                (g) =>
+                  `<b>${g.allTimeRank ? `#${g.allTimeRank}` : 'Unranked'}</b> — <b>${escapeHtml(g.title)}</b> (${Number(g.allTimeScore).toFixed(2)} pts · ${g.memberCount.toLocaleString()} members · Lv.${g.level})`
+              ),
+            });
           }
         }
         break;
@@ -2979,6 +4538,7 @@ export async function handleTelegramCommandUpdate(params: {
             chatId: chat.id,
             userId: params.message.from?.id,
             username: params.message.from?.username,
+            senderChatId: params.message.sender_chat?.id,
           });
           if (!perm.allowed) {
             replyText =
@@ -3032,6 +4592,7 @@ export async function handleTelegramCommandUpdate(params: {
           chatId: chat.id,
           userId: params.message.from?.id,
           username: params.message.from?.username,
+          senderChatId: params.message.sender_chat?.id,
         });
         if (!perm.allowed) {
           replyText = `<b>Group Admin Required</b>\nOnly group administrators or platform admins may modify <code>/${parsed.command}</code> settings.`;
@@ -3070,8 +4631,12 @@ export async function handleTelegramCommandUpdate(params: {
 
       case 'antispam': {
         if (!isGroupChat) {
-          replyText =
-            '<b>Anti-Spam Protection</b>\n\nRun <code>/antispam [on|off]</code> inside a verified Telegram group to view or toggle anti-spam scoring filters.';
+          replyText = [
+            `╭━━〔 ୨୧ <b>ANTI-SPAM PROTECTION</b> ୨୧ 〕━━╮`,
+            `🫧 Run <code>/antispam [on|off|status]</code> inside a verified Telegram group.`,
+            `💡 Also configure <code>/spamlimit</code> &amp; <code>/spamaction delete|warn|mute</code>.`,
+            `╰━━〔 ✧ KRISH GROUP RANKING PRO ✧ 〕━━╯`,
+          ].join('\n');
           break;
         }
         const group = await params.ensureGroupRegistered(String(chat.id));
@@ -3079,18 +4644,32 @@ export async function handleTelegramCommandUpdate(params: {
           replyText = 'This group is not yet verified in KRISH GROUP RANKING PRO.';
           break;
         }
-        const current = await getOrCreateGroupSettings(group.id);
+        const [current, protCfg, botAudit] = await Promise.all([
+          getOrCreateGroupSettings(group.id),
+          getGroupProtectionConfig(String(chat.id)),
+          verifyAndSyncBotGroupPermissions(group, String(chat.id)),
+        ]);
         const sub = (args[0] || '').toLowerCase();
 
-        if (!sub) {
+        if (!sub || sub === 'status') {
+          const warnNote =
+            !botAudit.canDeleteMessages || !botAudit.canRestrictMembers
+              ? `⚠️ <b>Bot Perm Note:</b> Delete=${botAudit.canDeleteMessages ? '✅' : '❌'} · Restrict=${botAudit.canRestrictMembers ? '✅' : '❌'}`
+              : '';
           replyText = [
-            `<b>Anti-Spam Protection — ${escapeHtml(group.title)}</b>`,
+            `╭━━〔 ୨୧ <b>ANTI-SPAM STATUS</b> ୨୧ 〕━━╮`,
+            `🏷️ <b>Group:</b> ${escapeHtml(group.title)}`,
+            `🛡️ <b>Master Shield (/protection):</b> <b>${protCfg.protectionEnabled ? 'ACTIVE ✅' : 'PAUSED 🔴'}</b>`,
+            `🫧 <b>Anti-Spam Engine:</b> <b>${current.antiSpamEnabled ? 'ENABLED ✅' : 'DISABLED ❌'}</b>`,
+            `🔁 <b>Repeat Trigger:</b> ≥ <b>${protCfg.spamMaxRepeats}x</b> within <b>${protCfg.spamWindowSeconds}s</b>`,
+            `⚡ <b>Configured Action:</b> <code>${protCfg.spamAction}</code>`,
+            warnNote,
             '',
-            `• Status: <b>${current.antiSpamEnabled ? 'ENABLED' : 'OFF'}</b>`,
-            '• Enforces per-member cooldown windows, minimum message length, and daily message caps to protect ranking integrity.',
-            '',
-            '<i>Admin Usage:</i> <code>/antispam on</code> · <code>/antispam off</code>',
-          ].join('\n');
+            `💡 <code>/antispam on|off|status</code> · <code>/spamaction delete|warn|mute</code> · <code>/spamlimit</code>`,
+            `╰━━〔 ✧ KRISH GROUP RANKING PRO ✧ 〕━━╯`,
+          ]
+            .filter(Boolean)
+            .join('\n');
           break;
         }
 
@@ -3098,13 +4677,18 @@ export async function handleTelegramCommandUpdate(params: {
           chatId: chat.id,
           userId: params.message.from?.id,
           username: params.message.from?.username,
+          senderChatId: params.message.sender_chat?.id,
         });
         if (!perm.allowed) {
-          replyText = '<b>Group Admin Required</b>\nOnly group administrators or platform admins may toggle <code>/antispam</code>.';
+          replyText = [
+            `╭━━〔 ୨୧ <b>ADMIN ACCESS REQUIRED</b> ୨୧ 〕━━╮`,
+            `🔒 Only Group Administrators or Platform Admins may toggle <code>/antispam</code>.`,
+            `╰━━〔 ✧ KRISH GROUP RANKING PRO ✧ 〕━━╯`,
+          ].join('\n');
           break;
         }
         if (sub !== 'on' && sub !== 'off') {
-          replyText = '<b>Usage:</b> <code>/antispam [on|off]</code>';
+          replyText = '<b>Usage:</b> <code>/antispam [on|off|status]</code>';
           break;
         }
         await updateGroupSettings(group.id, { antiSpamEnabled: sub === 'on' }, perm.actorUid ?? null);
@@ -3123,7 +4707,19 @@ export async function handleTelegramCommandUpdate(params: {
           actorName: params.message.from?.first_name || 'Admin',
           reason: `Telegram /antispam ${sub}`,
         });
-        replyText = `<b>Anti-Spam Protection ${sub === 'on' ? 'ENABLED' : 'DISABLED'}</b> for <b>${escapeHtml(group.title)}</b>.`;
+        const warnLine =
+          sub === 'on' && !botAudit.canDeleteMessages
+            ? `⚠️ <i>Promote the bot with Delete Messages right so spam is removed automatically.</i>`
+            : '';
+        replyText = [
+          `╭━━〔 ୨୧ <b>ANTI-SPAM ${sub === 'on' ? 'ENABLED ✅' : 'DISABLED ❌'}</b> ୨୧ 〕━━╮`,
+          `🏷️ <b>Group:</b> ${escapeHtml(group.title)}`,
+          `🫧 <b>Anti-Spam:</b> <b>${sub === 'on' ? 'ON' : 'OFF'}</b> · Action: <code>${protCfg.spamAction}</code>`,
+          warnLine,
+          `╰━━〔 ✧ KRISH GROUP RANKING PRO ✧ 〕━━╯`,
+        ]
+          .filter(Boolean)
+          .join('\n');
         break;
       }
 
@@ -3210,67 +4806,108 @@ export async function handleTelegramCommandUpdate(params: {
       // 6. REWARDS COMMANDS (5)
       // ============================================================
       case 'level': {
+        const msgFrom = params.message.from;
+        const userProf = msgFrom?.id
+          ? await ensureLiveEconomyProfile({
+              id: msgFrom.id,
+              first_name: msgFrom.first_name,
+              last_name: msgFrom.last_name,
+              username: msgFrom.username,
+            })
+          : null;
+        const userLv = userProf ? computeLiveLevelProgress(userProf.xp) : null;
         const targetGroup = await resolveGroupFromArgOrContext({
           query: rawArgsText,
           chat,
           ensureGroupRegistered: params.ensureGroupRegistered,
         });
-        if (!targetGroup) {
-          replyText =
-            '<b>Group Level</b>\nRun <code>/level</code> inside a verified group or pass a group name: <code>/level @groupusername</code>.';
-          break;
+
+        const sections: string[] = [];
+        if (userProf && userLv) {
+          sections.push(
+            `<b>Personal Level — ${escapeHtml(userProf.nickname || userProf.firstName)}</b>`,
+            `• Current Level: <b>Level ${userLv.level}</b>`,
+            `• Live Stored XP: <b>${userLv.xp.toLocaleString()} XP</b>`,
+            `• Progress: <code>${userLv.progressBar}</code> <b>${userLv.progressPct}%</b>`,
+            `• Next Level (${userLv.level + 1}): <b>${userLv.xpRequiredForNext.toLocaleString()} XP</b> remaining (target ${userLv.nextLevelXp.toLocaleString()} XP)`
+          );
         }
-        await syncGroupXpAndAchievements(targetGroup.id);
-        const info = computeGroupXpAndLevel({
-          allTimeScore: Number(targetGroup.allTimeScore),
-          totalVerifiedEvents: targetGroup.totalVerifiedEvents,
-          totalVerifiedJoins: targetGroup.totalVerifiedJoins,
-          memberCount: targetGroup.memberCount,
-        });
-        const remaining = Math.max(0, info.nextLevelXp - info.xp);
-        replyText = [
-          `<b>Level Progress — ${escapeHtml(targetGroup.title)}</b>`,
-          '',
-          `• Current Level: <b>Level ${info.level}</b>`,
-          `• Total Verified XP: <b>${info.xp.toLocaleString()} XP</b>`,
-          `• Progress: <code>[${buildProgressBar(info.levelProgressPct)}]</code> <b>${info.levelProgressPct}%</b>`,
-          `• Next Level (${info.level + 1}): <b>${remaining.toLocaleString()} XP</b> remaining (target ${info.nextLevelXp.toLocaleString()} XP)`,
-          `• Trophy Tier: <b>${formatTrophyLabel(getTrophyTier(targetGroup.allTimeRank))}</b>`,
-        ].join('\n');
+
+        if (targetGroup) {
+          await syncGroupXpAndAchievements(targetGroup.id);
+          const info = computeGroupXpAndLevel({
+            allTimeScore: Number(targetGroup.allTimeScore),
+            totalVerifiedEvents: targetGroup.totalVerifiedEvents,
+            totalVerifiedJoins: targetGroup.totalVerifiedJoins,
+            memberCount: targetGroup.memberCount,
+          });
+          const remaining = Math.max(0, info.nextLevelXp - info.xp);
+          if (sections.length > 0) sections.push('');
+          sections.push(
+            `<b>Group Level — ${escapeHtml(targetGroup.title)}</b>`,
+            `• Group Level: <b>Level ${info.level}</b> (${info.xp.toLocaleString()} XP)`,
+            `• Progress: <code>[${buildProgressBar(info.levelProgressPct)}]</code> <b>${info.levelProgressPct}%</b> (${remaining.toLocaleString()} XP to Lv.${info.level + 1})`,
+            `• Trophy Tier: <b>${formatTrophyLabel(getTrophyTier(targetGroup.allTimeRank))}</b>`
+          );
+        }
+
+        replyText =
+          sections.length > 0
+            ? sections.join('\n')
+            : '<b>Level Progress</b>\nRun <code>/level</code> inside a verified group or DM to view your live level &amp; XP.';
         break;
       }
 
       case 'xp': {
+        const msgFrom = params.message.from;
+        const userProf = msgFrom?.id
+          ? await ensureLiveEconomyProfile({
+              id: msgFrom.id,
+              first_name: msgFrom.first_name,
+              last_name: msgFrom.last_name,
+              username: msgFrom.username,
+            })
+          : null;
+        const userLv = userProf ? computeLiveLevelProgress(userProf.xp) : null;
         const targetGroup = await resolveGroupFromArgOrContext({
           query: rawArgsText,
           chat,
           ensureGroupRegistered: params.ensureGroupRegistered,
         });
-        if (!targetGroup) {
-          replyText =
-            '<b>Group XP Breakdown</b>\nRun <code>/xp</code> inside a verified group or pass a group name: <code>/xp @groupusername</code>.';
-          break;
-        }
-        const scorePart = Math.max(0, Math.round(Number(targetGroup.allTimeScore) * 10));
-        const eventPart = Math.max(0, targetGroup.totalVerifiedEvents * 2);
-        const joinPart = Math.max(0, targetGroup.totalVerifiedJoins * 5);
-        const memberPart = Math.max(0, Math.min(targetGroup.memberCount, 5000));
-        const info = computeGroupXpAndLevel({
-          allTimeScore: Number(targetGroup.allTimeScore),
-          totalVerifiedEvents: targetGroup.totalVerifiedEvents,
-          totalVerifiedJoins: targetGroup.totalVerifiedJoins,
-          memberCount: targetGroup.memberCount,
-        });
 
-        replyText = [
-          `<b>Verified XP Breakdown — ${escapeHtml(targetGroup.title)}</b>`,
-          '',
-          `• Total XP: <b>${info.xp.toLocaleString()} XP</b> (<b>Level ${info.level}</b>)`,
-          `• From All-Time Score (×10): <b>${scorePart.toLocaleString()} XP</b>`,
-          `• From Verified Events (×2): <b>${eventPart.toLocaleString()} XP</b>`,
-          `• From Verified Joins (×5): <b>${joinPart.toLocaleString()} XP</b>`,
-          `• From Verified Members (up to 5,000): <b>${memberPart.toLocaleString()} XP</b>`,
-        ].join('\n');
+        const sections: string[] = [];
+        if (userProf && userLv) {
+          sections.push(
+            `<b>Personal Live XP — ${escapeHtml(userProf.nickname || userProf.firstName)}</b>`,
+            `• Live XP: <b>${userLv.xp.toLocaleString()} XP</b> (<b>Level ${userLv.level}</b>)`,
+            `• Next Level (${userLv.level + 1}) Target: <b>${userLv.nextLevelXp.toLocaleString()} XP</b> (<code>${userLv.xpRequiredForNext.toLocaleString()} XP</code> remaining · <b>${userLv.progressPct}%</b>)`,
+            `• Formula: <code>Level = floor(sqrt(XP / 50)) + 1</code>`
+          );
+        }
+
+        if (targetGroup) {
+          const scorePart = Math.max(0, Math.round(Number(targetGroup.allTimeScore) * 10));
+          const eventPart = Math.max(0, targetGroup.totalVerifiedEvents * 2);
+          const joinPart = Math.max(0, targetGroup.totalVerifiedJoins * 5);
+          const memberPart = Math.max(0, Math.min(targetGroup.memberCount, 5000));
+          const info = computeGroupXpAndLevel({
+            allTimeScore: Number(targetGroup.allTimeScore),
+            totalVerifiedEvents: targetGroup.totalVerifiedEvents,
+            totalVerifiedJoins: targetGroup.totalVerifiedJoins,
+            memberCount: targetGroup.memberCount,
+          });
+          if (sections.length > 0) sections.push('');
+          sections.push(
+            `<b>Verified Group XP — ${escapeHtml(targetGroup.title)}</b>`,
+            `• Total Group XP: <b>${info.xp.toLocaleString()} XP</b> (<b>Level ${info.level}</b>)`,
+            `• Score (×10): <b>${scorePart.toLocaleString()}</b> · Events (×2): <b>${eventPart.toLocaleString()}</b> · Joins (×5): <b>${joinPart.toLocaleString()}</b> · Members: <b>${memberPart.toLocaleString()}</b>`
+          );
+        }
+
+        replyText =
+          sections.length > 0
+            ? sections.join('\n')
+            : '<b>XP Breakdown</b>\nRun <code>/xp</code> inside a verified group or DM to inspect your live XP.';
         break;
       }
 
@@ -3518,11 +5155,30 @@ export async function handleTelegramCommandUpdate(params: {
         let targetGroup: typeof groups.$inferSelect | null = null;
         let reason = '';
         let details = '';
+        const repliedUser = params.message.reply_to_message?.from;
+        const repliedMsgId = params.message.reply_to_message?.message_id;
 
         if (isGroupChat) {
           targetGroup = await params.ensureGroupRegistered(String(chat.id));
-          reason = (args[0] || '').toLowerCase();
-          details = args.slice(1).join(' ').trim();
+          const firstArgLower = (args[0] || '').toLowerCase();
+          if (validReasons.has(firstArgLower) && args.length >= 2) {
+            reason = firstArgLower;
+            details = args.slice(1).join(' ').trim();
+          } else if (repliedMsgId) {
+            reason = validReasons.has(firstArgLower) ? firstArgLower : 'abuse';
+            const customNote = validReasons.has(firstArgLower)
+              ? args.slice(1).join(' ').trim()
+              : rawArgsText.trim();
+            const reportedLabel = repliedUser
+              ? `${repliedUser.first_name || 'Member'}${repliedUser.username ? ` (@${repliedUser.username})` : ''} [${repliedUser.id}]`
+              : `Message #${repliedMsgId}`;
+            details = customNote
+              ? `Reported ${reportedLabel} (msg #${repliedMsgId}): ${customNote}`
+              : `Reported ${reportedLabel} (msg #${repliedMsgId})`;
+          } else if (rawArgsText.trim().length >= 3) {
+            reason = 'other';
+            details = rawArgsText.trim();
+          }
         } else {
           // Private chat: /report <group_id_or_@user> <reason> <details>
           if (args.length >= 3) {
@@ -3536,15 +5192,19 @@ export async function handleTelegramCommandUpdate(params: {
           }
         }
 
-        if (!targetGroup || !validReasons.has(reason) || details.length < 5) {
+        if (!targetGroup || !validReasons.has(reason) || details.length < 3) {
           replyText = [
-            '<b>Submit a Group Integrity Report</b>',
-            '',
+            `╭━━━〔 ✧ <b>GROUP REPORT GUIDE</b> ✧ 〕━━━╮`,
+            `│`,
             isGroupChat
-              ? '<b>Usage:</b> <code>/report &lt;reason&gt; &lt;details&gt;</code>'
-              : '<b>Usage:</b> <code>/report &lt;group_id_or_@user&gt; &lt;reason&gt; &lt;details&gt;</code>',
-            '<b>Valid Reasons:</b> <code>spam</code>, <code>fake_activity</code>, <code>abuse</code>, <code>broken_bot</code>, <code>other</code>',
-            '<i>Provide at least 5 characters describing the issue.</i>',
+              ? `│ 🛡️ <b>Reply to any message</b> with <code>/report [reason]</code>`
+              : `│ 🛡️ <b>Usage:</b> <code>/report &lt;group_id_or_@user&gt; &lt;reason&gt; &lt;details&gt;</code>`,
+            isGroupChat
+              ? `│ 📝 Or send: <code>/report &lt;reason&gt; &lt;details&gt;</code>`
+              : `│ 📋 <b>Reasons:</b> <code>spam</code>, <code>fake_activity</code>, <code>abuse</code>, <code>broken_bot</code>, <code>other</code>`,
+            `│`,
+            `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`,
+            `୨୧ ♡ ✧ ꒰ Admin Alert System ꒱ ʚɞ`,
           ].join('\n');
           break;
         }
@@ -3567,11 +5227,49 @@ export async function handleTelegramCommandUpdate(params: {
           details,
         });
 
+        await logModerationAction({
+          groupId: targetGroup.id,
+          telegramChatId: targetGroup.telegramChatId,
+          action: 'member_report',
+          targetTelegramId: repliedUser?.id ? String(repliedUser.id) : null,
+          targetName: repliedUser?.first_name || (repliedMsgId ? `Message #${repliedMsgId}` : targetGroup.title),
+          actorTelegramId: params.message.from?.id ? String(params.message.from.id) : null,
+          actorName: params.message.from?.first_name || 'Member',
+          reason: `[${reason}] ${details}`.slice(0, 240),
+          telegramMessageId: repliedMsgId ?? params.message.message_id,
+        });
+
+        let adminMentions = '';
+        if (isGroupChat) {
+          const adminRes = await getTelegramChatAdministrators(chat.id).catch(() => ({
+            ok: false as const,
+            admins: [] as Array<{ user: { id: number; is_bot?: boolean; username?: string; first_name?: string } }>,
+          }));
+          if (adminRes.ok) {
+            const tags = adminRes.admins
+              .filter((a) => !a.user.is_bot)
+              .slice(0, 8)
+              .map((a) =>
+                a.user.username
+                  ? `@${escapeHtml(a.user.username)}`
+                  : `<a href="tg://user?id=${a.user.id}">${escapeHtml(a.user.first_name || 'Admin')}</a>`
+              );
+            if (tags.length > 0) {
+              adminMentions = `\n│ 👑 <b>Notified Admins:</b> ${tags.join(', ')}`;
+            }
+          }
+        }
+
         replyText = [
-          `<b>Integrity Report Submitted (#${inserted.id})</b>`,
-          `• Group: <b>${escapeHtml(targetGroup.title)}</b>`,
-          `• Reason: <code>${escapeHtml(reason)}</code>`,
-          `• Status: <b>OPEN</b> (queued for moderator review)`,
+          `╭━━━〔 ✧ <b>REPORT SUBMITTED #${inserted.id}</b> ✧ 〕━━━╮`,
+          `│`,
+          `│ 🏷️ <b>Group:</b> ${escapeHtml(targetGroup.title)}`,
+          `│ 🚨 <b>Category:</b> <code>${escapeHtml(reason)}</code>`,
+          `│ 📝 <b>Details:</b> ${escapeHtml(details.slice(0, 180))}`,
+          `│ 📊 <b>Status:</b> OPEN (logged for review)${adminMentions}`,
+          `│`,
+          `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`,
+          `୨୧ ♡ ✧ ꒰ Krish Admin Protection ꒱ ʚɞ`,
         ].join('\n');
         break;
       }
@@ -4075,11 +5773,23 @@ export async function handleTelegramCommandUpdate(params: {
       default:
         return { isCommand: false, handled: false, reason: 'unhandled_command' };
     }
+    }
   } catch (dbError) {
     console.error(
       `[Telegram Command DB Error] update_id=${params.updateId} command=/${parsed.command}:`,
       dbError
     );
+    const safeReason = sanitizeTelegramErrorReason(dbError, 'Database or external request failed.');
+    await sendTelegramMessage({
+      chatId: chat.id,
+      parseMode: 'HTML',
+      replyToMessageId: isGroupChat ? params.message.message_id : undefined,
+      text: formatKawaiiErrorCard({
+        commandName: parsed.command,
+        reason: safeReason,
+        solution: 'Please verify your arguments or permissions and try again shortly.',
+      }),
+    }).catch(() => {});
     if (!activeBotCtx?.dryRunCapture) {
       await writeAuditLog({
         action: 'telegram_command_db_error',
@@ -4090,9 +5800,9 @@ export async function handleTelegramCommandUpdate(params: {
           botId: activeBotCtx?.botId ?? null,
           command: parsed.command,
           chatId: String(chat.id),
-          error: dbError instanceof Error ? dbError.message : 'Database query failed',
+          error: safeReason,
         },
-      });
+      }).catch(() => {});
     }
     return {
       isCommand: true,
@@ -4105,7 +5815,7 @@ export async function handleTelegramCommandUpdate(params: {
 
   let finalReplyMessageId = alreadySentMessageId;
 
-  if (!finalReplyMessageId) {
+  if (!mediaAlreadySent && !finalReplyMessageId) {
     const sendRes = await sendTelegramMessage({
       chatId: chat.id,
       text: replyText,
@@ -4188,24 +5898,6 @@ export async function handleTelegramCommandUpdate(params: {
     }
   }
 
-  if (!activeBotCtx?.dryRunCapture) {
-    await writeAuditLog({
-      action: `telegram_command_${parsed.command}`,
-      targetType: 'telegram_update',
-      targetId: getScopedUpdateDedupId(params.updateId),
-      status: 'success',
-      details: {
-        botId: activeBotCtx?.botId ?? null,
-        command: parsed.command,
-        chatId: String(chat.id),
-        chatType: chat.type,
-        replyMessageId: finalReplyMessageId,
-      },
-    }).catch((auditErr) => {
-      console.warn('[Telegram Command] Audit log write failed:', auditErr);
-    });
-  }
-
   return {
     isCommand: true,
     handled: true,
@@ -4213,12 +5905,94 @@ export async function handleTelegramCommandUpdate(params: {
     replyMessageId: finalReplyMessageId,
     reason: `command_replied:${parsed.command}`,
   };
+  };
+
+  const outcome = await executeCommandBody();
+  const effectiveCmd = outcome.command || parsed.command;
+
+  if (!activeBotCtx?.dryRunCapture) {
+    if (outcome.handled && !outcome.failed) {
+      await writeAuditLog({
+        action: `telegram_command_${effectiveCmd}`,
+        targetType: 'telegram_update',
+        targetId: getScopedUpdateDedupId(params.updateId),
+        status: 'success',
+        details: {
+          botId: activeBotCtx?.botId ?? null,
+          command: effectiveCmd,
+          chatId: String(params.message.chat.id),
+          chatType: params.message.chat.type,
+          replyMessageId: outcome.replyMessageId,
+          reason: outcome.reason,
+        },
+      }).catch((auditErr) => {
+        console.warn('[Telegram Command] Audit log write failed:', auditErr);
+      });
+    }
+
+    if (outcome.isCommand && (outcome.handled || outcome.failed)) {
+      const activityStatus: 'success' | 'failed' | 'blocked' =
+        outcome.reason === 'blocked_telegram_user' ||
+        outcome.reason === 'command_antiflood_triggered' ||
+        outcome.reason === 'command_antiflood_blocked'
+          ? 'blocked'
+          : outcome.failed
+          ? 'failed'
+          : 'success';
+
+      await recordCommandActivityLog({
+        telegramChatId: params.message.chat.id,
+        telegramUserId: params.message.from?.id ?? null,
+        username: params.message.from?.username ?? null,
+        command: effectiveCmd,
+        category: COMMAND_CATEGORY_BY_NAME.get(effectiveCmd) || 'general',
+        source: activeBotCtx?.isClone ? 'clone_bot' : 'telegram',
+        status: activityStatus,
+      }).catch(() => {});
+    }
+  }
+
+  return outcome;
 }
 
 // ============================================================
 // Unified Callback Query Dispatcher (Zero Duplicate Handlers)
 // Handles: lb:* (Leaderboard), bc:* (Broadcast), menu:* (Navigation), cfg:* (Group Settings)
 // ============================================================
+
+const recentCallbackIds = new Map<string, number>();
+const recentCallbackTapKeys = new Map<string, number>();
+
+function isDuplicateCallbackTap(callback: TelegramCallbackQuery): boolean {
+  const now = Date.now();
+  // Keep in-memory caches tightly bounded
+  if (recentCallbackIds.size > 500) {
+    for (const [k, ts] of recentCallbackIds) {
+      if (now - ts > 60_000) recentCallbackIds.delete(k);
+    }
+  }
+  if (recentCallbackTapKeys.size > 500) {
+    for (const [k, ts] of recentCallbackTapKeys) {
+      if (now - ts > 5_000) recentCallbackTapKeys.delete(k);
+    }
+  }
+
+  if (callback.id) {
+    const prevIdTs = recentCallbackIds.get(callback.id);
+    if (prevIdTs && now - prevIdTs < 60_000) {
+      return true;
+    }
+    recentCallbackIds.set(callback.id, now);
+  }
+
+  const tapKey = `${callback.from?.id || 0}:${callback.message?.chat.id || 0}:${callback.message?.message_id || 0}:${callback.data || ''}`;
+  const prevTapTs = recentCallbackTapKeys.get(tapKey);
+  if (prevTapTs && now - prevTapTs < 450) {
+    return true;
+  }
+  recentCallbackTapKeys.set(tapKey, now);
+  return false;
+}
 
 export async function handleTelegramCallbackQuery(
   updateId: number,
@@ -4228,24 +6002,128 @@ export async function handleTelegramCallbackQuery(
   failed?: boolean;
   reason: string;
 }> {
+  if (isDuplicateCallbackTap(callback)) {
+    await answerTelegramCallbackQuery(callback.id, 'Already processing...', false).catch(() => {});
+    return { handled: true, reason: 'duplicate_callback_ignored' };
+  }
+
   const data = callback.data || '';
 
-  // 0. Ultimate v5.0 interactive callbacks (Games ug:*, Economy/Shop ue:*/us:*, Events/Security/Support uev:*/usec:*/usup:*)
+  try {
+  // Pet, Garden & /start 8-button category hubs (pet:*, garden:*, menu_cat:*)
+  if (data.startsWith('pet:') || data.startsWith('garden:') || data.startsWith('menu_cat:')) {
+    return await handlePetGardenAndMenuCallback(callback);
+  }
+
+  // Directory (dir:*), Interactive Kawaii UI (kui:*), Anime Home (home:*), Anime Help (ahelp:*), All Commands (allcmd:*)
+  if (
+    data.startsWith('dir:') ||
+    data.startsWith('kui:') ||
+    data.startsWith('home:') ||
+    data.startsWith('ahelp:') ||
+    data.startsWith('allcmd:')
+  ) {
+    const botInfo = await getVerifiedBotInfo().catch(() => null);
+    return await handleDirectoryAndKawaiiCallback(callback, botInfo?.username || null);
+  }
+  if (data.startsWith('qz:')) {
+    return await handleQuizCallbackQuery(callback);
+  }
+  if (data.startsWith('aiquiz:') || data.startsWith('myset:') || data.startsWith('adm:')) {
+    return await handleAnimeMegaCallbackQuery(callback);
+  }
+  if (data.startsWith('kmod:')) {
+    return await handleAutomodCallbackQuery(callback);
+  }
+
+  // 0. Real Emoji & Sticker Studio admin callbacks (emj:*)
+  if (isEmojiSystemCallbackData(data)) {
+    return await handleEmojiSystemCallbackQuery(callback);
+  }
+
+  // 0. Real Member Approval (appr:*), Secret Number Event (snev:*), and Ultimate Arena (aa:*) callbacks
+  if (data.startsWith('appr:')) {
+    return await handleApprovalCallbackQuery(callback);
+  }
+  if (data.startsWith('snev:')) {
+    return await handleSecretEventCallbackQuery(callback);
+  }
+  if (data.startsWith('aa:')) {
+    return await handleArenaAnalyticsCallbackQuery(callback);
+  }
+  if (data.startsWith('ads:')) {
+    const coreRes = await handlePromoCoreCallbackQuery(callback);
+    if (coreRes.handled) return coreRes;
+    return await handlePromoAdvancedCallbackQuery(callback);
+  }
+
+  // 0b. Ultimate v5.0 interactive callbacks (Games ug:*, Economy/Shop ue:*/us:*, Events/Security/Support uev:*/usec:*/usup:*)
+  if (data.startsWith('advinfo:')) {
+    return await handleAdvancedInfoCallback(callback);
+  }
   if (data.startsWith('uinfo:')) {
-    return handleUserInfoCallback(callback);
+    return await handleUserInfoCallback(callback);
   }
   if (data.startsWith('ug:')) {
-    return handleUltimateGameCallback(callback);
+    return await handleUltimateGameCallback(callback);
+  }
+  if (data.startsWith('econ:')) {
+    return await handleEconomyRepairCallbackQuery(callback);
+  }
+  if (data.startsWith('econ:')) {
+    return await handleEconomyRepairCallbackQuery(callback);
   }
   if (data.startsWith('ue:') || data.startsWith('us:')) {
-    return handleUltimateEconomyCallback(callback);
+    return await handleUltimateEconomyCallback(callback);
   }
   if (data.startsWith('uev:') || data.startsWith('usec:') || data.startsWith('usup:')) {
-    return handleUltimateSuiteCallback(callback);
+    return await handleUltimateSuiteCallback(callback);
   }
   if (data.startsWith('krx:')) {
     const ok = await handleKrishExtraCallback(callback);
     return { handled: ok, reason: 'krish_extra_callback' };
+  }
+  if (data.startsWith('tr:')) {
+    return await handleTranslationCallbackQuery(callback);
+  }
+  if (data.startsWith('ps:')) {
+    const ok = await handlePhotoStudioCallback(callback);
+    return { handled: ok, reason: 'photo_studio_callback' };
+  }
+  if (data.startsWith('vi:')) {
+    if (!callback.message?.chat) {
+      await answerTelegramCallbackQuery(callback.id, 'Voice invite panel unavailable.', true);
+      return { handled: true, reason: 'vi_missing_chat' };
+    }
+    return await handleVoiceInviteCallbackQuery({
+      callbackId: callback.id,
+      data,
+      chatId: callback.message.chat.id,
+      chatType: callback.message.chat.type,
+      messageId: callback.message.message_id,
+      from: callback.from,
+    });
+  }
+  if (data.startsWith('gl:')) {
+    return await handleGroupLinkCallbackQuery({ callback });
+  }
+  if (data.startsWith('xl4:')) {
+    return await handleLevel4CallbackQuery(callback);
+  }
+  if (data.startsWith('xsg:') || data.startsWith('xe3:')) {
+    return await handleSocialExp3CallbackQuery(callback);
+  }
+  if (data.startsWith('ch:')) {
+    return await handleChallengeCallbackQuery(callback);
+  }
+  if (data.startsWith('tag:')) {
+    return await handleTagAllCallbackQuery(callback);
+  }
+  if (data.startsWith('rew:') || data.startsWith('ach:')) {
+    return await handleCommunityUpgradeCallbackQuery(callback);
+  }
+  if (data.startsWith('pay:')) {
+    return await handlePaidPlanCallbackQuery(callback);
   }
 
   // 1. Leaderboard pagination & Top 10/20/50/100 / Period switcher / Arena
@@ -4271,6 +6149,9 @@ export async function handleTelegramCallbackQuery(
   if (data.startsWith('whisper:')) {
     return await handleWhisperCallbackQuery(callback);
   }
+  if (data.startsWith('wp:')) {
+    return await handleWhisperProCallbackQuery(callback);
+  }
 
 
   // 2c. Pro Commands interactive pagination, Hangman game, and Group Settings panel (rk:, tg:, tu:, tgrp:, hm:, gset:)
@@ -4278,6 +6159,10 @@ export async function handleTelegramCallbackQuery(
     return await handleProCommandCallbackQuery(callback);
   }
 
+
+  if (data.startsWith('ap:')) {
+    return await handleAutoPromoCallbackQuery(callback);
+  }
 
   // Premium promotion, subscription plans & start callbacks
   if (
@@ -4416,12 +6301,16 @@ export async function handleTelegramCallbackQuery(
         chatId,
         messageId,
         parseMode: 'HTML',
-        text: [
-          '<b>KRISH GROUP RANKING PRO — Main Menu</b>',
-          '',
-          `• Account Status: <b>${actor.isAdmin ? 'Platform Administrator' : actor.profile ? `Linked (${escapeHtml(actor.profile.role)})` : 'Telegram Guest'}</b>`,
-          `• Active Commands: <b>${BOT_COMMAND_REGISTRY.length}</b> (v${PLATFORM_VERSION})`,
-        ].join('\n'),
+        text: formatBotCard({
+          theme: 'start',
+          title: `${resolveEmojiSlot('crown', '👑')} Royal Gold & Neon Purple Command Hub`,
+          statusBadge: `v${PLATFORM_VERSION}`,
+          lines: [
+            `Account Status: <b>${actor.isAdmin ? 'Platform Administrator' : actor.profile ? `Linked (${escapeHtml(actor.profile.role)})` : 'Telegram User'}</b>`,
+            `Active Commands: <b>${BOT_COMMAND_REGISTRY.length}</b>`,
+          ],
+          footer: 'Select any category below',
+        }),
         replyMarkup: buildMainMenuKeyboard(actor.isAdmin),
       });
       await answerTelegramCallbackQuery(callback.id, 'Main Menu');
@@ -4572,4 +6461,10 @@ export async function handleTelegramCallbackQuery(
 
   await answerTelegramCallbackQuery(callback.id);
   return { handled: false, reason: 'unrecognized_callback_data' };
+  } catch (err) {
+    const safeReason = sanitizeTelegramErrorReason(err, 'Unable to process button action.');
+    console.error(`[Telegram Callback Error] data=${data}:`, err);
+    await answerTelegramCallbackQuery(callback.id, safeReason, false).catch(() => {});
+    return { handled: true, failed: false, reason: 'callback_error_recovered' };
+  }
 }

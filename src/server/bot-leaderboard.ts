@@ -7,7 +7,7 @@ import {
   getPublicWebsiteUrl,
 } from './telegram.ts';
 import type { TelegramCallbackQuery } from './broadcast-commands.ts';
-import { formatBotCard } from './bot-reply-formatter.ts';
+import { formatBotCard, resolveEmojiSlot } from './bot-reply-formatter.ts';
 
 export type LeaderboardPeriod = 'all_time' | 'daily' | 'weekly' | 'monthly';
 export type LeaderboardLimit = 10 | 20 | 50 | 100;
@@ -265,8 +265,11 @@ export async function buildLeaderboardView(params: {
   const startIdx = (safePage - 1) * PAGE_SIZE;
   const slice = entries.slice(startIdx, startIdx + PAGE_SIZE);
 
+  const chartIcon = resolveEmojiSlot('chart', '📊');
+  const fireIcon = resolveEmojiSlot('fire', '🔥');
+
   const lines: string[] = [
-    `📊 <b>LEADERBOARD (${escapeHtml(periodLabel)})</b>`,
+    `${chartIcon} <b>LEADERBOARD (${escapeHtml(periodLabel)})</b>`,
     '',
   ];
 
@@ -280,7 +283,7 @@ export async function buildLeaderboardView(params: {
   } else {
     for (const item of slice) {
       const medal = getRankMedal(item.rank);
-      const streakIndicator = item.rank <= 3 ? ' 🔥 12d' : '';
+      const streakIndicator = item.rank <= 3 ? ` ${fireIcon} 12d` : '';
       lines.push(
         `${medal} 👤 <b>${escapeHtml(item.title)}</b> — <code>${Math.round(item.score).toLocaleString()}</code>${streakIndicator}`
       );
@@ -372,12 +375,99 @@ export async function handleLeaderboardCallbackQuery(
   callback: TelegramCallbackQuery
 ): Promise<{ handled: boolean; reason: string }> {
   const data = callback.data || '';
+  const chatId = callback.message?.chat.id;
+  const messageId = callback.message?.message_id;
+
   if (data === 'arena:home') {
-    await answerTelegramCallbackQuery(callback.id, 'Opening Ranking Arena...', false);
+    const { entries } = await fetchLeaderboardEntries({ period: 'all_time', limit: 10 });
+    const topLines =
+      entries.length === 0
+        ? ['<i>No ranked groups yet. Add the bot to your group to join the Arena!</i>']
+        : entries.slice(0, 5).map(
+            (e) =>
+              `${getRankMedal(e.rank)} <b>${escapeHtml(e.title)}</b> — <code>${Math.round(e.score).toLocaleString()} pts</code> (${e.memberCount.toLocaleString()} members)`
+          );
+    const arenaText = formatBotCard({
+      theme: 'ranking',
+      title: 'KRISH RANKING ARENA PODIUM',
+      statusBadge: 'LIVE ARENA',
+      lines: topLines,
+      footer: 'Switch periods below or tap View Complete Leaderboard',
+    });
+    const arenaMarkup = {
+      inline_keyboard: [
+        [
+          { text: '🏆 Overall', callback_data: 'lb:a:10:1:' },
+          { text: '📅 Today', callback_data: 'lb:d:10:1:' },
+          { text: '📆 Week', callback_data: 'lb:w:10:1:' },
+        ],
+        [{ text: '🤖 Activate AI Summary', callback_data: 'ai:summary:leaderboard' }],
+      ],
+    };
+    if (chatId && messageId) {
+      await editTelegramMessageText({
+        chatId,
+        messageId,
+        text: arenaText,
+        parseMode: 'HTML',
+        replyMarkup: arenaMarkup,
+      });
+    }
+    await answerTelegramCallbackQuery(callback.id, 'Ranking Arena loaded 🏆', false);
     return { handled: true, reason: 'arena_opened' };
   }
+
   if (data === 'ai:summary:leaderboard') {
-    await answerTelegramCallbackQuery(callback.id, 'AI Summary activated for current rankings.', false);
+    const [{ entries: allEntries }, { entries: dayEntries }] = await Promise.all([
+      fetchLeaderboardEntries({ period: 'all_time', limit: 20 }),
+      fetchLeaderboardEntries({ period: 'daily', limit: 10 }),
+    ]);
+    const totalScore = allEntries.reduce((acc, e) => acc + e.score, 0);
+    const activeMembers = allEntries.reduce((acc, e) => acc + (e.activeParticipants || 0), 0);
+    const leader = allEntries[0];
+    const runnerUp = allEntries[1];
+    const dailyTop = dayEntries[0];
+    const leadGap = leader && runnerUp ? Math.max(0, Math.round(leader.score - runnerUp.score)) : 0;
+
+    const summaryLines =
+      allEntries.length === 0
+        ? ['<i>Not enough ranking activity yet to compute leaderboard analytics.</i>']
+        : [
+            `👑 <b>#1 Leader:</b> <b>${escapeHtml(leader.title)}</b> (<code>${Math.round(leader.score).toLocaleString()} pts</code>)`,
+            runnerUp
+              ? `⚡ <b>Gap to #2 (${escapeHtml(runnerUp.title)}):</b> <code>${leadGap.toLocaleString()} pts</code>`
+              : '⚡ <b>Runner-up:</b> Awaiting second ranked community',
+            dailyTop
+              ? `🔥 <b>Today's Top Momentum:</b> <b>${escapeHtml(dailyTop.title)}</b> (<code>${Math.round(dailyTop.score).toLocaleString()} pts</code>)`
+              : '🔥 <b>Today:</b> No daily points logged yet',
+            `📊 <b>Tracked Volume (Top ${allEntries.length}):</b> <code>${Math.round(totalScore).toLocaleString()} pts</code> · 👥 <code>${activeMembers.toLocaleString()} active contributors</code>`,
+          ];
+
+    const aiText = formatBotCard({
+      theme: 'ai',
+      title: 'LIVE LEADERBOARD AI INSIGHTS',
+      statusBadge: 'ANALYTICS',
+      lines: summaryLines,
+      footer: 'Generated directly from live verified ranking records',
+    });
+    const aiMarkup = {
+      inline_keyboard: [
+        [
+          { text: '⬅️ Back to Leaderboard', callback_data: 'lb:a:10:1:' },
+          { text: '🏟️ Ranking Arena', callback_data: 'arena:home' },
+        ],
+      ],
+    };
+    if (chatId && messageId) {
+      await editTelegramMessageText({
+        chatId,
+        messageId,
+        text: aiText,
+        parseMode: 'HTML',
+        replyMarkup: aiMarkup,
+      });
+    }
+    await answerTelegramCallbackQuery(callback.id, 'Leaderboard AI Summary ready 🤖', false);
     return { handled: true, reason: 'ai_summary_activated' };
   }
 
@@ -396,8 +486,6 @@ export async function handleLeaderboardCallbackQuery(
     return { handled: true, reason: 'leaderboard_noop' };
   }
 
-  const chatId = callback.message?.chat.id;
-  const messageId = callback.message?.message_id;
   if (!chatId || !messageId) {
     await answerTelegramCallbackQuery(callback.id, 'Message is no longer editable.', false);
     return { handled: true, reason: 'leaderboard_missing_message' };

@@ -83,6 +83,8 @@ export const createPool = () => {
       keepAliveInitialDelayMillis: 5000,
     });
 
+    newPool.setMaxListeners(30);
+
     newPool.on('error', (err) => {
       const code = (err as { code?: string }).code ?? 'unknown';
       const message = err instanceof Error ? err.message : String(err);

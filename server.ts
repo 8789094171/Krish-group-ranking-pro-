@@ -123,7 +123,6 @@ import { registerArenaRoutes } from './src/server/arena-routes.ts';
 import { registerGrowthRoutes } from './src/server/growth-module.ts';
 import { registerFreeRoutes } from './src/server/free-routes.ts';
 import { registerUltraProRoutes } from './src/server/ultra-pro-routes.ts';
-import { registerMusicRoutes } from './src/server/music-vc.ts';
 import { registerVideoRoutes } from './src/server/video-system.ts';
 import { registerStickerRoutes } from './src/server/sticker-kang.ts';
 import { registerPicWorkRoutes } from './src/server/pic-work-bot.ts';
@@ -134,7 +133,34 @@ import {
   stopAutoDeleteScheduler,
 } from './src/server/auto-delete.ts';
 import { registerMessageControlRoutes } from './src/server/message-control-routes.ts';
+import { registerGroupSystemsExpansionRoutes } from './src/server/group-systems-expansion.ts';
+import { registerVoiceInviteRoutes } from './src/server/voice-invite-routes.ts';
+import { registerGroupLinkRoutes } from './src/server/group-link-system.ts';
+import { loadEmojiSystemConfig } from './src/server/emoji-system.ts';
 import { recordPendingMigrations } from './src/db/migrations.ts';
+import {
+  ensurePhotoStudioDatabaseReady,
+  registerPhotoStudioRoutes,
+} from './src/server/photo-studio-pro.ts';
+import {
+  registerAutoPromoRoutes,
+  startAutoPromoScheduler,
+  stopAutoPromoScheduler,
+} from './src/server/auto-promo-pro.ts';
+import { registerAdvancedInfoRoutes } from './src/server/advanced-info-system.ts';
+import { registerTagTaskRoutes } from './src/server/tag-all-system.ts';
+import {
+  ensureSecretEventTables,
+  startSecretEventExpiryScheduler,
+  stopSecretEventExpiryScheduler,
+} from './src/server/secret-event-system.ts';
+import { ensureArenaAnalyticsTables } from './src/server/arena-analytics-system.ts';
+import {
+  ensurePromoAdsTables,
+  startPromoAdsScheduler,
+  stopPromoAdsScheduler,
+} from './src/server/telegram-ads-system.ts';
+import { registerPromoAdsRoutes } from './src/server/telegram-ads-advanced.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -149,10 +175,11 @@ app.use((req, res, next) => {
     req.method === 'POST' &&
     (req.path === '/api/admin/broadcast/upload' ||
       req.path === '/api/broadcast/upload' ||
-      req.path === '/api/music/tracks/upload' ||
       req.path === '/api/videos/upload' ||
       req.path === '/api/stickers/kang-upload' ||
-      req.path === '/api/picwork/process')
+      req.path === '/api/picwork/process' ||
+      req.path === '/api/photo-studio/ai-analyze' ||
+      req.path === '/api/photo-studio/proxy-process')
   ) {
     next();
     return;
@@ -403,6 +430,7 @@ app.get('/api/telegram/webhook', async (_req, res) => {
       mode: status.webhookConnected ? 'webhook' : 'polling',
       botConnected: status.botConnected,
       botUsername: status.bot?.username || null,
+      supportsInlineQueries: Boolean(status.bot?.supportsInlineQueries),
       webhookConnected: status.webhookConnected,
       webhookUrl: status.webhook?.url || null,
       expectedWebhookUrl: deployment.expectedWebhookUrl,
@@ -2475,13 +2503,24 @@ registerArenaRoutes(app);
 registerGrowthRoutes(app);
 registerFreeRoutes(app);
 registerUltraProRoutes(app);
-registerMusicRoutes(app);
 registerVideoRoutes(app);
 registerStickerRoutes(app);
 registerPicWorkRoutes(app);
 registerStarsRoutes(app);
 registerAutoDeleteRoutes(app);
 registerMessageControlRoutes(app);
+registerGroupSystemsExpansionRoutes(app);
+registerVoiceInviteRoutes(app);
+registerGroupLinkRoutes(app);
+registerPhotoStudioRoutes(app);
+registerAutoPromoRoutes(app);
+registerAdvancedInfoRoutes(app);
+registerTagTaskRoutes(app);
+registerPromoAdsRoutes(app);
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
 
 // ============================================================
 // Static Assets / Vite Dev Server Middleware
@@ -2489,7 +2528,9 @@ registerMessageControlRoutes(app);
 
 async function startServer() {
   await ensureDatabaseTables();
+  await ensurePhotoStudioDatabaseReady();
   await recordPendingMigrations().catch(() => {});
+  void loadEmojiSystemConfig(true).catch(() => {});
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -2591,6 +2632,18 @@ export class ErrorOverlay extends HTMLElement {}
     startBroadcastScheduler();
     startUltimateTaskScheduler();
     startAutoDeleteScheduler();
+    startAutoPromoScheduler();
+    startSecretEventExpiryScheduler();
+    startPromoAdsScheduler();
+    void ensureSecretEventTables().catch((err) => {
+      console.warn('[SecretEvent] Table init warning:', err instanceof Error ? err.message : err);
+    });
+    void ensureArenaAnalyticsTables().catch((err) => {
+      console.warn('[ArenaAnalytics] Table init warning:', err instanceof Error ? err.message : err);
+    });
+    void ensurePromoAdsTables().catch((err) => {
+      console.warn('[PromoAds] Table init warning:', err instanceof Error ? err.message : err);
+    });
     startAllActiveCloneRuntimes().catch((err) => {
       console.error('[Clone Runtime] Startup restore error:', err);
     });
@@ -2614,6 +2667,9 @@ export class ErrorOverlay extends HTMLElement {}
     stopBroadcastScheduler();
     stopUltimateTaskScheduler();
     stopAutoDeleteScheduler();
+    stopAutoPromoScheduler();
+    stopSecretEventExpiryScheduler();
+    stopPromoAdsScheduler();
     stopAllCloneRuntimes();
     const forceTimer = setTimeout(() => {
       console.warn('[Process] Forced exit after 10s drain timeout.');

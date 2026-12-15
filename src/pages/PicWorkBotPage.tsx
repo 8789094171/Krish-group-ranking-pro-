@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  BarChart3,
   Bookmark,
   Check,
   CheckCircle2,
@@ -18,7 +19,14 @@ import {
   Trash2,
   Upload,
   Wand2,
-  BarChart3,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  Eye,
+  Heart,
+  Search,
+  Shield,
+  Users,
 } from 'lucide-react';
 import picWorkBanner from '../assets/images/picwork_studio_banner_1796667194643.jpg';
 import { useAuth } from '../context/AuthContext';
@@ -26,8 +34,18 @@ import {
   deleteFirestorePicWorkProject,
   syncPicWorkProjectToFirestore,
 } from '../lib/firestore-picwork';
+import {
+  recordPhotoSearchHistoryToFirestore,
+  removePhotoFavoriteFromFirestore,
+  syncGroupPhotoConfigToFirestore,
+  syncPhotoFavoriteToFirestore,
+  syncPhotoGallerySessionToFirestore,
+} from '../lib/firestore-photo-studio';
 
 type PicWorkSection =
+  | 'photo_search_gallery'
+  | 'ai_vision_tools'
+  | 'group_photo_manager'
   | 'ai_photo_studio'
   | 'background_studio'
   | 'ai_enhance_studio'
@@ -71,6 +89,7 @@ type PicWorkTool =
   | 'enhance'
   | 'filter'
   | 'crop_resize'
+  | 'grayscale'
   | 'to_sticker'
   | 'text_overlay'
   | 'convert';
@@ -176,13 +195,91 @@ interface UsageResponse {
   topTools: Array<{ tool: string; count: number }>;
 }
 
+interface StockPhotoItem {
+  id: string;
+  provider: 'pexels' | 'unsplash' | 'pixabay';
+  title: string;
+  photographer: string;
+  photographerUrl: string | null;
+  imageUrl: string;
+  thumbUrl: string;
+  sourcePageUrl: string;
+  width: number;
+  height: number;
+  category: string;
+}
+
+interface PhotoFavoriteRow {
+  id?: number;
+  photoId: string;
+  provider: string;
+  title: string;
+  photographer: string;
+  imageUrl: string;
+  thumbUrl: string;
+  sourcePageUrl: string;
+  category: string;
+  width: number;
+  height: number;
+}
+
+interface PhotoSearchHistoryRow {
+  id: number;
+  query: string;
+  category: string;
+  provider: string;
+  resultCount: number;
+  createdAt: string;
+}
+
+interface GroupPhotoRow {
+  groupId: number;
+  telegramChatId: string;
+  title: string;
+  username: string | null;
+  welcomePhotoConfigured: boolean;
+  welcomePhotoCaption: string | null;
+  logoConfigured: boolean;
+  history: Array<{
+    id: string;
+    kind: string;
+    fileId: string;
+    caption: string;
+    updatedBy: string;
+    updatedAt: string;
+  }>;
+  updatedAt: string | null;
+}
+
+interface PhotoStudioStatusPayload {
+  ok: boolean;
+  providers: { pexels: boolean; unsplash: boolean; pixabay: boolean };
+  geminiConfigured: boolean;
+  categories: string[];
+  totals: { favoritesCount: number; searchesCount: number; groupConfigsCount: number };
+}
+
+interface AiVisionResult {
+  mode: 'describe' | 'caption' | 'ocr' | 'enhance_plan';
+  headline: string;
+  description: string;
+  caption: string;
+  extractedText: string;
+  tags: string[];
+  enhanceTips: string[];
+  backgroundEditTip: string;
+}
+
 const STUDIO_SECTIONS: StudioSectionDef[] = [
+  { id: 'photo_search_gallery', label: 'Photo Search & Gallery', description: 'Licensed stock search, Prev/Next gallery, favorites & history' },
+  { id: 'ai_vision_tools', label: 'AI Vision Tools', description: 'Gemini Describe, Captions, OCR text extraction & Enhance plan' },
+  { id: 'group_photo_manager', label: 'Group Photo Manager', description: 'Welcome banners, Telegram group logos & admin history' },
   { id: 'ai_photo_studio', label: 'AI Photo Studio', description: 'AI edits, text, memes, watermarks, crop & stickers' },
   { id: 'background_studio', label: 'Background Studio', description: 'BG removal, blur, color replacement & shadows' },
   { id: 'ai_enhance_studio', label: 'AI Enhance Studio', description: 'Upscale, denoise, sharpen, restore & colorize' },
   { id: 'logo_thumbnail_studio', label: 'Logo & Thumbnail Studio', description: 'Vector crests, 16:9 HD thumbnails & circular avatars' },
   { id: 'collage_studio', label: 'Collage Studio', description: 'Multi-photo grid collages & studio remixes' },
-  { id: 'filter_studio', label: 'Filter Studio', description: 'Presets, cartoon ink, tone sliders, rotate, flip, border & frame' },
+  { id: 'filter_studio', label: 'Filter Studio', description: 'Presets, grayscale, cartoon ink, tone sliders, rotate & frame' },
   { id: 'image_converter', label: 'Image Converter', description: 'PNG/JPEG/WebP/AVIF/TIFF convert, compress & EXIF inspector' },
   { id: 'editing_history', label: 'Editing History', description: 'Private persisted edit log with deletion controls' },
   { id: 'saved_projects', label: 'Saved Projects', description: 'Saved templates synced to SQL & Firebase Firestore' },
@@ -212,6 +309,7 @@ const FALLBACK_TOOLS: ToolCatalogItem[] = [
   { id: 'avatar', label: 'Avatar Creator', section: 'logo_thumbnail_studio', command: '/avatar', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: false, description: '512x512 framed circular avatar' },
   { id: 'collage', label: 'Collage Maker', section: 'collage_studio', command: '/collage', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: true, description: '2-4 photo grid or 2x2 studio remix' },
   { id: 'filter', label: 'Studio Filters', section: 'filter_studio', command: '/picfilter', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: false, description: '8 curated studio color grades' },
+  { id: 'grayscale', label: 'Grayscale B&W', section: 'filter_studio', command: '/grayscale', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: false, description: 'True monochrome studio conversion' },
   { id: 'cartoon', label: 'Cartoon Effects', section: 'filter_studio', command: '/cartoon', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: false, description: 'Cel-shaded posterization + ink edges' },
   { id: 'brightness', label: 'Brightness Adjust', section: 'filter_studio', command: '/brightness', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: false, description: 'Precision luminance multiplier' },
   { id: 'contrast', label: 'Contrast Adjust', section: 'filter_studio', command: '/contrast', requiresAi: false, allowsTextOnly: false, supportsSecondaryImages: false, description: 'Linear tonal slope boost' },
@@ -309,6 +407,30 @@ export function PicWorkBotPage() {
   const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
+  // KRISH PHOTO STUDIO PRO state (Real Search, Gallery, Favorites, History, AI Vision, Group Photos)
+  const [psStatus, setPsStatus] = useState<PhotoStudioStatusPayload | null>(null);
+  const [psQuery, setPsQuery] = useState('luxury gold skyline');
+  const [psCategory, setPsCategory] = useState('all');
+  const [psProvider, setPsProvider] = useState<'auto' | 'all' | 'pexels' | 'unsplash' | 'pixabay'>('auto');
+  const [psPage, setPsPage] = useState(1);
+  const [psTotalPages, setPsTotalPages] = useState(1);
+  const [psResults, setPsResults] = useState<StockPhotoItem[]>([]);
+  const [psActiveIdx, setPsActiveIdx] = useState<number | null>(null);
+  const [psSearching, setPsSearching] = useState(false);
+  const [psSearchError, setPsSearchError] = useState<string | null>(null);
+  const [psFavorites, setPsFavorites] = useState<PhotoFavoriteRow[]>([]);
+  const [psHistory, setPsHistory] = useState<PhotoSearchHistoryRow[]>([]);
+  const [psGroupConfigs, setPsGroupConfigs] = useState<GroupPhotoRow[]>([]);
+  const [psCaptionDrafts, setPsCaptionDrafts] = useState<Record<number, string>>({});
+  const [psSavingGroupId, setPsSavingGroupId] = useState<number | null>(null);
+
+  const [aiVisionMode, setAiVisionMode] = useState<'describe' | 'caption' | 'ocr' | 'enhance_plan'>('describe');
+  const [aiVisionCustomPrompt, setAiVisionCustomPrompt] = useState('');
+  const [aiVisionLoading, setAiVisionLoading] = useState(false);
+  const [aiVisionError, setAiVisionError] = useState<string | null>(null);
+  const [aiVisionResult, setAiVisionResult] = useState<AiVisionResult | null>(null);
+  const [aiVisionPhotoUrl, setAiVisionPhotoUrl] = useState('');
+
   const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
     const h: Record<string, string> = {};
     if (user) {
@@ -321,10 +443,11 @@ export function PicWorkBotPage() {
   const refreshMeta = useCallback(async () => {
     try {
       const headers = await authHeaders();
-      const [sRes, tRes, uRes] = await Promise.all([
+      const [sRes, tRes, uRes, psRes] = await Promise.all([
         fetch('/api/picwork/status'),
         fetch('/api/picwork/tools'),
         fetch('/api/picwork/usage', { headers }),
+        fetch('/api/photo-studio/status', { headers }),
       ]);
       if (sRes.ok) setStatus(await sRes.json());
       if (tRes.ok) {
@@ -332,10 +455,43 @@ export function PicWorkBotPage() {
         if (Array.isArray(tj.tools) && tj.tools.length > 0) setCatalog(tj.tools);
       }
       if (uRes.ok) setUsage(await uRes.json());
+      if (psRes.ok) setPsStatus(await psRes.json());
     } catch {
       // ignore transient network check
     }
   }, [authHeaders]);
+
+  const loadPhotoStudioUserData = useCallback(async () => {
+    if (!user) return;
+    try {
+      const headers = await authHeaders();
+      const [favRes, histRes, grpRes] = await Promise.all([
+        fetch('/api/photo-studio/favorites', { headers }),
+        fetch('/api/photo-studio/history', { headers }),
+        fetch('/api/photo-studio/group-photos', { headers }),
+      ]);
+      if (favRes.ok) {
+        const fb = await favRes.json();
+        setPsFavorites(fb.items || []);
+      }
+      if (histRes.ok) {
+        const hb = await histRes.json();
+        setPsHistory(hb.items || []);
+      }
+      if (grpRes.ok) {
+        const gb = await grpRes.json();
+        const items = (gb.items || []) as GroupPhotoRow[];
+        setPsGroupConfigs(items);
+        const drafts: Record<number, string> = {};
+        items.forEach((g) => {
+          drafts[g.groupId] = g.welcomePhotoCaption || '';
+        });
+        setPsCaptionDrafts(drafts);
+      }
+    } catch {
+      // ignore transient check
+    }
+  }, [user, authHeaders]);
 
   const loadHistory = useCallback(async () => {
     try {
@@ -367,7 +523,8 @@ export function PicWorkBotPage() {
     refreshMeta();
     loadHistory();
     loadProjects();
-  }, [refreshMeta, loadHistory, loadProjects]);
+    loadPhotoStudioUserData();
+  }, [refreshMeta, loadHistory, loadProjects, loadPhotoStudioUserData]);
 
   const sectionTools = catalog.filter((t) => t.section === activeSection);
   const isToolSection = sectionTools.length > 0;
@@ -380,6 +537,7 @@ export function PicWorkBotPage() {
     if (sec === 'editing_history') loadHistory();
     if (sec === 'saved_projects') loadProjects();
     if (sec === 'usage_statistics') refreshMeta();
+    if (sec === 'photo_search_gallery' || sec === 'group_photo_manager') loadPhotoStudioUserData();
   };
 
   const handleFileSelected = useCallback((file: File | null | undefined) => {
@@ -595,6 +753,210 @@ export function PicWorkBotPage() {
     }
   };
 
+  const handleStockSearch = async (targetPage = 1, overrideQuery?: string) => {
+    const qText = (overrideQuery ?? psQuery).trim();
+    if (!qText) {
+      setPsSearchError('Enter a search term to query configured photo providers.');
+      return;
+    }
+    setPsSearching(true);
+    setPsSearchError(null);
+    try {
+      const headers = { 'Content-Type': 'application/json', ...(await authHeaders()) };
+      const res = await fetch('/api/photo-studio/search', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          query: qText,
+          category: psCategory,
+          provider: psProvider,
+          page: targetPage,
+          perPage: 12,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) {
+        setPsResults([]);
+        setPsActiveIdx(null);
+        setPsSearchError(body?.error || `Photo search unavailable (${res.status}).`);
+        return;
+      }
+      const items = (body.photos || []) as StockPhotoItem[];
+      setPsResults(items);
+      setPsPage(body.page || targetPage);
+      setPsTotalPages(body.totalPages || 1);
+      setPsActiveIdx(items.length > 0 ? 0 : null);
+
+      if (user) {
+        recordPhotoSearchHistoryToFirestore({
+          query: qText,
+          category: body.category || psCategory,
+          provider: body.provider || psProvider,
+          resultCount: items.length,
+        }).catch(() => {});
+        syncPhotoGallerySessionToFirestore({
+          query: qText,
+          category: body.category || psCategory,
+          provider: body.provider || psProvider,
+          page: body.page || targetPage,
+          currentIndex: 0,
+          items,
+        }).catch(() => {});
+        loadPhotoStudioUserData();
+      }
+    } catch (err) {
+      setPsSearchError(err instanceof Error ? err.message : 'Stock photo search failed.');
+    } finally {
+      setPsSearching(false);
+    }
+  };
+
+  const handleToggleFavorite = async (photo: StockPhotoItem) => {
+    if (!user) {
+      setPsSearchError('Sign in to save personal favorite photos across devices.');
+      return;
+    }
+    const exists = psFavorites.some((f) => f.photoId === photo.id);
+    const headers = await authHeaders();
+    if (exists) {
+      await fetch(`/api/photo-studio/favorites/${encodeURIComponent(photo.id)}`, {
+        method: 'DELETE',
+        headers,
+      });
+      setPsFavorites((prev) => prev.filter((f) => f.photoId !== photo.id));
+      removePhotoFavoriteFromFirestore(photo.id).catch(() => {});
+    } else {
+      const res = await fetch('/api/photo-studio/favorites', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...headers },
+        body: JSON.stringify({
+          photoId: photo.id,
+          provider: photo.provider,
+          title: photo.title,
+          photographer: photo.photographer,
+          imageUrl: photo.imageUrl,
+          thumbUrl: photo.thumbUrl,
+          sourcePageUrl: photo.sourcePageUrl,
+          category: photo.category,
+          width: photo.width,
+          height: photo.height,
+        }),
+      });
+      if (res.ok) {
+        const b = await res.json();
+        if (b.item) setPsFavorites((prev) => [b.item, ...prev.filter((x) => x.photoId !== photo.id)]);
+        syncPhotoFavoriteToFirestore({
+          photoId: photo.id,
+          provider: photo.provider,
+          title: photo.title,
+          photographer: photo.photographer,
+          imageUrl: photo.imageUrl,
+          thumbUrl: photo.thumbUrl,
+          sourcePageUrl: photo.sourcePageUrl,
+          category: photo.category,
+          width: photo.width,
+          height: photo.height,
+        }).catch(() => {});
+        setNotice(`Saved "${photo.title.slice(0, 40)}" to Favorites.`);
+      }
+    }
+  };
+
+  const handleLoadStockPhotoIntoEditor = async (
+    photo: StockPhotoItem,
+    quickTool: 'grayscale' | 'filter' | 'enhance' | 'to_sticker' = 'enhance'
+  ) => {
+    setProcessing(true);
+    setProcessError(null);
+    setPsSearchError(null);
+    try {
+      const headers = { 'Content-Type': 'application/json', ...(await authHeaders()) };
+      const res = await fetch('/api/photo-studio/proxy-process', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ photoUrl: photo.imageUrl, tool: quickTool }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.error || 'Could not load stock photo into editor.');
+      setSourceImageUrl(body.imageBase64);
+      setSourceFileName(`${photo.provider}_${photo.id.replace(/[:/]/g, '_')}.${body.extension || 'png'}`);
+      setSourceDims({ w: body.width, h: body.height });
+      setActiveSection('filter_studio');
+      setSelectedTool(quickTool);
+      setNotice(`Loaded ${photo.provider.toUpperCase()} photo into Studio Editor.`);
+    } catch (err) {
+      setPsSearchError(err instanceof Error ? err.message : 'Unable to process remote stock photo.');
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  const handleRunAiVision = async (overrideUrl?: string) => {
+    const targetUrl = (overrideUrl || aiVisionPhotoUrl).trim();
+    if (!sourceImageUrl && !targetUrl) {
+      setAiVisionError('Upload a photo or provide an allowlisted HTTPS stock photo URL.');
+      return;
+    }
+    setAiVisionLoading(true);
+    setAiVisionError(null);
+    try {
+      const headers = { 'Content-Type': 'application/json', ...(await authHeaders()) };
+      const res = await fetch('/api/photo-studio/ai-analyze', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          imageBase64: !targetUrl && sourceImageUrl ? sourceImageUrl : undefined,
+          photoUrl: targetUrl || undefined,
+          mode: aiVisionMode,
+          prompt: aiVisionCustomPrompt.trim() || undefined,
+        }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body?.error || `AI analysis failed (${res.status}).`);
+      setAiVisionResult(body as AiVisionResult);
+    } catch (err) {
+      setAiVisionError(err instanceof Error ? err.message : 'AI Vision analysis failed.');
+    } finally {
+      setAiVisionLoading(false);
+    }
+  };
+
+  const handleSaveGroupPhotoSettings = async (g: GroupPhotoRow, clearWelcomePhoto = false) => {
+    setPsSavingGroupId(g.groupId);
+    setNotice(null);
+    try {
+      const headers = { 'Content-Type': 'application/json', ...(await authHeaders()) };
+      const caption = clearWelcomePhoto ? null : (psCaptionDrafts[g.groupId] ?? '');
+      const res = await fetch('/api/photo-studio/group-photos', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          groupId: g.groupId,
+          welcomePhotoCaption: caption,
+          clearWelcomePhoto,
+        }),
+      });
+      if (!res.ok) {
+        const b = await res.json().catch(() => ({}));
+        throw new Error(b?.error || 'Could not update group photo configuration.');
+      }
+      syncGroupPhotoConfigToFirestore({
+        telegramChatId: g.telegramChatId,
+        welcomePhotoFileId: clearWelcomePhoto ? '' : g.welcomePhotoConfigured ? 'configured' : '',
+        welcomePhotoCaption: caption || '',
+        logoFileId: g.logoConfigured ? 'configured' : '',
+        history: g.history,
+        isPublic: true,
+      }).catch(() => {});
+      setNotice(clearWelcomePhoto ? `Cleared welcome photo for ${g.title}.` : `Updated welcome photo caption for ${g.title}.`);
+      loadPhotoStudioUserData();
+    } catch (err) {
+      setProcessError(err instanceof Error ? err.message : 'Update failed.');
+    } finally {
+      setPsSavingGroupId(null);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Hero Banner */}
@@ -602,7 +964,7 @@ export function PicWorkBotPage() {
         {!bannerFailed ? (
           <img
             src={picWorkBanner}
-            alt="PIC WORK BOT Advanced AI Photo Studio"
+            alt="KRISH PHOTO STUDIO PRO & PIC WORK BOT"
             referrerPolicy="no-referrer"
             onError={() => setBannerFailed(true)}
             className="absolute inset-0 h-full w-full object-cover opacity-50"
@@ -617,13 +979,13 @@ export function PicWorkBotPage() {
         <div className="relative z-10 w-full p-5 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
           <div className="max-w-2xl space-y-1.5">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-amber-300">
-              PIC WORK BOT · 26-Tool Advanced AI Photo Studio
+              KRISH PHOTO STUDIO PRO · BLACK &amp; GOLD LUXURY EDITION
             </p>
             <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-white">
-              AI Photo, Background &amp; Brand Studio
+              Photo Search, AI Vision, Editor &amp; Group Studio
             </h1>
             <p className="text-sm text-zinc-300">
-              10 dedicated studio workspaces with before/after split comparison, background removal/blur/color, restoration, cartoon ink, logos, thumbnails, collages &amp; EXIF inspection.
+              Real stock photo search &amp; gallery, Gemini AI descriptions/captions/OCR, 27-tool Sharp studio editor, Sticker Studio &amp; Telegram Group Welcome Photo management.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -654,8 +1016,8 @@ export function PicWorkBotPage() {
         </div>
       </section>
 
-      {/* 10 App Studio Sections Navigation */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+      {/* 13 App Studio Sections Navigation */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
         {STUDIO_SECTIONS.map((sec) => {
           const active = activeSection === sec.id;
           return (
@@ -687,6 +1049,513 @@ export function PicWorkBotPage() {
         <div className="rounded-2xl border border-emerald-500/35 bg-emerald-950/25 px-4 py-2.5 flex items-center gap-2.5 text-xs text-emerald-200">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{notice}</span>
+        </div>
+      )}
+
+      {/* SECTION VIEW: KRISH PHOTO STUDIO PRO — Real Photo Search & Gallery */}
+      {activeSection === 'photo_search_gallery' && (
+        <div className="space-y-6">
+          <div className="glass-panel rounded-3xl border border-amber-400/25 p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
+                  <Search className="w-5 h-5 text-amber-300" />
+                  Licensed Stock Photo Search &amp; Gallery
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Real Pexels, Unsplash &amp; Pixabay API search with duplicate URL filtering, favorites, search history &amp; one-tap Studio editing. Bot commands: <code className="text-amber-300">/photosearch</code> · <code className="text-amber-300">/gallery</code> · <code className="text-amber-300">/favorites</code>
+                </p>
+              </div>
+              {psStatus && (
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-mono">
+                  <span className={`px-2.5 py-1 rounded-lg border ${psStatus.providers.pexels ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300' : 'border-white/10 bg-black/40 text-zinc-400'}`}>
+                    {psStatus.providers.pexels ? 'Pexels Ready' : 'Pexels Key Unset'}
+                  </span>
+                  <span className={`px-2.5 py-1 rounded-lg border ${psStatus.providers.unsplash ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300' : 'border-white/10 bg-black/40 text-zinc-400'}`}>
+                    {psStatus.providers.unsplash ? 'Unsplash Ready' : 'Unsplash Key Unset'}
+                  </span>
+                  <span className={`px-2.5 py-1 rounded-lg border ${psStatus.providers.pixabay ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300' : 'border-white/10 bg-black/40 text-zinc-400'}`}>
+                    {psStatus.providers.pixabay ? 'Pixabay Ready' : 'Pixabay Key Unset'}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <input
+                type="text"
+                value={psQuery}
+                onChange={(e) => setPsQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleStockSearch(1);
+                }}
+                placeholder="Search photos (e.g. cyber neon skyline, royal gold architecture)..."
+                className="glass-input md:col-span-6 rounded-xl px-3.5 py-2.5 text-sm"
+              />
+              <select
+                value={psCategory}
+                onChange={(e) => setPsCategory(e.target.value)}
+                className="glass-input md:col-span-2 rounded-xl px-3 py-2.5 text-xs"
+              >
+                {(psStatus?.categories || ['all', 'nature', 'cyberpunk', 'luxury', 'abstract', 'business', 'technology', 'portrait', 'minimal']).map((c) => (
+                  <option key={c} value={c}>{c.toUpperCase()}</option>
+                ))}
+              </select>
+              <select
+                value={psProvider}
+                onChange={(e) => setPsProvider(e.target.value as typeof psProvider)}
+                className="glass-input md:col-span-2 rounded-xl px-3 py-2.5 text-xs"
+              >
+                <option value="auto">Auto Provider</option>
+                <option value="all">All Providers</option>
+                <option value="pexels">Pexels Only</option>
+                <option value="unsplash">Unsplash Only</option>
+                <option value="pixabay">Pixabay Only</option>
+              </select>
+              <button
+                type="button"
+                disabled={psSearching}
+                onClick={() => handleStockSearch(1)}
+                className="md:col-span-2 min-h-[42px] rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 text-[#07070c] font-bold text-xs inline-flex items-center justify-center gap-1.5 hover:brightness-105 disabled:opacity-50"
+              >
+                {psSearching ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                Search
+              </button>
+            </div>
+
+            {psSearchError && (
+              <div className="rounded-2xl border border-amber-400/40 bg-amber-950/30 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-200">
+                <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold text-amber-100">{psSearchError}</p>
+                  <p className="text-amber-300/80 mt-0.5">
+                    Configure <code className="font-mono">PEXELS_API_KEY</code>, <code className="font-mono">UNSPLASH_ACCESS_KEY</code>, or <code className="font-mono">PIXABAY_API_KEY</code> on the server to enable live stock photo delivery. Local Studio Editor, AI Vision, and Group Photo tools remain fully active.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Gallery Active Lightbox (Prev / Next / Favorite / AI Describe / Send to Editor) */}
+            {psActiveIdx !== null && psResults[psActiveIdx] && (
+              <div className="rounded-2xl border border-amber-400/35 bg-[#07070d] p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+                <div className="lg:col-span-7 relative aspect-video rounded-xl overflow-hidden bg-black flex items-center justify-center">
+                  <img
+                    src={psResults[psActiveIdx].imageUrl}
+                    alt={psResults[psActiveIdx].title}
+                    referrerPolicy="no-referrer"
+                    className="max-h-full max-w-full object-contain"
+                  />
+                  <button
+                    type="button"
+                    disabled={psActiveIdx <= 0}
+                    onClick={() => setPsActiveIdx((i) => (i !== null && i > 0 ? i - 1 : i))}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-xl bg-black/75 border border-white/15 text-white flex items-center justify-center disabled:opacity-30"
+                    title="Previous Photo"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={psActiveIdx >= psResults.length - 1}
+                    onClick={() => setPsActiveIdx((i) => (i !== null && i < psResults.length - 1 ? i + 1 : i))}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-xl bg-black/75 border border-white/15 text-white flex items-center justify-center disabled:opacity-30"
+                    title="Next Photo"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                </div>
+                <div className="lg:col-span-5 space-y-3">
+                  <p className="text-[11px] font-mono uppercase tracking-wider text-amber-300">
+                    Gallery Item {psActiveIdx + 1} / {psResults.length} · {psResults[psActiveIdx].provider}
+                  </p>
+                  <h3 className="font-display text-lg font-bold text-white leading-snug">
+                    {psResults[psActiveIdx].title}
+                  </h3>
+                  <p className="text-xs text-zinc-400">
+                    Photographer: <span className="text-zinc-200 font-semibold">{psResults[psActiveIdx].photographer}</span>
+                    {psResults[psActiveIdx].width > 0 ? ` · ${psResults[psActiveIdx].width}×${psResults[psActiveIdx].height}` : ''}
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleFavorite(psResults[psActiveIdx])}
+                      className="min-h-[38px] px-3.5 rounded-xl border border-amber-400/40 bg-amber-500/15 text-amber-200 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Heart className={`w-3.5 h-3.5 ${psFavorites.some((f) => f.photoId === psResults[psActiveIdx].id) ? 'fill-amber-400 text-amber-400' : ''}`} />
+                      {psFavorites.some((f) => f.photoId === psResults[psActiveIdx].id) ? 'Favorited' : 'Favorite'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleLoadStockPhotoIntoEditor(psResults[psActiveIdx], 'grayscale')}
+                      className="min-h-[38px] px-3.5 rounded-xl bg-purple-600/80 hover:bg-purple-600 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      Edit in Studio
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiVisionPhotoUrl(psResults[psActiveIdx].imageUrl);
+                        setActiveSection('ai_vision_tools');
+                        handleRunAiVision(psResults[psActiveIdx].imageUrl);
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-xl border border-purple-400/40 bg-purple-500/15 text-purple-200 text-xs font-bold inline-flex items-center gap-1.5"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      AI Describe
+                    </button>
+                    <a
+                      href={psResults[psActiveIdx].sourcePageUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[38px] px-3 rounded-xl border border-white/15 bg-white/5 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Source
+                    </a>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Results Grid */}
+            {psResults.length > 0 && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                  {psResults.map((photo, idx) => (
+                    <div
+                      key={photo.id}
+                      className={`group rounded-2xl border overflow-hidden bg-[#0b0b13] transition ${
+                        psActiveIdx === idx ? 'border-amber-400 ring-1 ring-amber-400/50' : 'border-white/10 hover:border-purple-400/50'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPsActiveIdx(idx)}
+                        className="w-full aspect-[4/3] overflow-hidden bg-black block"
+                      >
+                        <img
+                          src={photo.thumbUrl}
+                          alt={photo.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                        />
+                      </button>
+                      <div className="p-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-white truncate">{photo.title}</p>
+                          <p className="text-[10px] text-zinc-400 truncate">{photo.photographer} · {photo.provider}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleFavorite(photo)}
+                          className="p-1.5 rounded-lg text-zinc-400 hover:text-amber-300 shrink-0"
+                          title="Save Favorite"
+                        >
+                          <Heart className={`w-3.5 h-3.5 ${psFavorites.some((f) => f.photoId === photo.id) ? 'fill-amber-400 text-amber-400' : ''}`} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-white/10 text-xs">
+                  <button
+                    type="button"
+                    disabled={psPage <= 1 || psSearching}
+                    onClick={() => handleStockSearch(psPage - 1)}
+                    className="min-h-[36px] px-3.5 rounded-xl border border-white/15 bg-white/5 text-white font-semibold disabled:opacity-40"
+                  >
+                    Previous Page
+                  </button>
+                  <span className="font-mono text-amber-300">Page {psPage} / {psTotalPages}</span>
+                  <button
+                    type="button"
+                    disabled={psPage >= psTotalPages || psSearching}
+                    onClick={() => handleStockSearch(psPage + 1)}
+                    className="min-h-[36px] px-3.5 rounded-xl border border-white/15 bg-white/5 text-white font-semibold disabled:opacity-40"
+                  >
+                    Next Page
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Saved Favorites & Search History Row */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="glass-panel rounded-3xl p-5 space-y-3">
+              <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
+                <Heart className="w-4 h-4 text-amber-300" />
+                Saved Favorites ({psFavorites.length})
+              </h3>
+              {!user ? (
+                <p className="text-xs text-zinc-400">Sign in to view and sync your personal favorite photos.</p>
+              ) : psFavorites.length === 0 ? (
+                <p className="text-xs text-zinc-400">No favorite photos saved yet.</p>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[280px] overflow-y-auto pr-1">
+                  {psFavorites.map((fav) => (
+                    <div key={fav.photoId} className="rounded-xl border border-white/10 bg-[#0b0b13] p-2 space-y-1.5">
+                      <img src={fav.thumbUrl} alt={fav.title} referrerPolicy="no-referrer" className="w-full h-20 object-cover rounded-lg" />
+                      <p className="text-[11px] font-semibold text-white truncate">{fav.title}</p>
+                      <div className="flex items-center justify-between text-[10px]">
+                        <span className="text-amber-300 uppercase">{fav.provider}</span>
+                        <a href={fav.sourcePageUrl} target="_blank" rel="noopener noreferrer" className="text-purple-300 hover:underline">Open</a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="glass-panel rounded-3xl p-5 space-y-3">
+              <h3 className="font-display text-base font-bold text-white flex items-center gap-2">
+                <History className="w-4 h-4 text-purple-300" />
+                Recent Search History ({psHistory.length})
+              </h3>
+              {!user ? (
+                <p className="text-xs text-zinc-400">Sign in to inspect your personal photo search history.</p>
+              ) : psHistory.length === 0 ? (
+                <p className="text-xs text-zinc-400">No search history recorded yet.</p>
+              ) : (
+                <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
+                  {psHistory.map((h) => (
+                    <button
+                      key={h.id}
+                      type="button"
+                      onClick={() => {
+                        setPsQuery(h.query);
+                        setPsCategory(h.category);
+                        handleStockSearch(1, h.query);
+                      }}
+                      className="w-full text-left rounded-xl border border-white/10 bg-[#0b0b13] hover:border-amber-400/40 px-3 py-2 flex items-center justify-between gap-2 text-xs transition"
+                    >
+                      <span className="font-semibold text-white truncate">{h.query}</span>
+                      <span className="font-mono text-[11px] text-amber-300 shrink-0">{h.category} · {h.resultCount}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SECTION VIEW: AI Vision Tools (Describe / Caption / OCR / Enhance Plan) */}
+      {activeSection === 'ai_vision_tools' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="lg:col-span-5 glass-panel rounded-3xl border border-amber-400/25 p-5 space-y-4">
+            <div>
+              <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
+                <Eye className="w-5 h-5 text-amber-300" />
+                Gemini AI Vision Tools
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Inspect uploaded or stock photos with <code className="text-amber-300">/aidescribe</code>, <code className="text-amber-300">/aicaption</code>, and <code className="text-amber-300">/ocr</code>.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: 'describe', label: 'AI Describe' },
+                  { id: 'caption', label: 'Captions & Tags' },
+                  { id: 'ocr', label: 'Extract Text (OCR)' },
+                  { id: 'enhance_plan', label: 'Enhance & BG Plan' },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setAiVisionMode(m.id)}
+                  className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition ${
+                    aiVisionMode === m.id
+                      ? 'border-amber-400 bg-amber-400/20 text-amber-200'
+                      : 'border-white/10 bg-[#0b0b12] text-zinc-300 hover:border-purple-400/40'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="url"
+              value={aiVisionPhotoUrl}
+              onChange={(e) => setAiVisionPhotoUrl(e.target.value)}
+              placeholder="Optional allowlisted HTTPS photo URL (or use uploaded photo)..."
+              className="glass-input w-full rounded-xl px-3 py-2.5 text-xs"
+            />
+            <textarea
+              rows={2}
+              value={aiVisionCustomPrompt}
+              onChange={(e) => setAiVisionCustomPrompt(e.target.value)}
+              placeholder="Optional custom focus (e.g. translate extracted text to English or highlight luxury colors)..."
+              className="glass-input w-full rounded-xl px-3 py-2 text-xs"
+            />
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="min-h-[42px] px-4 rounded-xl border border-white/15 bg-white/5 text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {sourceImageUrl ? 'Change Upload' : 'Upload Image'}
+              </button>
+              <button
+                type="button"
+                disabled={aiVisionLoading || (!sourceImageUrl && !aiVisionPhotoUrl.trim())}
+                onClick={() => handleRunAiVision()}
+                className="flex-1 min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-purple-600 via-fuchsia-600 to-amber-500 text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
+              >
+                {aiVisionLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                {aiVisionLoading ? 'Analyzing...' : 'Run AI Vision'}
+              </button>
+            </div>
+
+            {aiVisionError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200">
+                {aiVisionError}
+              </div>
+            )}
+          </div>
+
+          <div className="lg:col-span-7 glass-panel rounded-3xl p-5 space-y-4">
+            <h3 className="font-display text-lg font-bold text-white">AI Analysis Output</h3>
+            {!aiVisionResult ? (
+              <p className="text-sm text-zinc-400 py-12 text-center">
+                Upload an image or paste a licensed stock URL and click Run AI Vision.
+              </p>
+            ) : (
+              <div className="space-y-4 text-sm">
+                <div className="rounded-2xl border border-amber-400/30 bg-[#0b0b13] p-4 space-y-1.5">
+                  <p className="text-xs font-mono uppercase text-amber-300">{aiVisionResult.headline}</p>
+                  <p className="text-zinc-200 leading-relaxed">{aiVisionResult.description}</p>
+                </div>
+                <div className="rounded-2xl border border-white/10 bg-[#0b0b13] p-4 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold uppercase text-purple-300">Telegram Caption</p>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyCommand(aiVisionResult.caption)}
+                      className="text-xs text-amber-300 inline-flex items-center gap-1"
+                    >
+                      <Copy className="w-3 h-3" /> Copy
+                    </button>
+                  </div>
+                  <p className="text-xs text-zinc-300">{aiVisionResult.caption}</p>
+                </div>
+                {aiVisionResult.extractedText && (
+                  <div className="rounded-2xl border border-white/10 bg-[#0b0b13] p-4 space-y-1.5">
+                    <p className="text-xs font-bold uppercase text-emerald-300">Extracted Text (OCR)</p>
+                    <pre className="whitespace-pre-wrap font-mono text-xs text-zinc-200">{aiVisionResult.extractedText}</pre>
+                  </div>
+                )}
+                {aiVisionResult.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {aiVisionResult.tags.map((tag) => (
+                      <span key={tag} className="px-2.5 py-1 rounded-lg border border-purple-400/30 bg-purple-500/10 text-[11px] font-mono text-purple-200">
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {aiVisionResult.backgroundEditTip && (
+                  <p className="text-xs text-amber-200/90">
+                    <span className="font-bold text-amber-300">Background Studio Recommendation:</span> {aiVisionResult.backgroundEditTip}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SECTION VIEW: Group Photo Manager */}
+      {activeSection === 'group_photo_manager' && (
+        <div className="glass-panel rounded-3xl border border-amber-400/25 p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-xl font-bold text-white flex items-center gap-2">
+                <Users className="w-5 h-5 text-amber-300" />
+                Telegram Group Photo Manager
+              </h2>
+              <p className="text-xs text-zinc-400">
+                Manage welcome photo captions and review logo/banner update logs. Upload new Telegram banners via <code className="text-amber-300">/setwelcomephoto</code> or <code className="text-amber-300">/setgrouplogo</code> inside your Telegram group.
+              </p>
+            </div>
+            <span className="text-xs font-mono text-amber-300 inline-flex items-center gap-1">
+              <Shield className="w-3.5 h-3.5" /> Admin Permission Checked
+            </span>
+          </div>
+
+          {!user ? (
+            <p className="text-sm text-zinc-400 py-8 text-center">Sign in as a verified group owner or administrator to manage group photos.</p>
+          ) : psGroupConfigs.length === 0 ? (
+            <p className="text-sm text-zinc-400 py-8 text-center">No active owned groups found yet. Connect a Telegram group first.</p>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {psGroupConfigs.map((g) => (
+                <div key={g.groupId} className="rounded-2xl border border-white/10 bg-[#0b0b13] p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-white">{g.title}</p>
+                      <p className="text-[11px] font-mono text-zinc-400">
+                        {g.username ? `@${g.username} · ` : ''}{g.telegramChatId}
+                      </p>
+                    </div>
+                    <div className="flex gap-1.5 text-[10px] font-mono">
+                      <span className={`px-2 py-0.5 rounded-md ${g.welcomePhotoConfigured ? 'bg-emerald-950/50 text-emerald-300 border border-emerald-500/30' : 'bg-white/5 text-zinc-400'}`}>
+                        Welcome: {g.welcomePhotoConfigured ? 'Active' : 'Text Only'}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-md ${g.logoConfigured ? 'bg-amber-950/50 text-amber-300 border border-amber-500/30' : 'bg-white/5 text-zinc-400'}`}>
+                        Logo: {g.logoConfigured ? 'Synced' : 'Default'}
+                      </span>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={psCaptionDrafts[g.groupId] ?? ''}
+                    onChange={(e) => setPsCaptionDrafts((prev) => ({ ...prev, [g.groupId]: e.target.value }))}
+                    placeholder="Welcome photo caption template (supports {user} and {group})..."
+                    className="glass-input w-full rounded-xl px-3 py-2 text-xs"
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={psSavingGroupId === g.groupId}
+                      onClick={() => handleSaveGroupPhotoSettings(g, false)}
+                      className="min-h-[36px] px-3.5 rounded-xl bg-amber-400 text-[#07070c] text-xs font-bold hover:bg-amber-300 disabled:opacity-50"
+                    >
+                      Save Caption
+                    </button>
+                    {g.welcomePhotoConfigured && (
+                      <button
+                        type="button"
+                        disabled={psSavingGroupId === g.groupId}
+                        onClick={() => handleSaveGroupPhotoSettings(g, true)}
+                        className="min-h-[36px] px-3.5 rounded-xl border border-rose-500/40 bg-rose-950/30 text-rose-200 text-xs font-semibold"
+                      >
+                        Clear Welcome Photo
+                      </button>
+                    )}
+                  </div>
+                  {g.history.length > 0 && (
+                    <div className="pt-2 border-t border-white/10 space-y-1 text-[11px] text-zinc-400">
+                      <p className="font-semibold text-zinc-300">Recent Changes ({g.history.length}):</p>
+                      {g.history.slice(0, 3).map((item) => (
+                        <p key={item.id} className="truncate font-mono">
+                          • {item.kind} by {item.updatedBy} ({new Date(item.updatedAt).toLocaleDateString()})
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

@@ -16,12 +16,12 @@ import {
   Home,
   KeyRound,
   LayoutDashboard,
+  Link2,
   LogIn,
   LogOut,
   Megaphone,
   Menu,
   MessageSquare,
-  Music,
   Plus,
   Radio,
   Search,
@@ -72,7 +72,6 @@ export type RouteKey =
   | 'growth-center'
   | 'promotion-center'
   | 'members'
-  | 'music'
   | 'video-center'
   | 'sticker-tools'
   | 'auto-delete'
@@ -107,8 +106,14 @@ export type RouteKey =
   | 'forgot-password'
   | 'subscriptions'
   | 'pic-work'
+  | 'group-systems'
   | 'android-app'
-  | 'message-control';
+  | 'message-control'
+  | 'group-links'
+  | 'ai-info'
+  | 'member-info'
+  | 'user-info'
+  | 'group-growth';
 
 interface LayoutProps {
   currentRoute: RouteKey;
@@ -133,12 +138,15 @@ const OVERVIEW_NAV: NavItem[] = [
   { key: 'leaderboard', label: 'Group Ranking', icon: Trophy, accent: 'gold' },
   { key: 'members', label: 'Member Ranking', icon: Users, accent: 'purple' },
   { key: 'analytics', label: 'Statistics', icon: BarChart3, accent: 'blue' },
+  { key: 'ai-info', label: 'AI Intelligence', icon: Cpu, accent: 'purple' },
+  { key: 'member-info', label: 'Member Inspector', icon: Users, accent: 'gold' },
+  { key: 'user-info', label: 'User Directory', icon: ShieldCheck, accent: 'blue' },
+  { key: 'group-growth', label: 'Group Growth Charts', icon: Activity, accent: 'gold' },
 ];
 
 const MEDIA_TOOLS_NAV: NavItem[] = [
-  { key: 'pic-work', label: 'PIC WORK BOT Studio', icon: Wand2, accent: 'purple' },
+  { key: 'pic-work', label: 'Photo Studio & PIC WORK', icon: Wand2, accent: 'purple' },
   { key: 'android-app', label: 'Android App Hub', icon: Smartphone, accent: 'blue' },
-  { key: 'music', label: 'Music Center', icon: Music, accent: 'purple' },
   { key: 'video-center', label: 'Video Center', icon: Film, accent: 'blue' },
   { key: 'sticker-tools', label: 'Sticker Tools', icon: Sticker, accent: 'gold' },
   { key: 'subscriptions', label: 'VIP Subscriptions', icon: Sparkles, accent: 'gold' },
@@ -149,6 +157,7 @@ const MEDIA_TOOLS_NAV: NavItem[] = [
 
 const WORKSPACE_NAV: NavItem[] = [
   { key: 'my-groups', label: 'Group Management', icon: Users, accent: 'gold' },
+  { key: 'group-links', label: 'Group Links & Invites', icon: Link2, accent: 'gold' },
   { key: 'message-control', label: 'Message Control Center', icon: MessageSquare, accent: 'purple' },
   { key: 'all-free', label: 'ALL FREE Manager', icon: Crown, accent: 'gold' },
   { key: 'security-center', label: 'Security Center', icon: ShieldCheck, accent: 'blue' },
@@ -197,7 +206,7 @@ const MOBILE_BOTTOM_NAV: Array<{
   { key: 'home', label: 'Home', icon: Home },
   { key: 'leaderboard', label: 'Ranks', icon: Trophy },
   { key: 'pic-work', label: 'PIC WORK', icon: Wand2 },
-  { key: 'music', label: 'Music', icon: Music },
+  { key: 'video-center', label: 'Videos', icon: Film },
   { key: 'android-app', label: 'Android', icon: Smartphone },
 ];
 

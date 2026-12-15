@@ -75,7 +75,7 @@ export async function handleGroupModerationCommand(params: {
       parseMode: 'HTML',
       text: '⚠️ <b>Moderation commands can only be executed inside authorized Telegram groups.</b>',
     });
-    return { handled: true, failed: true, command: cmd, reason: 'private_chat_moderation' };
+    return { handled: true, failed: false, command: cmd, reason: 'private_chat_moderation' };
   }
 
   const perm = await verifyModeratorPermission(chatId, userId, username);
@@ -86,7 +86,7 @@ export async function handleGroupModerationCommand(params: {
       replyToMessageId: messageId,
       text: '🚫 <b>Access Denied</b>\nGroup moderation commands require <b>Group Administrator</b> or <b>Bot Moderator</b> permissions.',
     });
-    return { handled: true, failed: true, command: cmd, reason: 'moderator_permission_denied' };
+    return { handled: true, failed: false, command: cmd, reason: 'moderator_permission_denied' };
   }
 
   const actorName = `${from.first_name || 'Moderator'}${username ? ` (@${username})` : ''}`;
@@ -101,7 +101,7 @@ export async function handleGroupModerationCommand(params: {
           replyToMessageId: messageId,
           text: '⚠️ <b>Usage:</b> Reply to the message you wish to delete with <code>/del</code>.',
         });
-        return { handled: true, failed: true, command: cmd, reason: 'del_no_reply' };
+        return { handled: true, failed: false, command: cmd, reason: 'del_no_reply' };
       }
 
       const delRes = await deleteTelegramMessage({ chatId, messageId: targetMsgId });
@@ -113,7 +113,7 @@ export async function handleGroupModerationCommand(params: {
           parseMode: 'HTML',
           text: `⚠️ Failed to delete message: ${escapeHtml(delRes.error || 'Permission denied or message too old.')}`,
         });
-        return { handled: true, failed: true, command: cmd, reason: 'del_failed' };
+        return { handled: true, failed: false, command: cmd, reason: 'del_failed' };
       }
 
       await db.insert(auditLogs).values({
@@ -168,7 +168,7 @@ export async function handleGroupModerationCommand(params: {
           replyToMessageId: messageId,
           text: '⚠️ <b>Usage:</b> Reply to the message you wish to pin with <code>/pin</code>.',
         });
-        return { handled: true, failed: true, command: cmd, reason: 'pin_no_reply' };
+        return { handled: true, failed: false, command: cmd, reason: 'pin_no_reply' };
       }
 
       const pinRes = await pinTelegramChatMessage(chatId, targetMsgId, false);
@@ -180,7 +180,7 @@ export async function handleGroupModerationCommand(params: {
           parseMode: 'HTML',
           text: `⚠️ Failed to pin message: ${escapeHtml(pinRes.error || 'Bot lacks Pin Messages permission.')}`,
         });
-        return { handled: true, failed: true, command: cmd, reason: 'pin_failed' };
+        return { handled: true, failed: false, command: cmd, reason: 'pin_failed' };
       }
 
       await sendTelegramMessage({
@@ -202,7 +202,7 @@ export async function handleGroupModerationCommand(params: {
           parseMode: 'HTML',
           text: `⚠️ Failed to unpin message: ${escapeHtml(unpinRes.error || 'Unpin failed.')}`,
         });
-        return { handled: true, failed: true, command: cmd, reason: 'unpin_failed' };
+        return { handled: true, failed: false, command: cmd, reason: 'unpin_failed' };
       }
 
       await sendTelegramMessage({
@@ -220,7 +220,7 @@ export async function handleGroupModerationCommand(params: {
           parseMode: 'HTML',
           text: '🚫 <code>/unpinall</code> is restricted exclusively to Bot Owners and Platform Administrators.',
         });
-        return { handled: true, failed: true, command: cmd, reason: 'unpinall_unauthorized' };
+        return { handled: true, failed: false, command: cmd, reason: 'unpinall_unauthorized' };
       }
 
       await unpinAllTelegramChatMessages(chatId);
@@ -242,7 +242,7 @@ export async function handleGroupModerationCommand(params: {
           replyToMessageId: messageId,
           text: '⚠️ <b>Usage:</b> Reply to a user with <code>/mute</code> to restrict them from sending messages.',
         });
-        return { handled: true, failed: true, command: cmd, reason: 'mute_no_reply' };
+        return { handled: true, failed: false, command: cmd, reason: 'mute_no_reply' };
       }
 
       const res = await restrictTelegramChatMember({
@@ -259,7 +259,7 @@ export async function handleGroupModerationCommand(params: {
           parseMode: 'HTML',
           text: `⚠️ Failed to mute user: ${escapeHtml(res.error || 'Permission denied.')}`,
         });
-        return { handled: true, failed: true, command: cmd, reason: 'mute_failed' };
+        return { handled: true, failed: false, command: cmd, reason: 'mute_failed' };
       }
 
       await sendTelegramMessage({
@@ -279,7 +279,7 @@ export async function handleGroupModerationCommand(params: {
           replyToMessageId: messageId,
           text: '⚠️ <b>Usage:</b> Reply to a user with <code>/unmute</code>.',
         });
-        return { handled: true, failed: true, command: cmd, reason: 'unmute_no_reply' };
+        return { handled: true, failed: false, command: cmd, reason: 'unmute_no_reply' };
       }
 
       await restrictTelegramChatMember({
@@ -306,7 +306,7 @@ export async function handleGroupModerationCommand(params: {
           replyToMessageId: messageId,
           text: '⚠️ <b>Usage:</b> Reply to a user with <code>/warn</code> [reason].',
         });
-        return { handled: true, failed: true, command: cmd, reason: 'warn_no_reply' };
+        return { handled: true, failed: false, command: cmd, reason: 'warn_no_reply' };
       }
       const reason = params.rawArgsText.trim() || 'Violating group rules';
       await deleteTelegramMessage({ chatId, messageId }).catch(() => {});
@@ -328,7 +328,7 @@ export async function handleGroupModerationCommand(params: {
           replyToMessageId: messageId,
           text: '⚠️ <b>Usage:</b> Reply to a user with <code>/unwarn</code>.',
         });
-        return { handled: true, failed: true, command: cmd, reason: 'unwarn_no_reply' };
+        return { handled: true, failed: false, command: cmd, reason: 'unwarn_no_reply' };
       }
       await deleteTelegramMessage({ chatId, messageId }).catch(() => {});
       await sendTelegramMessage({
@@ -348,7 +348,7 @@ export async function handleGroupModerationCommand(params: {
           replyToMessageId: messageId,
           text: '⚠️ <b>Usage:</b> Reply to a user with <code>/kick</code>.',
         });
-        return { handled: true, failed: true, command: cmd, reason: 'kick_no_reply' };
+        return { handled: true, failed: false, command: cmd, reason: 'kick_no_reply' };
       }
 
       const banRes = await banTelegramChatMember({ chatId, userId: targetUser.id });
@@ -374,7 +374,7 @@ export async function handleGroupModerationCommand(params: {
           replyToMessageId: messageId,
           text: '⚠️ <b>Usage:</b> Reply to a user with <code>/ban</code>.',
         });
-        return { handled: true, failed: true, command: cmd, reason: 'ban_no_reply' };
+        return { handled: true, failed: false, command: cmd, reason: 'ban_no_reply' };
       }
 
       const banRes = await banTelegramChatMember({ chatId, userId: targetUser.id });
@@ -386,7 +386,7 @@ export async function handleGroupModerationCommand(params: {
           parseMode: 'HTML',
           text: `⚠️ Failed to ban user: ${escapeHtml(banRes.error || 'Permission denied.')}`,
         });
-        return { handled: true, failed: true, command: cmd, reason: 'ban_failed' };
+        return { handled: true, failed: false, command: cmd, reason: 'ban_failed' };
       }
 
       await sendTelegramMessage({
@@ -406,7 +406,7 @@ export async function handleGroupModerationCommand(params: {
           replyToMessageId: messageId,
           text: '⚠️ <b>Usage:</b> Reply to a user with <code>/unban</code>.',
         });
-        return { handled: true, failed: true, command: cmd, reason: 'unban_no_reply' };
+        return { handled: true, failed: false, command: cmd, reason: 'unban_no_reply' };
       }
 
       await unbanTelegramChatMember({ chatId, userId: targetUser.id });

@@ -12,6 +12,7 @@ import { escapeHtml } from './bot-leaderboard.ts';
 import { isAuthorizedTelegramAdmin } from './broadcast.ts';
 import type { BroadcastCommandMessage } from './broadcast-commands.ts';
 import { isBotOwner } from './group-removal-system.ts';
+import { isMemberUnlimitedForGroupId } from './member-access-control.ts';
 import {
   getTelegramChatMember,
   isTelegramChatAdministrator,
@@ -42,7 +43,8 @@ export async function isMemberAllFree(
   const now = Date.now();
   const cached = activeFreeUserCache.get(groupId);
   if (cached && cached.expiresAt > now) {
-    return cached.userIds.has(uid);
+    if (cached.userIds.has(uid)) return true;
+    return isMemberUnlimitedForGroupId({ groupId, userId: uid });
   }
 
   const rows = await db
@@ -58,7 +60,8 @@ export async function isMemberAllFree(
     const oldestKey = activeFreeUserCache.keys().next().value;
     if (oldestKey !== undefined) activeFreeUserCache.delete(oldestKey);
   }
-  return userIds.has(uid);
+  if (userIds.has(uid)) return true;
+  return isMemberUnlimitedForGroupId({ groupId, userId: uid });
 }
 
 export interface GrantAllFreeInput {
@@ -662,7 +665,7 @@ export async function handleFreePermissionCommand(params: {
     });
     return {
       handled: true,
-      failed: true,
+      failed: !sent.ok,
       reason: 'free_group_required',
       command,
       replyMessageId: sent.ok ? sent.messageId : undefined,
@@ -684,7 +687,7 @@ export async function handleFreePermissionCommand(params: {
     });
     return {
       handled: true,
-      failed: true,
+      failed: !sent.ok,
       reason: 'free_admin_only',
       command,
       replyMessageId: sent.ok ? sent.messageId : undefined,
@@ -701,7 +704,7 @@ export async function handleFreePermissionCommand(params: {
     });
     return {
       handled: true,
-      failed: true,
+      failed: !sent.ok,
       reason: 'free_group_unavailable',
       command,
       replyMessageId: sent.ok ? sent.messageId : undefined,
@@ -775,7 +778,7 @@ export async function handleFreePermissionCommand(params: {
     });
     return {
       handled: true,
-      failed: true,
+      failed: !sent.ok,
       reason: `${command}_missing_target`,
       command,
       replyMessageId: sent.ok ? sent.messageId : undefined,
@@ -791,7 +794,7 @@ export async function handleFreePermissionCommand(params: {
     });
     return {
       handled: true,
-      failed: true,
+      failed: !sent.ok,
       reason: `${command}_bot_target`,
       command,
       replyMessageId: sent.ok ? sent.messageId : undefined,

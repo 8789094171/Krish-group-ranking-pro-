@@ -1,6 +1,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
+  groupBans,
   groupFilters,
   groupMembers,
   groupSettings,
@@ -11,9 +12,18 @@ import {
 } from '../db/schema.ts';
 import { writeAuditLog } from '../db/users.ts';
 import { escapeHtml } from './bot-leaderboard.ts';
+import { formatBotCard } from './bot-reply-formatter.ts';
 import { getAllAuthorizedTelegramAdminIds, isAuthorizedTelegramAdmin } from './broadcast.ts';
 import type { BroadcastCommandMessage } from './broadcast-commands.ts';
 import { isMemberAllFree } from './free-permissions.ts';
+import { isUserApprovedInGroup } from './group-approval-system.ts';
+import {
+  evaluateMessageLinkPolicy,
+  executeConfiguredProtectionAction,
+  getGroupProtectionConfig,
+  verifyAndSyncBotGroupPermissions,
+} from './advanced-protection-system.ts';
+import { logModerationAction } from './message-retention.ts';
 import { getOrCreateGroupSettings } from './platform.ts';
 import {
   banTelegramChatMember,
@@ -110,50 +120,97 @@ export async function enforceGroupIncomingProtections(params: {
   fromUserId: number;
   fromUsername?: string;
   fromFirstName?: string;
+  senderChatId?: number | string;
   text: string;
   hasMedia?: boolean;
+  hasPhoto?: boolean;
+  hasVideo?: boolean;
+  hasDocument?: boolean;
   hasSticker?: boolean;
   isForwarded?: boolean;
   hasPoll?: boolean;
   preloadedSettings?: Awaited<ReturnType<typeof getOrCreateGroupSettings>>;
 }): Promise<{ blocked: boolean; reason?: string }> {
   try {
-    const settings = params.preloadedSettings ?? (await getOrCreateGroupSettings(params.group.id));
+    const [settings, protectionCfg] = await Promise.all([
+      params.preloadedSettings ?? getOrCreateGroupSettings(params.group.id),
+      getGroupProtectionConfig(params.chatId),
+    ]);
     const locks = (settings.locks && typeof settings.locks === 'object' ? settings.locks : {}) as Record<
       string,
       boolean
     >;
 
-    // Evaluate lock & anti-link triggers in-memory FIRST so we NEVER make an external
-    // Telegram getChatMember HTTP call on ordinary messages that do not violate any rule.
-    let candidateViolation: string | null = null;
-    if ((settings.antiLinkEnabled || locks.links) && containsBlockedLink(params.text)) {
-      candidateViolation = 'anti_link';
-    } else if (locks.stickers && params.hasSticker) {
-      candidateViolation = 'lock_stickers';
-    } else if (locks.forwards && params.isForwarded) {
-      candidateViolation = 'lock_forwards';
-    } else if (locks.media && params.hasMedia) {
-      candidateViolation = 'lock_media';
-    } else if (locks.polls && params.hasPoll) {
-      candidateViolation = 'lock_polls';
-    }
+    if (protectionCfg.protectionEnabled) {
+      const linkEval = evaluateMessageLinkPolicy({
+        text: params.text,
+        antiLinkEnabled: Boolean(settings.antiLinkEnabled || locks.links),
+        allowedDomains: protectionCfg.allowedDomains,
+        blockedDomains: protectionCfg.blockedDomains,
+      });
 
-    if (candidateViolation) {
-      const memberAllFree = await isMemberAllFree(params.group.id, params.fromUserId);
-      if (!memberAllFree) {
-        const adminCheck = await isTelegramChatAdministrator(params.chatId, params.fromUserId);
-        if (!adminCheck.isAdmin) {
-          if (params.group.canDeleteMessages && params.messageId) {
-            await deleteTelegramMessage({ chatId: params.chatId, messageId: params.messageId });
+      let candidateViolation: string | null = null;
+      let isMediaViolation = false;
+      if (linkEval.blocked && linkEval.reason) {
+        candidateViolation = linkEval.reason;
+      } else if ((locks.stickers || protectionCfg.antiSticker) && params.hasSticker) {
+        candidateViolation = 'lock_stickers';
+        isMediaViolation = true;
+      } else if (locks.forwards && params.isForwarded) {
+        candidateViolation = 'lock_forwards';
+      } else if ((locks.photos || protectionCfg.antiPhoto) && params.hasPhoto) {
+        candidateViolation = 'lock_photos';
+        isMediaViolation = true;
+      } else if ((locks.videos || protectionCfg.antiVideo) && params.hasVideo) {
+        candidateViolation = 'lock_videos';
+        isMediaViolation = true;
+      } else if ((locks.documents || protectionCfg.antiDocument) && params.hasDocument) {
+        candidateViolation = 'lock_documents';
+        isMediaViolation = true;
+      } else if ((locks.media || protectionCfg.antiMedia) && params.hasMedia) {
+        candidateViolation = 'lock_media';
+        isMediaViolation = true;
+      } else if (locks.polls && params.hasPoll) {
+        candidateViolation = 'lock_polls';
+      }
+
+      if (candidateViolation) {
+        const isAnonAdmin =
+          params.fromUserId === 1087968824 &&
+          params.senderChatId !== undefined &&
+          String(params.senderChatId) === String(params.chatId);
+        const [memberAllFree, memberApproved] = await Promise.all([
+          isMemberAllFree(params.group.id, params.fromUserId),
+          isUserApprovedInGroup(params.chatId, params.fromUserId),
+        ]);
+        if (!isAnonAdmin && !memberAllFree && !memberApproved) {
+          const adminCheck = await isTelegramChatAdministrator(params.chatId, params.fromUserId);
+          if (!adminCheck.isAdmin) {
+            if (isMediaViolation) {
+              await executeConfiguredProtectionAction({
+                group: params.group,
+                chatId: params.chatId,
+                messageId: params.messageId,
+                userId: params.fromUserId,
+                firstName: params.fromFirstName,
+                username: params.fromUsername,
+                action: protectionCfg.mediaAction,
+                logAction: candidateViolation,
+                reason: `Media rule (${candidateViolation}) enforced`,
+                muteMinutes: protectionCfg.automodMuteMinutes,
+                warnLimit: protectionCfg.automodWarnLimit,
+              });
+            } else if (params.group.canDeleteMessages && params.messageId) {
+              await deleteTelegramMessage({ chatId: params.chatId, messageId: params.messageId });
+            }
+            return { blocked: true, reason: candidateViolation };
           }
-          return { blocked: true, reason: candidateViolation };
         }
       }
     }
 
-    // 3. Custom Keyword Auto-Reply Filters (/filter)
-    if (params.text.trim().length > 0) {
+    // 3. Custom Keyword Auto-Reply Filters (/filter, toggleable via /autofilter on|off)
+    if (params.text.trim().length > 0 && locks.autoFilterDisabled !== true) {
       const filters = await getCachedGroupFilters(params.group.id);
 
       for (const f of filters) {
@@ -245,8 +302,16 @@ async function verifyGroupAdminOrPlatformAdmin(params: {
   chatId: string;
   userId?: number;
   username?: string;
+  senderChatId?: number | string;
 }): Promise<{ allowed: boolean; isCreator: boolean; isPlatformAdmin: boolean }> {
   const platform = await isAuthorizedTelegramAdmin(params.userId, params.username);
+  if (
+    params.userId === 1087968824 &&
+    params.senderChatId !== undefined &&
+    String(params.senderChatId) === String(params.chatId)
+  ) {
+    return { allowed: true, isCreator: false, isPlatformAdmin: platform.authorized };
+  }
   if (!params.userId) {
     return { allowed: platform.authorized, isCreator: false, isPlatformAdmin: platform.authorized };
   }
@@ -475,6 +540,38 @@ export async function handleGroupManagementUpgradeCommand(params: {
           }
 
           const reason = target.remainingArgs.join(' ').trim();
+          if (group && command === 'ban') {
+            await db
+              .insert(groupBans)
+              .values({
+                groupId: group.id,
+                telegramChatId: chatId,
+                telegramUserId: String(target.userId),
+                firstName: target.label.slice(0, 120),
+                bannedByUserId: message.from?.id ? String(message.from.id) : null,
+                reason: (reason || 'Banned by group admin').slice(0, 300),
+              })
+              .onConflictDoUpdate({
+                target: [groupBans.groupId, groupBans.telegramUserId],
+                set: {
+                  reason: (reason || 'Banned by group admin').slice(0, 300),
+                  bannedByUserId: message.from?.id ? String(message.from.id) : null,
+                  createdAt: new Date(),
+                },
+              })
+              .catch(() => {});
+          }
+          await logModerationAction({
+            groupId: group?.id ?? null,
+            telegramChatId: chatId,
+            action: command,
+            targetTelegramId: target.userId,
+            targetName: target.label,
+            actorTelegramId: message.from?.id,
+            actorName: message.from?.first_name || 'Admin',
+            reason: reason || (command === 'kick' ? 'Kicked by admin' : 'Banned by admin'),
+            telegramMessageId: message.message_id,
+          });
           await writeAuditLog({
             action: `group_${command}`,
             targetType: 'group',
@@ -500,6 +597,23 @@ export async function handleGroupManagementUpgradeCommand(params: {
             replyText = `<b>Unban Failed</b>\nTelegram API: <code>${escapeHtml(unbanRes.error)}</code>`;
             break;
           }
+          if (group) {
+            await db
+              .delete(groupBans)
+              .where(and(eq(groupBans.groupId, group.id), eq(groupBans.telegramUserId, String(target.userId))))
+              .catch(() => {});
+          }
+          await logModerationAction({
+            groupId: group?.id ?? null,
+            telegramChatId: chatId,
+            action: 'unban',
+            targetTelegramId: target.userId,
+            targetName: target.label,
+            actorTelegramId: message.from?.id,
+            actorName: message.from?.first_name || 'Admin',
+            reason: 'Unbanned by admin',
+            telegramMessageId: message.message_id,
+          });
           await writeAuditLog({
             action: 'group_unban',
             targetType: 'group',
@@ -548,13 +662,25 @@ export async function handleGroupManagementUpgradeCommand(params: {
           )
           .returning({ id: groupWarnings.id });
 
+        await logModerationAction({
+          groupId: group.id,
+          telegramChatId: chatId,
+          action: 'resetwarn',
+          targetTelegramId: target.userId,
+          targetName: target.label,
+          actorTelegramId: message.from?.id,
+          actorName: message.from?.first_name || 'Admin',
+          reason: `Cleared ${cleared.length} active warning(s)`,
+          telegramMessageId: message.message_id,
+        });
+
         replyText = `✅ <b>Warnings Reset</b>\nCleared <b>${cleared.length}</b> active warning(s) for <b>${escapeHtml(target.label)}</b> (<code>${target.userId}</code>).`;
         break;
       }
 
       case 'purge': {
         if (!isGroupChat) {
-          replyText = '<b>Group Chat Required</b>\nReply to the first message to purge and send <code>/purge</code>.';
+          replyText = '<b>Group Chat Required</b>\nReply to the first message to purge and send <code>/purge</code>, or pass <code>/purge 20</code>.';
           break;
         }
         const perm = await verifyGroupAdminOrPlatformAdmin({
@@ -567,20 +693,29 @@ export async function handleGroupManagementUpgradeCommand(params: {
           break;
         }
         const startId = message.reply_to_message?.message_id;
-        if (!startId) {
+        const numericCount = args[0] && /^\d{1,3}$/.test(args[0].trim()) ? parseInt(args[0].trim(), 10) : null;
+        if (!startId && (!numericCount || numericCount <= 0)) {
           replyText =
-            '<b>Usage:</b> Reply to an older message and send <code>/purge</code> to delete messages from that point up to your command (max 100 messages per run).';
+            '<b>Usage:</b> Reply to an older message and send <code>/purge</code>, or pass a count like <code>/purge 20</code> (max 100 messages per run).';
           break;
         }
         const endId = message.message_id;
-        const rawSpan = Math.max(1, endId - startId + 1);
-        const cappedSpan = Math.min(100, rawSpan);
         const idsToDelete: number[] = [];
-        for (let id = startId; id < startId + cappedSpan; id++) {
-          idsToDelete.push(id);
-        }
-        if (!idsToDelete.includes(endId) && idsToDelete.length < 100) {
-          idsToDelete.push(endId);
+        if (startId) {
+          const rawSpan = Math.max(1, endId - startId + 1);
+          const cappedSpan = Math.min(100, rawSpan);
+          for (let id = startId; id < startId + cappedSpan; id++) {
+            idsToDelete.push(id);
+          }
+          if (!idsToDelete.includes(endId) && idsToDelete.length < 100) {
+            idsToDelete.push(endId);
+          }
+        } else if (numericCount) {
+          const capped = Math.min(100, Math.max(1, numericCount));
+          for (let offset = 0; offset < capped; offset++) {
+            const candidate = endId - offset;
+            if (candidate > 0) idsToDelete.push(candidate);
+          }
         }
 
         const delRes = await deleteTelegramMessagesBatch({
@@ -595,6 +730,15 @@ export async function handleGroupManagementUpgradeCommand(params: {
           ].join('\n');
           break;
         }
+        await logModerationAction({
+          groupId: (await ensureGroupRegistered(chatId))?.id ?? null,
+          telegramChatId: chatId,
+          action: 'purge',
+          actorTelegramId: message.from?.id,
+          actorName: message.from?.first_name || 'Admin',
+          reason: `Purged ${delRes.deletedCount} message(s)`,
+          telegramMessageId: message.message_id,
+        });
         replyText = `🧹 <b>Purge Complete</b>\nDeleted <b>${delRes.deletedCount}</b> message(s).`;
         break;
       }
@@ -653,15 +797,21 @@ export async function handleGroupManagementUpgradeCommand(params: {
           replyText = '<b>Group Not Verified</b>\nMake sure the bot is active in this group.';
           break;
         }
-        const settings = await getOrCreateGroupSettings(group.id);
+        const [settings, protCfg, botAudit] = await Promise.all([
+          getOrCreateGroupSettings(group.id),
+          getGroupProtectionConfig(chatId),
+          verifyAndSyncBotGroupPermissions(group, chatId),
+        ]);
         const mode = (args[0] || '').toLowerCase();
         if (!mode || mode === 'status') {
           replyText = [
-            `<b>Anti-Link Protection — ${escapeHtml(group.title)}</b>`,
-            `• Status: <b>${settings.antiLinkEnabled ? 'ENABLED' : 'DISABLED'}</b>`,
-            `• Bot Delete Permission: <b>${group.canDeleteMessages ? 'Granted' : 'Missing'}</b>`,
-            '',
-            '<i>Admins can toggle with <code>/antilink on</code> or <code>/antilink off</code>.</i>',
+            `╭━━〔 ୨୧ <b>ANTI-LINK PROTECTION</b> ୨୧ 〕━━╮`,
+            `🏷️ <b>Group:</b> ${escapeHtml(group.title)}`,
+            `🔗 <b>Status:</b> <b>${settings.antiLinkEnabled ? 'ENABLED ✅' : 'DISABLED 🔴'}</b>`,
+            `🗑️ <b>Bot Delete Permission:</b> <b>${botAudit.canDeleteMessages ? 'Granted ✅' : 'Missing ⚠️'}</b>`,
+            `✅ <b>Allowed Domains:</b> <b>${protCfg.allowedDomains.length}</b> · 🚫 <b>Blocked:</b> <b>${protCfg.blockedDomains.length}</b>`,
+            `💡 <b>Controls:</b> <code>/antilink on|off</code> · <code>/allowlink &lt;domain&gt;</code> · <code>/blocklink &lt;domain&gt;</code>`,
+            `╰━━〔 ✧ KRISH GROUP RANKING PRO ✧ 〕━━╯`,
           ].join('\n');
           break;
         }
@@ -669,6 +819,7 @@ export async function handleGroupManagementUpgradeCommand(params: {
           chatId,
           userId: message.from?.id,
           username: message.from?.username,
+          senderChatId: message.sender_chat?.id,
         });
         if (!perm.allowed) {
           replyText = '<b>Group Administrator Required</b>\nOnly group administrators can change Anti-Link settings.';
@@ -700,7 +851,17 @@ export async function handleGroupManagementUpgradeCommand(params: {
         });
 
         replyText = enabled
-          ? '🛡️ <b>Anti-Link Enabled</b>\nLinks posted by non-admin members will be automatically deleted (admins are exempt).'
+          ? [
+              `╭━━〔 ୨୧ <b>ANTI-LINK ENABLED ✅</b> ୨୧ 〕━━╮`,
+              `🛡️ Unapproved links from non-admin/non-trusted members will be deleted automatically.`,
+              `✅ Allowed exceptions: <b>${protCfg.allowedDomains.length}</b> domain(s)`,
+              !botAudit.canDeleteMessages
+                ? `⚠️ <b>Warning:</b> Bot lacks <b>Delete Messages</b> admin permission. Grant it in group Admin Rights.`
+                : '',
+              `╰━━〔 ✧ KRISH GROUP RANKING PRO ✧ 〕━━╯`,
+            ]
+              .filter(Boolean)
+              .join('\n')
           : '🔓 <b>Anti-Link Disabled</b>\nMembers can post links again.';
         break;
       }
@@ -899,19 +1060,20 @@ export async function handleGroupManagementUpgradeCommand(params: {
           optedOut = Boolean(optRow);
         }
 
-        replyText = [
-          '<b>Member Info Card</b>',
-          '',
-          `• Name: <b>${escapeHtml(liveName)}</b>`,
-          `• Telegram ID: <code>${targetUserId}</code>`,
-          isGroupChat ? `• Group Role: <b>${escapeHtml(liveStatus.toUpperCase())}</b>` : '',
-          group ? `• Group Messages Tracked: <b>${trackedMessages.toLocaleString()}</b>` : '',
-          group ? `• Active Warnings: <b>${activeWarnsCount}/3</b>` : '',
-          group ? `• Tag Mentions: <b>${optedOut ? 'Opted Out' : 'Eligible'}</b>` : '',
-          group ? `• Last Seen: <code>${escapeHtml(lastSeenText)}</code>` : '',
-        ]
-          .filter(Boolean)
-          .join('\n');
+        replyText = formatBotCard({
+          theme: 'group',
+          title: `Member Info — ${liveName}`,
+          statusBadge: isGroupChat ? liveStatus.toUpperCase() : 'PRIVATE',
+          lines: [
+            `Name: <b>${escapeHtml(liveName)}</b>`,
+            `Telegram ID: <code>${targetUserId}</code>`,
+            isGroupChat ? `Group Role: <b>${escapeHtml(liveStatus.toUpperCase())}</b>` : null,
+            group ? `Group Messages Tracked: <b>${trackedMessages.toLocaleString()}</b>` : null,
+            group ? `Active Warnings: <b>${activeWarnsCount}/3</b>` : null,
+            group ? `Tag Mentions: <b>${optedOut ? 'Opted Out' : 'Eligible'}</b>` : null,
+            group ? `Last Seen: <code>${escapeHtml(lastSeenText)}</code>` : null,
+          ],
+        });
         break;
       }
 
@@ -930,10 +1092,17 @@ export async function handleGroupManagementUpgradeCommand(params: {
     text: replyText || '<b>Command Completed</b>',
   });
 
+  const permanentTelegramError =
+    !sent.ok && (Boolean(sent.chatInaccessible) || sent.errorCode === 403 || sent.errorCode === 400);
+
   return {
     handled: sent.ok,
-    failed: !sent.ok,
-    reason: sent.ok ? `group_mgmt_${command}` : `telegram_send_failed:${sent.error}`,
+    failed: !sent.ok && !permanentTelegramError,
+    reason: sent.ok
+      ? `group_mgmt_${command}`
+      : sent.chatInaccessible
+      ? 'chat_inaccessible'
+      : `telegram_send_failed:${sent.error}`,
     command,
     replyMessageId: sent.ok ? sent.messageId : undefined,
   };

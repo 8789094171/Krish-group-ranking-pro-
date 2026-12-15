@@ -47,7 +47,6 @@ import { AllFreeDashboardPage } from './pages/AllFreeDashboardPage';
 import { SystemHealthPage } from './pages/SystemHealthPage';
 import { AiAssistantPage } from './pages/AiAssistantPage';
 import { DatabaseHealthPage } from './pages/DatabaseHealthPage';
-import { MusicPage } from './pages/MusicPage';
 import { VideoCenterPage } from './pages/VideoCenterPage';
 import { StickerToolsPage } from './pages/StickerToolsPage';
 import { AutoDeleteMediaPage } from './pages/AutoDeleteMediaPage';
@@ -57,6 +56,8 @@ import { SubscriptionPage } from './pages/SubscriptionPage';
 import { PicWorkBotPage } from './pages/PicWorkBotPage';
 import { AndroidAppPage } from './pages/AndroidAppPage';
 import { MessageControlCenterPage } from './pages/MessageControlCenterPage';
+import { GroupLinksPage } from './pages/GroupLinksPage';
+import { InfoAnalyticsHubPage, type InfoHubTab } from './pages/InfoAnalyticsHubPage';
 
 function parseLocation(): {
   route: RouteKey;
@@ -113,7 +114,6 @@ function parseLocation(): {
   if (path === '/help' || path === '/setup') {
     return { route: 'help', groupId: null, channelId: null };
   }
-  if (path === '/music') return { route: 'music', groupId: null, channelId: null };
   if (path === '/video-center') return { route: 'video-center', groupId: null, channelId: null };
   if (path === '/sticker-tools') return { route: 'sticker-tools', groupId: null, channelId: null };
   if (path === '/auto-delete') return { route: 'auto-delete', groupId: null, channelId: null };
@@ -124,6 +124,13 @@ function parseLocation(): {
   if (path === '/messages' || path === '/message-control') {
     return { route: 'message-control', groupId: null, channelId: null };
   }
+  if (path === '/group-links') {
+    return { route: 'group-links', groupId: null, channelId: null };
+  }
+  if (path === '/ai-info') return { route: 'ai-info', groupId: null, channelId: null };
+  if (path === '/member-info') return { route: 'member-info', groupId: null, channelId: null };
+  if (path === '/user-info') return { route: 'user-info', groupId: null, channelId: null };
+  if (path === '/group-growth') return { route: 'group-growth', groupId: null, channelId: null };
   if (path === '/owner') return { route: 'owner-panel', groupId: null, channelId: null };
   if (path === '/admin') return { route: 'admin', groupId: null, channelId: null };
   if (path === '/login') return { route: 'login', groupId: null, channelId: null };
@@ -234,8 +241,6 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/settings';
     case 'help':
       return '/help';
-    case 'music':
-      return '/music';
     case 'video-center':
       return '/video-center';
     case 'sticker-tools':
@@ -248,10 +253,22 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/subscriptions';
     case 'pic-work':
       return '/pic-work';
+    case 'group-systems':
+      return '/group-systems';
     case 'android-app':
       return '/android-app';
     case 'message-control':
       return '/messages';
+    case 'group-links':
+      return '/group-links';
+    case 'ai-info':
+      return '/ai-info';
+    case 'member-info':
+      return '/member-info';
+    case 'user-info':
+      return '/user-info';
+    case 'group-growth':
+      return '/group-growth';
     case 'owner-panel':
       return '/owner';
     case 'admin':
@@ -313,14 +330,19 @@ const BREADCRUMBS: Record<RouteKey, string> = {
   profile: 'User Profile & Notifications',
   settings: 'Account Settings',
   help: 'Help Center & Bot Setup',
-  music: 'Music Center & Voice Chat',
   'video-center': 'Video Center',
   'sticker-tools': 'Sticker Kang Tools',
   'auto-delete': 'Auto-Delete & Media Tools',
   donations: 'Telegram Stars & Donations',
   'pic-work': 'PIC WORK BOT Studio',
+  'group-systems': 'Group Systems & Utilities',
   'android-app': 'Android App Companion',
   'message-control': 'Message Control Center',
+  'group-links': 'Group Link System & Invites',
+  'ai-info': 'Advanced AI Information',
+  'member-info': 'Advanced Member Information',
+  'user-info': 'Advanced User Information',
+  'group-growth': 'Group Growth Analytics',
   'owner-panel': 'Owner Panel',
   admin: 'Admin Panel',
   'database-health': 'Database Health & Persistence',
@@ -638,7 +660,6 @@ const AppShell: React.FC = () => {
           />
         )}
 
-        {route === 'music' && <MusicPage onNavigateAuth={() => navigate('login')} />}
         {route === 'video-center' && <VideoCenterPage onNavigateAuth={() => navigate('login')} />}
         {route === 'sticker-tools' && <StickerToolsPage onNavigateAuth={() => navigate('login')} />}
         {route === 'auto-delete' && <AutoDeleteMediaPage onNavigateAuth={() => navigate('login')} />}
@@ -652,6 +673,7 @@ const AppShell: React.FC = () => {
             onOpenConnect={() => openConnect('group')}
           />
         )}
+        {route === 'group-links' && <GroupLinksPage />}
         {route === 'owner-panel' && (
           <OwnerPanelPage
             onNavigateAuth={() => navigate('login')}
@@ -669,6 +691,35 @@ const AppShell: React.FC = () => {
         )}
 
         {route === 'database-health' && <DatabaseHealthPage />}
+
+        {(route === 'ai-info' ||
+          route === 'member-info' ||
+          route === 'user-info' ||
+          route === 'group-growth') && (
+          <InfoAnalyticsHubPage
+            initialTab={
+              route === 'ai-info'
+                ? 'ai'
+                : route === 'member-info'
+                  ? 'members'
+                  : route === 'user-info'
+                    ? 'users'
+                    : 'growth'
+            }
+            onTabNavigate={(tab: InfoHubTab) =>
+              navigate(
+                tab === 'ai'
+                  ? 'ai-info'
+                  : tab === 'members'
+                    ? 'member-info'
+                    : tab === 'users'
+                      ? 'user-info'
+                      : 'group-growth'
+              )
+            }
+            onNavigateAuth={() => navigate('login')}
+          />
+        )}
 
         {(route === 'login' || route === 'signup' || route === 'forgot-password') && (
           <AuthPage

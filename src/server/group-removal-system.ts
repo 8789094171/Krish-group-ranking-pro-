@@ -1,17 +1,36 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { blockedGroups, groupRemovalAudits, groups } from '../db/schema.ts';
+import { blockedGroups, groupRemovalAudits, groups, profiles } from '../db/schema.ts';
 import { sendTelegramMessage, editTelegramMessageText, answerTelegramCallbackQuery } from './telegram.ts';
 import type { TelegramCallbackQuery } from './broadcast-commands.ts';
 import { getAllAuthorizedTelegramAdminIds } from './broadcast.ts';
 
-export async function isBotOwner(userId: number, username?: string): Promise<boolean> {
+export async function isBotOwner(userId: number, _username?: string): Promise<boolean> {
+  const uidStr = String(userId);
   const envOwnerId = process.env.BOT_OWNER_ID?.trim() || process.env.TELEGRAM_OWNER_ID?.trim();
-  if (envOwnerId && String(userId) === envOwnerId) {
+  if (envOwnerId && uidStr === envOwnerId) {
     return true;
   }
+  const ownerEmail = (process.env.INITIAL_ADMIN_EMAIL || 'sp.nke21@gmail.com').trim().toLowerCase();
+  const ownerUid = process.env.OWNER_UID?.trim();
+  try {
+    const ownerProfiles = await db
+      .select({ telegramUserId: profiles.telegramUserId })
+      .from(profiles)
+      .where(
+        ownerUid
+          ? sql`(${profiles.uid} = ${ownerUid} OR (${profiles.email} = ${ownerEmail} AND ${profiles.role} = 'admin'))`
+          : and(eq(profiles.email, ownerEmail), eq(profiles.role, 'admin'))
+      )
+      .limit(1);
+    if (ownerProfiles[0]?.telegramUserId?.trim() === uidStr) {
+      return true;
+    }
+  } catch {
+    // Non-blocking fallback
+  }
   const adminIds = await getAllAuthorizedTelegramAdminIds();
-  if (adminIds.includes(String(userId))) {
+  if (adminIds.includes(uidStr)) {
     return true;
   }
   return false;

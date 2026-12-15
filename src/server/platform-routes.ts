@@ -99,6 +99,19 @@ import {
 } from './updates.ts';
 import { getTelegramPollerStatus } from './telegram-poller.ts';
 import { BOT_COMMAND_REGISTRY, PLATFORM_VERSION } from './bot-registry.ts';
+import {
+  clearCustomEmojiSlot,
+  importCustomEmojiPackToSlots,
+  isValidEmojiSlotKey,
+  loadEmojiSystemConfig,
+  loadStickerMediaRegistry,
+  probeBotCustomEmojiEligibility,
+  removeStickerMediaEntry,
+  updateEmojiSystemMode,
+  verifyAndRegisterStickerMedia,
+  verifyAndSetCustomEmojiSlot,
+} from './emoji-system.ts';
+import { sendTelegramAnimation, sendTelegramSticker } from './telegram.ts';
 
 function escapeCsvCell(value: unknown): string {
   const raw = String(value ?? '');
@@ -960,6 +973,20 @@ export function registerPlatformRoutes(app: express.Express) {
       }
     }
   );
+
+  app.get('/api/broadcast/jobs', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const isAdmin = req.profile!.role === 'admin';
+      const ownerScope = isAdmin ? undefined : req.profile!.uid;
+      const rawLimit = Number(req.query.limit);
+      const limit = Number.isInteger(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 50;
+      const jobs = await listBroadcastJobs(limit, ownerScope);
+      res.json({ jobs });
+    } catch (err) {
+      console.error('List user broadcast jobs failed:', err);
+      res.status(500).json({ error: 'Unable to load broadcast jobs.' });
+    }
+  });
 
   app.post(
     '/api/broadcast/jobs',
@@ -2460,6 +2487,255 @@ export function registerPlatformRoutes(app: express.Express) {
     } catch (err) {
       console.error('Database health check failed:', err);
       res.status(500).json({ error: 'Unable to check database health.' });
+    }
+  });
+
+  // ============================================================
+  // REAL TELEGRAM EMOJI, STICKER & ANIMATION SYSTEM (ADMIN ONLY)
+  // ============================================================
+
+  app.get('/api/admin/emoji-system', requireAuth, requireAdmin, async (_req: AuthRequest, res) => {
+    try {
+      const [config, registry, eligibility] = await Promise.all([
+        loadEmojiSystemConfig(true),
+        loadStickerMediaRegistry(true),
+        probeBotCustomEmojiEligibility(),
+      ]);
+      res.json({
+        ok: true,
+        config,
+        stickers: Object.values(registry.entries),
+        eligibility,
+      });
+    } catch (err) {
+      console.error('[Admin Emoji GET Error]', err);
+      res.status(500).json({ error: 'Unable to load emoji & sticker system configuration.' });
+    }
+  });
+
+  app.put('/api/admin/emoji-system/settings', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const schema = z.object({
+        customEmojiEnabled: z.boolean().optional(),
+        fallbackMode: z.enum(['auto', 'always_unicode']).optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Invalid emoji system settings payload.' });
+      }
+      const config = await updateEmojiSystemMode({
+        customEmojiEnabled: parsed.data.customEmojiEnabled,
+        fallbackMode: parsed.data.fallbackMode,
+        actorUid: req.profile!.uid,
+      });
+      await writeAuditLog({
+        actorUid: req.profile!.uid,
+        action: 'admin_emoji_settings_updated',
+        targetType: 'emoji_system',
+        targetId: 'global',
+        status: 'success',
+        details: parsed.data,
+      });
+      const eligibility = await probeBotCustomEmojiEligibility();
+      res.json({ ok: true, config, eligibility });
+    } catch (err) {
+      console.error('[Admin Emoji Settings PUT Error]', err);
+      res.status(500).json({ error: 'Unable to update emoji system settings.' });
+    }
+  });
+
+  app.post('/api/admin/emoji-system/emoji', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const packSchema = z.object({
+        packUrlOrName: z.string().min(3).max(160),
+      });
+      if (req.body && typeof req.body.packUrlOrName === 'string' && req.body.packUrlOrName.trim()) {
+        const parsedPack = packSchema.safeParse(req.body);
+        if (!parsedPack.success) {
+          return res.status(400).json({ error: 'Invalid emoji pack name or link.' });
+        }
+        const imported = await importCustomEmojiPackToSlots({
+          setNameOrUrl: parsedPack.data.packUrlOrName,
+          actorLabel: req.profile!.email,
+          actorUid: req.profile!.uid,
+        });
+        if (!imported.ok) {
+          return res.status(400).json({ error: imported.error });
+        }
+        await writeAuditLog({
+          actorUid: req.profile!.uid,
+          action: 'admin_emoji_pack_imported',
+          targetType: 'emoji_system',
+          targetId: imported.setName,
+          status: 'success',
+          details: imported,
+        });
+        const [config, registry, eligibility] = await Promise.all([
+          loadEmojiSystemConfig(true),
+          loadStickerMediaRegistry(true),
+          probeBotCustomEmojiEligibility(),
+        ]);
+        return res.json({ ok: true, imported, config, stickers: Object.values(registry.entries), eligibility });
+      }
+
+      const slotSchema = z.object({
+        slotKey: z.string().min(2).max(32),
+        customEmojiId: z.string().min(5).max(32),
+        fallbackEmoji: z.string().max(16).optional(),
+      });
+      const parsed = slotSchema.safeParse(req.body);
+      if (!parsed.success || !isValidEmojiSlotKey(parsed.data.slotKey)) {
+        return res.status(400).json({ error: 'Valid slotKey and numeric customEmojiId are required.' });
+      }
+
+      const result = await verifyAndSetCustomEmojiSlot({
+        slotKey: parsed.data.slotKey,
+        customEmojiId: parsed.data.customEmojiId,
+        fallbackEmoji: parsed.data.fallbackEmoji,
+        actorLabel: req.profile!.email,
+        actorUid: req.profile!.uid,
+      });
+      if (!result.ok) {
+        return res.status(400).json({ error: result.error });
+      }
+      await writeAuditLog({
+        actorUid: req.profile!.uid,
+        action: 'admin_custom_emoji_verified_set',
+        targetType: 'emoji_slot',
+        targetId: result.slot.slotKey,
+        status: 'success',
+        details: {
+          customEmojiId: result.slot.customEmojiId,
+          fallbackEmoji: result.slot.fallbackEmoji,
+          setName: result.slot.setName,
+        },
+      });
+      const eligibility = await probeBotCustomEmojiEligibility();
+      res.json({ ok: true, slot: result.slot, config: result.config, eligibility });
+    } catch (err) {
+      console.error('[Admin Emoji Set POST Error]', err);
+      res.status(500).json({ error: 'Unable to verify and save custom emoji.' });
+    }
+  });
+
+  app.delete('/api/admin/emoji-system/emoji/:slotKey', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const slotKey = String(req.params.slotKey || '').toLowerCase();
+      if (slotKey !== 'all' && !isValidEmojiSlotKey(slotKey)) {
+        return res.status(400).json({ error: 'Invalid emoji slot key.' });
+      }
+      const config = await clearCustomEmojiSlot({
+        slotKey: slotKey === 'all' ? 'all' : slotKey,
+        actorLabel: req.profile!.email,
+        actorUid: req.profile!.uid,
+      });
+      await writeAuditLog({
+        actorUid: req.profile!.uid,
+        action: 'admin_custom_emoji_cleared',
+        targetType: 'emoji_slot',
+        targetId: slotKey,
+        status: 'success',
+      });
+      const eligibility = await probeBotCustomEmojiEligibility();
+      res.json({ ok: true, config, eligibility });
+    } catch (err) {
+      console.error('[Admin Emoji DELETE Error]', err);
+      res.status(500).json({ error: 'Unable to remove custom emoji.' });
+    }
+  });
+
+  app.post('/api/admin/emoji-system/sticker', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const schema = z.object({
+        mediaKey: z.string().min(2).max(32),
+        mediaKind: z.enum(['static_sticker', 'animated_sticker', 'video_sticker', 'animation']),
+        fileId: z.string().min(8).max(256),
+        emoji: z.string().max(16).optional(),
+        setName: z.string().max(64).nullable().optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: 'Valid mediaKey, mediaKind, and Telegram fileId are required.' });
+      }
+      const saved = await verifyAndRegisterStickerMedia({
+        ...parsed.data,
+        actorLabel: req.profile!.email,
+        actorUid: req.profile!.uid,
+      });
+      if (!saved.ok) {
+        return res.status(400).json({ error: saved.error });
+      }
+      await writeAuditLog({
+        actorUid: req.profile!.uid,
+        action: 'admin_sticker_media_registered',
+        targetType: 'sticker_media',
+        targetId: saved.entry.mediaKey,
+        status: 'success',
+        details: { mediaKind: saved.entry.mediaKind, fileId: saved.entry.fileId },
+      });
+      const registry = await loadStickerMediaRegistry(true);
+      res.json({ ok: true, entry: saved.entry, stickers: Object.values(registry.entries) });
+    } catch (err) {
+      console.error('[Admin Sticker POST Error]', err);
+      res.status(500).json({ error: 'Unable to verify and register sticker media.' });
+    }
+  });
+
+  app.delete('/api/admin/emoji-system/sticker/:mediaKey', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const removed = await removeStickerMediaEntry({
+        mediaKey: String(req.params.mediaKey || ''),
+        actorUid: req.profile!.uid,
+      });
+      if (!removed.ok) {
+        return res.status(404).json({ error: removed.error });
+      }
+      await writeAuditLog({
+        actorUid: req.profile!.uid,
+        action: 'admin_sticker_media_removed',
+        targetType: 'sticker_media',
+        targetId: removed.removedKey,
+        status: 'success',
+      });
+      const registry = await loadStickerMediaRegistry(true);
+      res.json({ ok: true, removedKey: removed.removedKey, stickers: Object.values(registry.entries) });
+    } catch (err) {
+      console.error('[Admin Sticker DELETE Error]', err);
+      res.status(500).json({ error: 'Unable to remove sticker media entry.' });
+    }
+  });
+
+  app.post('/api/admin/emoji-system/probe', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    try {
+      const body = (req.body || {}) as { testMediaKey?: string; chatId?: string | number };
+      const eligibility = await probeBotCustomEmojiEligibility(body.chatId);
+      let deliveryResult: { ok: boolean; error?: string; messageId?: number } | null = null;
+
+      if (body.testMediaKey && body.chatId) {
+        const registry = await loadStickerMediaRegistry(true);
+        const entry = registry.entries[String(body.testMediaKey).toLowerCase()];
+        if (!entry) {
+          return res.status(404).json({ error: `Media key "${body.testMediaKey}" not found.` });
+        }
+        deliveryResult =
+          entry.mediaKind === 'animation'
+            ? await sendTelegramAnimation({
+                chatId: body.chatId,
+                animationUrlOrFileId: entry.fileId,
+                caption: `✨ <b>${entry.mediaKey}</b>`,
+                parseMode: 'HTML',
+              })
+            : await sendTelegramSticker({
+                chatId: body.chatId,
+                stickerUrlOrFileId: entry.fileId,
+                emoji: entry.emoji,
+              });
+      }
+
+      res.json({ ok: true, eligibility, deliveryResult });
+    } catch (err) {
+      console.error('[Admin Emoji Probe POST Error]', err);
+      res.status(500).json({ error: 'Unable to probe Telegram emoji eligibility.' });
     }
   });
 }

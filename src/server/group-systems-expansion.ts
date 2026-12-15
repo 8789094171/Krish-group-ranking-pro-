@@ -31,7 +31,7 @@ import {
   tgScheduledTasks,
 } from '../db/schema.ts';
 import { optionalAuth, requireAuth, type AuthRequest } from '../middleware/auth.ts';
-import { canManageGroupSettings } from './bot-admin-commands.ts';
+import { canManageGroupSettings } from './bot-commands.ts';
 import { escapeHtml } from './bot-leaderboard.ts';
 import { formatBotCard } from './bot-reply-formatter.ts';
 import type { BroadcastCommandMessage } from './broadcast-commands.ts';
@@ -39,7 +39,10 @@ import { getOrCreateGroupSettings, updateGroupSettings } from './platform.ts';
 import { createRateLimiter } from './platform-routes.ts';
 import { sendTelegramMessage, sendTelegramPhoto, verifyAndFetchTelegramGroup } from './telegram.ts';
 import {
+  buildTranslationTargetKeyboard,
   extractTranslateTargetAndText,
+  formatKawaiiTranslationError,
+  formatKawaiiTranslationMessage,
   resolveTranslationLangCode,
   translateTextSmart,
 } from './translate-helper.ts';
@@ -73,6 +76,7 @@ export const EXPANSION_COMMAND_NAMES = new Set<string>([
   'trlang',
   'detectlang',
   'trcard',
+  'qr',
   'qrcode',
   'qrstyle',
   'qrgroup',
@@ -188,7 +192,7 @@ export async function recordCommandActivityLog(params: {
       telegramUserId:
         params.telegramUserId !== undefined && params.telegramUserId !== null
           ? String(params.telegramUserId)
-          : null,
+          : 'unknown',
       username: params.username || null,
       command: params.command.slice(0, 64),
       category: params.category || 'general',
@@ -288,12 +292,13 @@ export async function handleExpansionCommand(params: {
   const senderName = sender?.first_name || 'Member';
   const replyToId = params.message.message_id;
 
-  const reply = async (text: string, reason: string) => {
+  const reply = async (text: string, reason: string, replyMarkup?: Record<string, unknown>) => {
     const sent = await sendTelegramMessage({
       chatId: chat.id,
       text,
       parseMode: 'HTML',
       replyToMessageId: isGroup ? replyToId : undefined,
+      replyMarkup,
     });
     return {
       handled: sent.ok,
@@ -309,6 +314,7 @@ export async function handleExpansionCommand(params: {
       chatId: chat.id,
       userId: sender?.id,
       username: sender?.username,
+      senderChatId: params.message.sender_chat?.id,
     });
     if (!perm.allowed) {
       await reply(
@@ -1022,19 +1028,22 @@ export async function handleExpansionCommand(params: {
     if (params.command === 'detectlang') {
       const text = params.rawArgsText.trim() || replyText.trim();
       if (!text) return reply('Provide text or reply to a message: <code>/detectlang &lt;text&gt;</code>', 'missing_text');
-      const tr = await translateTextSmart({ sourceText: text, targetLang: 'en', explicitLang: true });
-      if (!tr.ok) return reply(`❌ ${escapeHtml(tr.error || 'Language detection unavailable.')}`, 'detect_failed');
+      const tr = await translateTextSmart({ sourceText: text, targetLang: 'en', explicitLang: false });
+      if (!tr.ok || !tr.translated) {
+        return reply(formatKawaiiTranslationError(tr.error || 'Language detection unavailable.'), 'detect_failed');
+      }
       return reply(
-        formatBotCard({
-          theme: 'utility',
-          title: 'Language Detector & English Summary',
-          statusBadge: (tr.detectedSourceLang || 'AUTO').toUpperCase(),
-          lines: [
-            `• Detected Source Language: <code>${escapeHtml(tr.detectedSourceLang || 'auto')}</code>`,
-            `• English Output: ${escapeHtml(tr.translated || '')}`,
-          ],
+        formatKawaiiTranslationMessage({
+          originalText: text,
+          translatedText: tr.translated,
+          detectedSourceLang: tr.detectedSourceLang,
+          targetLang: tr.targetLang,
         }),
-        'detect_lang_ok'
+        'detect_lang_ok',
+        buildTranslationTargetKeyboard({
+          sourceText: text,
+          currentTargetLang: tr.targetLang,
+        })
       );
     }
 
@@ -1051,36 +1060,44 @@ export async function handleExpansionCommand(params: {
       targetLang: extracted.targetLang,
       explicitLang: extracted.explicitLang,
     });
-    if (!res.ok) return reply(`❌ ${escapeHtml(res.error || 'Translation unavailable.')}`, 'translate_failed');
+    if (!res.ok || !res.translated) {
+      return reply(formatKawaiiTranslationError(res.error || 'Translation unavailable.'), 'translate_failed');
+    }
     return reply(
-      formatBotCard({
-        theme: 'utility',
-        title: `Translated (${(res.detectedSourceLang || 'auto').toUpperCase()} → ${res.targetLang.toUpperCase()})`,
-        statusBadge: 'TRANSLATED',
-        lines: [escapeHtml(res.translated || '')],
+      formatKawaiiTranslationMessage({
+        originalText: extracted.sourceText,
+        translatedText: res.translated,
+        detectedSourceLang: res.detectedSourceLang,
+        targetLang: res.targetLang,
       }),
-      'trlang_ok'
+      'trlang_ok',
+      buildTranslationTargetKeyboard({
+        sourceText: extracted.sourceText,
+        currentTargetLang: res.targetLang,
+      })
     );
   }
 
   // =========================================================================
   // 9. QR Code Generator (Real PNG via qrcode)
   // =========================================================================
-  if (params.command === 'qrcode' || params.command === 'qrstyle' || params.command === 'qrgroup') {
+  if (params.command === 'qr' || params.command === 'qrcode' || params.command === 'qrstyle' || params.command === 'qrgroup') {
     let qrText = '';
     let theme: QrTheme = 'gold';
 
     if (params.command === 'qrgroup') {
       if (!isGroup) return reply('Use <code>/qrgroup</code> inside a Telegram group chat.', 'group_only');
       const grp = await params.ensureGroupRegistered(chatIdStr);
-      if (grp?.inviteLink) {
-        qrText = grp.inviteLink;
+      const grpInviteLink = (grp as (typeof grp & { inviteLink?: string | null }) | null)?.inviteLink;
+      if (grpInviteLink) {
+        qrText = grpInviteLink;
       } else if (grp?.username) {
         qrText = `https://t.me/${grp.username.replace(/^@/, '')}`;
       } else {
         const fetched = await verifyAndFetchTelegramGroup(chatIdStr).catch(() => null);
-        if (fetched?.ok && fetched.group.inviteLink) {
-          qrText = fetched.group.inviteLink;
+        const fetchedInvite = (fetched?.ok ? (fetched.group as { inviteLink?: string | null }).inviteLink : null);
+        if (fetchedInvite) {
+          qrText = fetchedInvite;
         } else if (fetched?.ok && fetched.group.username) {
           qrText = `https://t.me/${fetched.group.username.replace(/^@/, '')}`;
         }
@@ -1126,7 +1143,7 @@ export async function handleExpansionCommand(params: {
       failed: !sent.ok,
       reason: 'qr_sent',
       command: params.command,
-      replyMessageId: sent.messageId,
+      replyMessageId: sent.ok ? sent.messageId : undefined,
     };
   }
 
@@ -1228,7 +1245,7 @@ export async function handleExpansionCommand(params: {
       failed: !sent.ok,
       reason: 'colorhex_ok',
       command: params.command,
-      replyMessageId: sent.messageId,
+      replyMessageId: sent.ok ? sent.messageId : undefined,
     };
   }
 

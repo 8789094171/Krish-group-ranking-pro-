@@ -2,6 +2,10 @@ import crypto from 'crypto';
 import fs from 'fs';
 import { getActiveBotContext } from './bot-context.ts';
 import { getTelegramMenuCommandsForScope } from './bot-registry.ts';
+import {
+  enforceTelegramHtmlLimit,
+  wrapLegacyReplyInKawaiiFrame,
+} from './bot-reply-formatter.ts';
 
 const TELEGRAM_API_BASE = 'https://api.telegram.org';
 
@@ -23,6 +27,7 @@ export interface TelegramBotInfo {
   username?: string;
   can_join_groups?: boolean;
   can_read_all_group_messages?: boolean;
+  supports_inline_queries?: boolean;
 }
 
 export interface TelegramWebhookInfo {
@@ -49,6 +54,8 @@ export interface TelegramChatMember {
   can_pin_messages?: boolean;
   can_delete_messages?: boolean;
   can_restrict_members?: boolean;
+  can_invite_users?: boolean;
+  can_promote_members?: boolean;
   can_send_messages?: boolean;
   user: {
     id: number;
@@ -56,6 +63,24 @@ export interface TelegramChatMember {
     first_name: string;
     username?: string;
   };
+}
+
+export interface TelegramChatInviteLink {
+  invite_link: string;
+  creator: {
+    id: number;
+    is_bot: boolean;
+    first_name: string;
+    last_name?: string;
+    username?: string;
+  };
+  creates_join_request: boolean;
+  is_primary: boolean;
+  is_revoked: boolean;
+  name?: string;
+  expire_date?: number;
+  member_limit?: number;
+  pending_join_request_count?: number;
 }
 
 export interface IntegrationStatus {
@@ -71,6 +96,7 @@ export interface IntegrationStatus {
     firstName: string;
     canJoinGroups: boolean;
     canReadAllGroupMessages: boolean;
+    supportsInlineQueries?: boolean;
   } | null;
   webhook: {
     url: string;
@@ -186,6 +212,62 @@ export function isExpectedTelegramChatInaccessibleError(
   );
 }
 
+const TELEGRAM_NON_PARTICIPANT_SYSTEM_IDS = new Set<number>([
+  1087968824, // @GroupAnonymousBot (anonymous group admins)
+  136817688, // @Channel_Bot (messages sent on behalf of linked/external channels)
+  777000, // Telegram service notifications
+]);
+
+function validateTelegramParticipantTarget(
+  chatId: number | string,
+  userId: number | string
+): { ok: true; numericUserId: number } | { ok: false; error: string } {
+  const numericUserId = Number(userId);
+  if (!Number.isSafeInteger(numericUserId) || numericUserId <= 0) {
+    return { ok: false, error: 'Invalid Telegram participant user ID.' };
+  }
+  if (TELEGRAM_NON_PARTICIPANT_SYSTEM_IDS.has(numericUserId)) {
+    return {
+      ok: false,
+      error: 'Anonymous or system service sender cannot be queried as a chat participant.',
+    };
+  }
+  const chatNumeric = Number(chatId);
+  if (Number.isFinite(chatNumeric) && chatNumeric > 0) {
+    return {
+      ok: false,
+      error: 'Participant lookup is only supported for groups, supergroups, and channels.',
+    };
+  }
+  return { ok: true, numericUserId };
+}
+
+function isExpectedTelegramMemberLookupError(
+  method: string,
+  errorCode?: number,
+  description?: string
+): boolean {
+  if (
+    method !== 'getChatMember' &&
+    method !== 'banChatMember' &&
+    method !== 'unbanChatMember' &&
+    method !== 'restrictChatMember' &&
+    method !== 'promoteChatMember'
+  ) {
+    return false;
+  }
+  if (errorCode !== 400 && errorCode !== 403) return false;
+  const desc = (description || '').toLowerCase();
+  return (
+    desc.includes('participant_id_invalid') ||
+    desc.includes('user_not_participant') ||
+    desc.includes('user_id_invalid') ||
+    desc.includes('user not found') ||
+    desc.includes('member list is inaccessible') ||
+    desc.includes('method is available only for supergroups')
+  );
+}
+
 async function callTelegramApi<T>(
   method: string,
   payload?: Record<string, unknown>
@@ -249,6 +331,10 @@ async function callTelegramApi<T>(
         ) {
           console.warn(
             `[Telegram API Expected Deletion Notice] method=${method} code=${errCode} description=${data.description}`
+          );
+        } else if (isExpectedTelegramMemberLookupError(method, errCode, data.description)) {
+          console.warn(
+            `[Telegram API Member Lookup Notice] method=${method} code=${errCode} description=${data.description}`
           );
         } else {
           console.error(
@@ -370,6 +456,176 @@ export function isTelegramEntityParseError(
   );
 }
 
+export interface TelegramMessageEntity {
+  type: string;
+  offset: number;
+  length: number;
+  url?: string;
+  language?: string;
+  custom_emoji_id?: string;
+}
+
+export function containsCustomEmojiHtml(text: string | undefined): boolean {
+  if (!text) return false;
+  return /<tg-emoji\b[^>]*emoji-id\s*=\s*["']?\d+["']?[^>]*>/i.test(text);
+}
+
+export function stripCustomEmojiHtmlToFallback(text: string): string {
+  if (!text) return text;
+  return text.replace(/<tg-emoji\b[^>]*>([\s\S]*?)<\/tg-emoji>/gi, '$1');
+}
+
+export function isTelegramCustomEmojiError(
+  errorCode: number | undefined,
+  description: string | undefined
+): boolean {
+  if (errorCode !== 400 && errorCode !== 403) return false;
+  const lower = (description || '').toLowerCase();
+  return (
+    lower.includes('custom_emoji') ||
+    lower.includes('custom emoji') ||
+    lower.includes('tg-emoji') ||
+    lower.includes('premium_account_required') ||
+    lower.includes('document_invalid') ||
+    lower.includes('emoji_invalid') ||
+    isTelegramEntityParseError(errorCode, description)
+  );
+}
+
+let customEmojiFallbackObserver: ((reason: string) => void) | null = null;
+
+export function setCustomEmojiFallbackObserver(observer: ((reason: string) => void) | null): void {
+  customEmojiFallbackObserver = observer;
+}
+
+function notifyCustomEmojiFallback(reason: string): void {
+  if (!customEmojiFallbackObserver) return;
+  try {
+    customEmojiFallbackObserver(reason);
+  } catch {
+    // Non-blocking telemetry hook
+  }
+}
+
+function truncateUtf8ToBytes(value: string, maxBytes: number): string {
+  if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value;
+  let out = '';
+  let used = 0;
+  for (const ch of value) {
+    const chBytes = Buffer.byteLength(ch, 'utf8');
+    if (used + chBytes > maxBytes) break;
+    out += ch;
+    used += chBytes;
+  }
+  return out;
+}
+
+function isValidTelegramButtonUrl(rawUrl: string): boolean {
+  try {
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return false;
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'tg:';
+  } catch {
+    return false;
+  }
+}
+
+function isTelegramReplyMarkupError(errorCode?: number, description?: string): boolean {
+  if (errorCode !== 400) return false;
+  const desc = description || '';
+  return /reply_markup|button_data_invalid|button_url_invalid|button_type_invalid|inline_keyboard/i.test(
+    desc
+  );
+}
+
+/**
+ * Validates and normalizes Telegram reply_markup objects so malformed inline buttons,
+ * invalid URLs, empty labels, or >64-byte callback_data never break sendMessage / editMessageText.
+ */
+export function sanitizeTelegramReplyMarkup(
+  replyMarkup?: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  if (!replyMarkup || typeof replyMarkup !== 'object') return undefined;
+
+  if (!('inline_keyboard' in replyMarkup)) {
+    return replyMarkup;
+  }
+
+  const rawRows = replyMarkup.inline_keyboard;
+  if (!Array.isArray(rawRows)) {
+    return undefined;
+  }
+  // Preserve explicit empty inline_keyboard: [] used to clear inline buttons on edited messages
+  if (rawRows.length === 0) {
+    return { ...replyMarkup, inline_keyboard: [] };
+  }
+
+  const cleanRows: Array<Array<Record<string, unknown>>> = [];
+  for (const row of rawRows) {
+    if (!Array.isArray(row)) continue;
+    const cleanButtons: Array<Record<string, unknown>> = [];
+    for (const rawBtn of row) {
+      if (!rawBtn || typeof rawBtn !== 'object') continue;
+      const btn = rawBtn as Record<string, unknown>;
+      const text = typeof btn.text === 'string' ? btn.text.trim() : '';
+      if (!text) continue;
+
+      const sanitized: Record<string, unknown> = { text: text.slice(0, 64) };
+      let hasAction = false;
+
+      if (typeof btn.callback_data === 'string') {
+        const cb = truncateUtf8ToBytes(btn.callback_data.trim(), 64);
+        if (cb.length > 0) {
+          sanitized.callback_data = cb;
+          hasAction = true;
+        }
+      }
+      if (!hasAction && typeof btn.url === 'string') {
+        if (isValidTelegramButtonUrl(btn.url)) {
+          sanitized.url = btn.url.trim();
+          hasAction = true;
+        }
+      }
+      if (!hasAction && btn.web_app && typeof btn.web_app === 'object') {
+        const webAppUrl = (btn.web_app as { url?: unknown }).url;
+        if (typeof webAppUrl === 'string' && /^https:\/\//i.test(webAppUrl.trim())) {
+          sanitized.web_app = { url: webAppUrl.trim() };
+          hasAction = true;
+        }
+      }
+      if (!hasAction && typeof btn.switch_inline_query === 'string') {
+        sanitized.switch_inline_query = btn.switch_inline_query.slice(0, 256);
+        hasAction = true;
+      }
+      if (!hasAction && typeof btn.switch_inline_query_current_chat === 'string') {
+        sanitized.switch_inline_query_current_chat = btn.switch_inline_query_current_chat.slice(0, 256);
+        hasAction = true;
+      }
+      if (!hasAction && btn.login_url && typeof btn.login_url === 'object') {
+        sanitized.login_url = btn.login_url;
+        hasAction = true;
+      }
+      if (!hasAction && btn.pay === true) {
+        sanitized.pay = true;
+        hasAction = true;
+      }
+
+      if (hasAction) {
+        cleanButtons.push(sanitized);
+      }
+    }
+    if (cleanButtons.length > 0) {
+      cleanRows.push(cleanButtons);
+    }
+  }
+
+  if (cleanRows.length === 0) {
+    return undefined;
+  }
+  return { ...replyMarkup, inline_keyboard: cleanRows };
+}
+
 export async function sendTelegramMessage(params: {
   chatId: number | string;
   text: string;
@@ -389,14 +645,15 @@ export async function sendTelegramMessage(params: {
     }
 > {
   const activeCtx = getActiveBotContext();
-  if (activeCtx?.dryRunCapture) {
-    activeCtx.dryRunCapture.messages.push({ chatId: params.chatId, text: params.text });
-    return { ok: true, messageId: 0 };
-  }
-
   let textToSend = params.text;
-  if (params.parseMode === 'HTML' && textToSend && !textToSend.trim().startsWith('<blockquote>')) {
-    textToSend = `<blockquote>${textToSend}</blockquote>`;
+  if (params.parseMode === 'HTML' && textToSend) {
+    textToSend = enforceTelegramHtmlLimit(wrapLegacyReplyInKawaiiFrame(textToSend));
+  }
+  const safeReplyMarkup = sanitizeTelegramReplyMarkup(params.replyMarkup);
+
+  if (activeCtx?.dryRunCapture) {
+    activeCtx.dryRunCapture.messages.push({ chatId: params.chatId, text: textToSend });
+    return { ok: true, messageId: 0 };
   }
 
   const payload: Record<string, unknown> = {
@@ -412,19 +669,74 @@ export async function sendTelegramMessage(params: {
     payload.reply_to_message_id = params.replyToMessageId;
     payload.allow_sending_without_reply = true;
   }
-  if (params.replyMarkup) {
-    payload.reply_markup = params.replyMarkup;
+  if (safeReplyMarkup) {
+    payload.reply_markup = safeReplyMarkup;
   }
 
   let res = await callTelegramApi<{ message_id: number }>('sendMessage', payload);
   let migratedToChatId: number | undefined;
+
+  // If Telegram rejects custom emoji markup (e.g., CUSTOM_EMOJI_INVALID / PREMIUM_ACCOUNT_REQUIRED / entity error),
+  // automatically fall back to native Unicode emoji so delivery never fails.
+  if (
+    !res.ok &&
+    containsCustomEmojiHtml(textToSend) &&
+    isTelegramCustomEmojiError(res.error_code, res.description)
+  ) {
+    notifyCustomEmojiFallback(res.description || 'Telegram rejected custom_emoji HTML');
+    textToSend = stripCustomEmojiHtmlToFallback(textToSend);
+    payload.text = textToSend;
+    res = await callTelegramApi<{ message_id: number }>('sendMessage', payload);
+  }
+
+  // If Telegram still rejects HTML entity parsing (e.g. unescaped '<' in dynamic text), retry safely as plain text
+  if (
+    !res.ok &&
+    params.parseMode === 'HTML' &&
+    isTelegramEntityParseError(res.error_code, res.description)
+  ) {
+    const plainFallback = textToSend
+      .replace(/<\/?[^>]+>/g, '')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .slice(0, 4000);
+    const plainPayload: Record<string, unknown> = {
+      ...payload,
+      text: plainFallback,
+    };
+    delete plainPayload.parse_mode;
+    res = await callTelegramApi<{ message_id: number }>('sendMessage', plainPayload);
+  }
 
   // If the group was upgraded to a supergroup, retry once with the new supergroup chat ID
   if (!res.ok && res.parameters?.migrate_to_chat_id) {
     migratedToChatId = res.parameters.migrate_to_chat_id;
     const migratedPayload: Record<string, unknown> = { ...payload, chat_id: migratedToChatId };
     delete migratedPayload.reply_to_message_id;
+    delete migratedPayload.allow_sending_without_reply;
     res = await callTelegramApi<{ message_id: number }>('sendMessage', migratedPayload);
+  }
+
+  // If the replied message/thread was deleted or invalid, retry once directly in the chat
+  if (
+    !res.ok &&
+    res.error_code === 400 &&
+    payload.reply_to_message_id &&
+    /replied message|message to be replied|reply_to_message|thread not found/i.test(res.description || '')
+  ) {
+    const fallbackPayload: Record<string, unknown> = { ...payload };
+    delete fallbackPayload.reply_to_message_id;
+    delete fallbackPayload.allow_sending_without_reply;
+    res = await callTelegramApi<{ message_id: number }>('sendMessage', fallbackPayload);
+  }
+
+  // If Telegram still rejects reply_markup (e.g. malformed button/URL), deliver the text cleanly without buttons
+  if (!res.ok && payload.reply_markup && isTelegramReplyMarkupError(res.error_code, res.description)) {
+    console.warn(`[Telegram sendMessage] Retrying without rejected reply_markup: ${res.description}`);
+    const noMarkupPayload: Record<string, unknown> = { ...payload };
+    delete noMarkupPayload.reply_markup;
+    res = await callTelegramApi<{ message_id: number }>('sendMessage', noMarkupPayload);
   }
 
   if (!res.ok || !res.result) {
@@ -445,11 +757,36 @@ export async function sendTelegramMessage(params: {
   return { ok: true, messageId: res.result.message_id, migratedToChatId };
 }
 
+export function isPermanentTelegramSendError(res: {
+  ok: boolean;
+  error?: string;
+  errorCode?: number;
+  chatInaccessible?: boolean;
+}): boolean {
+  if (res.ok) return false;
+  if (res.chatInaccessible) return true;
+  if (res.errorCode === 400 || res.errorCode === 403 || res.errorCode === 404) return true;
+  const err = (res.error || '').toLowerCase();
+  return (
+    err.includes('not enough rights') ||
+    err.includes('chat not found') ||
+    err.includes('bot was kicked') ||
+    err.includes('bot was blocked') ||
+    err.includes('user is deactivated') ||
+    err.includes('need administrator rights') ||
+    err.includes('have no rights to send') ||
+    err.includes('chat_write_forbidden') ||
+    err.includes('group chat was deactivated') ||
+    err.includes('channel_private')
+  );
+}
+
 export async function sendTelegramMediaMessage(params: {
   chatId: number | string;
   mediaType: 'photo' | 'video' | 'document' | 'audio' | 'voice' | 'animation';
   caption?: string;
   parseMode?: 'HTML';
+  replyToMessageId?: number;
   replyMarkup?: Record<string, unknown>;
   mediaSource: 'file_id' | 'url' | 'upload';
   mediaRef: string;
@@ -505,6 +842,12 @@ export async function sendTelegramMediaMessage(params: {
     return undefined;
   };
 
+  const safeReplyMarkup = sanitizeTelegramReplyMarkup(params.replyMarkup);
+  const safeCaption =
+    params.caption && params.parseMode === 'HTML'
+      ? enforceTelegramHtmlLimit(params.caption, 1020)
+      : params.caption?.slice(0, 1020);
+
   if (params.mediaSource === 'upload' && params.localFilePath) {
     if (!fs.existsSync(params.localFilePath)) {
       return { ok: false, error: 'Uploaded media file no longer exists on server.' };
@@ -514,14 +857,18 @@ export async function sendTelegramMediaMessage(params: {
     const form = new FormData();
     form.append('chat_id', String(params.chatId));
     form.append(params.mediaType, blob, params.filename || `broadcast-${params.mediaType}`);
-    if (params.caption) {
-      form.append('caption', params.caption);
+    if (safeCaption) {
+      form.append('caption', safeCaption);
     }
     if (params.parseMode) {
       form.append('parse_mode', params.parseMode);
     }
-    if (params.replyMarkup) {
-      form.append('reply_markup', JSON.stringify(params.replyMarkup));
+    if (params.replyToMessageId) {
+      form.append('reply_to_message_id', String(params.replyToMessageId));
+      form.append('allow_sending_without_reply', 'true');
+    }
+    if (safeReplyMarkup) {
+      form.append('reply_markup', JSON.stringify(safeReplyMarkup));
     }
 
     const res = await callTelegramMultipartApi<Record<string, unknown>>(method, form);
@@ -545,17 +892,31 @@ export async function sendTelegramMediaMessage(params: {
     chat_id: params.chatId,
     [params.mediaType]: params.mediaRef,
   };
-  if (params.caption) {
-    payload.caption = params.caption;
+  if (safeCaption) {
+    payload.caption = safeCaption;
   }
   if (params.parseMode) {
     payload.parse_mode = params.parseMode;
   }
-  if (params.replyMarkup) {
-    payload.reply_markup = params.replyMarkup;
+  if (params.replyToMessageId) {
+    payload.reply_to_message_id = params.replyToMessageId;
+    payload.allow_sending_without_reply = true;
+  }
+  if (safeReplyMarkup) {
+    payload.reply_markup = safeReplyMarkup;
   }
 
-  const res = await callTelegramApi<Record<string, unknown>>(method, payload);
+  let res = await callTelegramApi<Record<string, unknown>>(method, payload);
+  if (
+    !res.ok &&
+    params.caption &&
+    containsCustomEmojiHtml(params.caption) &&
+    isTelegramCustomEmojiError(res.error_code, res.description)
+  ) {
+    notifyCustomEmojiFallback(res.description || `Telegram ${method} rejected custom_emoji caption`);
+    payload.caption = stripCustomEmojiHtmlToFallback(params.caption);
+    res = await callTelegramApi<Record<string, unknown>>(method, payload);
+  }
   if (!res.ok || !res.result || typeof res.result.message_id !== 'number') {
     return {
       ok: false,
@@ -601,6 +962,9 @@ export async function deleteTelegramMessage(params: {
   chatId: number | string;
   messageId: number;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (getActiveBotContext()?.dryRunCapture) {
+    return { ok: true };
+  }
   const res = await callTelegramApi<boolean>('deleteMessage', {
     chat_id: params.chatId,
     message_id: params.messageId,
@@ -695,9 +1059,16 @@ export async function restrictTelegramChatMember(params: {
   permissions: TelegramChatPermissionsPayload;
   untilDateUnix?: number;
 }): Promise<{ ok: true } | { ok: false; error: string; errorCode?: number }> {
+  const valid = validateTelegramParticipantTarget(params.chatId, params.userId);
+  if (!valid.ok) {
+    return { ok: false, error: valid.error, errorCode: 400 };
+  }
+  if (getActiveBotContext()?.dryRunCapture) {
+    return { ok: true };
+  }
   const payload: Record<string, unknown> = {
     chat_id: params.chatId,
-    user_id: Number(params.userId),
+    user_id: valid.numericUserId,
     permissions: params.permissions,
   };
   if (params.untilDateUnix && params.untilDateUnix > 0) {
@@ -739,9 +1110,13 @@ export async function getTelegramChatMember(
   | { ok: true; member: TelegramChatMember }
   | { ok: false; error: string; errorCode?: number }
 > {
+  const valid = validateTelegramParticipantTarget(chatId, userId);
+  if (!valid.ok) {
+    return { ok: false, error: valid.error, errorCode: 400 };
+  }
   const res = await callTelegramApi<TelegramChatMember>('getChatMember', {
     chat_id: chatId,
-    user_id: Number(userId),
+    user_id: valid.numericUserId,
   });
   if (!res.ok || !res.result) {
     return {
@@ -759,9 +1134,13 @@ export async function banTelegramChatMember(params: {
   untilDateUnix?: number;
   revokeMessages?: boolean;
 }): Promise<{ ok: true } | { ok: false; error: string; errorCode?: number }> {
+  const valid = validateTelegramParticipantTarget(params.chatId, params.userId);
+  if (!valid.ok) {
+    return { ok: false, error: valid.error, errorCode: 400 };
+  }
   const payload: Record<string, unknown> = {
     chat_id: params.chatId,
-    user_id: Number(params.userId),
+    user_id: valid.numericUserId,
   };
   if (params.untilDateUnix && params.untilDateUnix > 0) {
     payload.until_date = params.untilDateUnix;
@@ -785,9 +1164,13 @@ export async function unbanTelegramChatMember(params: {
   userId: number | string;
   onlyIfBanned?: boolean;
 }): Promise<{ ok: true } | { ok: false; error: string; errorCode?: number }> {
+  const valid = validateTelegramParticipantTarget(params.chatId, params.userId);
+  if (!valid.ok) {
+    return { ok: false, error: valid.error, errorCode: 400 };
+  }
   const res = await callTelegramApi<boolean>('unbanChatMember', {
     chat_id: params.chatId,
-    user_id: Number(params.userId),
+    user_id: valid.numericUserId,
     only_if_banned: params.onlyIfBanned ?? true,
   });
   if (!res.ok) {
@@ -806,6 +1189,10 @@ export async function promoteTelegramChatMember(params: {
   promote: boolean;
   fullRights?: boolean;
 }): Promise<{ ok: true } | { ok: false; error: string; errorCode?: number }> {
+  const valid = validateTelegramParticipantTarget(params.chatId, params.userId);
+  if (!valid.ok) {
+    return { ok: false, error: valid.error, errorCode: 400 };
+  }
   const rights = params.promote
     ? {
         can_manage_chat: true,
@@ -829,7 +1216,7 @@ export async function promoteTelegramChatMember(params: {
       };
   const res = await callTelegramApi<boolean>('promoteChatMember', {
     chat_id: params.chatId,
-    user_id: Number(params.userId),
+    user_id: valid.numericUserId,
     ...rights,
   });
   if (!res.ok) {
@@ -885,6 +1272,9 @@ export async function deleteTelegramMessagesBatch(params: {
   if (uniqueIds.length === 0) {
     return { ok: true, deletedCount: 0 };
   }
+  if (getActiveBotContext()?.dryRunCapture) {
+    return { ok: true, deletedCount: uniqueIds.length };
+  }
   const batchRes = await callTelegramApi<boolean>('deleteMessages', {
     chat_id: params.chatId,
     message_ids: uniqueIds,
@@ -914,37 +1304,218 @@ export async function answerTelegramCallbackQuery(
   text?: string,
   showAlert = false
 ): Promise<boolean> {
-  const res = await callTelegramApi<boolean>('answerCallbackQuery', {
-    callback_query_id: callbackQueryId,
-    text,
-    show_alert: showAlert,
-  });
-  return Boolean(res.ok);
+  if (!callbackQueryId) return false;
+  if (getActiveBotContext()?.dryRunCapture) {
+    return true;
+  }
+  const safeText =
+    typeof text === 'string' && text.length > 0
+      ? text.length > 200
+        ? `${text.slice(0, 197)}...`
+        : text
+      : undefined;
+  try {
+    const res = await callTelegramApi<boolean>('answerCallbackQuery', {
+      callback_query_id: callbackQueryId,
+      ...(safeText !== undefined ? { text: safeText } : {}),
+      show_alert: showAlert,
+    });
+    return Boolean(res.ok);
+  } catch {
+    return false;
+  }
+}
+
+export interface TelegramInlineQueryResultArticle {
+  type: 'article';
+  id: string;
+  title: string;
+  description?: string;
+  input_message_content: {
+    message_text: string;
+    parse_mode?: 'HTML';
+    disable_web_page_preview?: boolean;
+  };
+  reply_markup?: Record<string, unknown>;
+}
+
+export async function answerTelegramInlineQuery(params: {
+  inlineQueryId: string;
+  results: TelegramInlineQueryResultArticle[];
+  cacheTime?: number;
+  isPersonal?: boolean;
+  switchPmText?: string;
+  switchPmParameter?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (getActiveBotContext()?.dryRunCapture) {
+    return { ok: true };
+  }
+  const sanitizedResults = params.results.map((r) => ({
+    ...r,
+    ...(r.reply_markup ? { reply_markup: sanitizeTelegramReplyMarkup(r.reply_markup) } : {}),
+  }));
+  const payload: Record<string, unknown> = {
+    inline_query_id: params.inlineQueryId,
+    results: sanitizedResults,
+    cache_time: typeof params.cacheTime === 'number' ? params.cacheTime : 0,
+    is_personal: params.isPersonal ?? true,
+  };
+  if (params.switchPmText) {
+    payload.button = {
+      text: params.switchPmText,
+      start_parameter: params.switchPmParameter || 'whisper_help',
+    };
+  }
+  const res = await callTelegramApi<boolean>('answerInlineQuery', payload);
+  return {
+    ok: Boolean(res.ok),
+    ...(res.ok ? {} : { error: res.description || 'answerInlineQuery failed.' }),
+  };
 }
 
 export async function editTelegramMessageText(params: {
-  chatId: number | string;
-  messageId: number;
+  chatId?: number | string;
+  messageId?: number;
+  inlineMessageId?: string;
   text: string;
   parseMode?: 'HTML';
   replyMarkup?: Record<string, unknown>;
 }): Promise<boolean> {
+  const activeCtx = getActiveBotContext();
   let textToSend = params.text;
-  if (params.parseMode === 'HTML' && textToSend && !textToSend.trim().startsWith('<blockquote>')) {
-    textToSend = `<blockquote>${textToSend}</blockquote>`;
+  if (params.parseMode === 'HTML' && textToSend) {
+    textToSend = enforceTelegramHtmlLimit(wrapLegacyReplyInKawaiiFrame(textToSend));
+  }
+  const safeReplyMarkup = sanitizeTelegramReplyMarkup(params.replyMarkup);
+
+  if (activeCtx?.dryRunCapture) {
+    if (params.chatId !== undefined) {
+      activeCtx.dryRunCapture.messages.push({ chatId: params.chatId, text: textToSend });
+    }
+    return true;
   }
 
   const payload: Record<string, unknown> = {
-    chat_id: params.chatId,
-    message_id: params.messageId,
     text: textToSend,
     disable_web_page_preview: true,
   };
+  if (params.inlineMessageId) {
+    payload.inline_message_id = params.inlineMessageId;
+  } else {
+    payload.chat_id = params.chatId;
+    payload.message_id = params.messageId;
+  }
   if (params.parseMode) payload.parse_mode = params.parseMode;
-  if (params.replyMarkup) payload.reply_markup = params.replyMarkup;
-  const res = await callTelegramApi<Record<string, unknown>>('editMessageText', payload);
+  if (safeReplyMarkup) payload.reply_markup = safeReplyMarkup;
+  let res = await callTelegramApi<Record<string, unknown> | boolean>('editMessageText', payload);
+  if (
+    !res.ok &&
+    containsCustomEmojiHtml(textToSend) &&
+    isTelegramCustomEmojiError(res.error_code, res.description)
+  ) {
+    notifyCustomEmojiFallback(res.description || 'Telegram editMessageText rejected custom_emoji HTML');
+    textToSend = stripCustomEmojiHtmlToFallback(textToSend);
+    payload.text = textToSend;
+    res = await callTelegramApi<Record<string, unknown> | boolean>('editMessageText', payload);
+  }
+  if (
+    !res.ok &&
+    params.parseMode === 'HTML' &&
+    isTelegramEntityParseError(res.error_code, res.description)
+  ) {
+    const plainPayload: Record<string, unknown> = {
+      ...payload,
+      text: textToSend
+        .replace(/<\/?[^>]+>/g, '')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&')
+        .slice(0, 4000),
+    };
+    delete plainPayload.parse_mode;
+    res = await callTelegramApi<Record<string, unknown> | boolean>('editMessageText', plainPayload);
+  }
+  if (!res.ok && payload.reply_markup && isTelegramReplyMarkupError(res.error_code, res.description)) {
+    console.warn(`[Telegram editMessageText] Retrying without rejected reply_markup: ${res.description}`);
+    const noMarkupPayload = { ...payload };
+    delete noMarkupPayload.reply_markup;
+    res = await callTelegramApi<Record<string, unknown> | boolean>('editMessageText', noMarkupPayload);
+  }
   if (!res.ok && res.description && /message is not modified/i.test(res.description)) {
     return true;
+  }
+  // If the original message is a photo (e.g., /start welcome banner), Telegram rejects editMessageText
+  // with "Bad Request: there is no text in the message to edit". Seamlessly edit caption if <= 1024 chars
+  // or send the full rich HTML panel cleanly as a follow-up message.
+  if (
+    !res.ok &&
+    !params.inlineMessageId &&
+    params.chatId !== undefined &&
+    res.description &&
+    /there is no text in the message to edit|message can't be edited/i.test(res.description)
+  ) {
+    let captionCandidate =
+      params.parseMode === 'HTML'
+        ? enforceTelegramHtmlLimit(textToSend, 1020)
+        : textToSend;
+    if (captionCandidate.length <= 1024 && textToSend.length <= 1024) {
+      const capPayload: Record<string, unknown> = {
+        chat_id: params.chatId,
+        message_id: params.messageId,
+        caption: captionCandidate,
+      };
+      if (params.parseMode) capPayload.parse_mode = params.parseMode;
+      if (safeReplyMarkup) capPayload.reply_markup = safeReplyMarkup;
+      let capRes = await callTelegramApi<Record<string, unknown> | boolean>(
+        'editMessageCaption',
+        capPayload
+      );
+      if (
+        !capRes.ok &&
+        containsCustomEmojiHtml(captionCandidate) &&
+        isTelegramCustomEmojiError(capRes.error_code, capRes.description)
+      ) {
+        captionCandidate = stripCustomEmojiHtmlToFallback(captionCandidate);
+        capPayload.caption = captionCandidate;
+        capRes = await callTelegramApi<Record<string, unknown> | boolean>(
+          'editMessageCaption',
+          capPayload
+        );
+      }
+      if (
+        !capRes.ok &&
+        params.parseMode === 'HTML' &&
+        isTelegramEntityParseError(capRes.error_code, capRes.description)
+      ) {
+        const plainCapPayload: Record<string, unknown> = {
+          ...capPayload,
+          caption: captionCandidate
+            .replace(/<\/?[^>]+>/g, '')
+            .replace(/&lt;/g, '<')
+            .replace(/&gt;/g, '>')
+            .replace(/&amp;/g, '&')
+            .slice(0, 1020),
+        };
+        delete plainCapPayload.parse_mode;
+        capRes = await callTelegramApi<Record<string, unknown> | boolean>(
+          'editMessageCaption',
+          plainCapPayload
+        );
+      }
+      if (capRes.ok || (capRes.description && /message is not modified/i.test(capRes.description))) {
+        return true;
+      }
+    }
+    const fallbackSent = await sendTelegramMessage({
+      chatId: params.chatId,
+      text: textToSend,
+      parseMode: params.parseMode,
+      replyMarkup: safeReplyMarkup,
+    });
+    return fallbackSent.ok;
+  }
+  if (!res.ok) {
+    console.warn(`[Telegram editMessageText Failed] chat_id=${params.chatId ?? params.inlineMessageId} error=${res.description}`);
   }
   return Boolean(res.ok);
 }
@@ -958,6 +1529,14 @@ export async function sendTelegramDocumentBuffer(params: {
   parseMode?: 'HTML';
   replyToMessageId?: number;
 }): Promise<{ ok: true; messageId: number } | { ok: false; error: string; errorCode?: number }> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    activeCtx.dryRunCapture.messages.push({
+      chatId: params.chatId,
+      text: `[DOCUMENT: ${params.filename}] ${params.caption || ''}`.trim(),
+    });
+    return { ok: true, messageId: 0 };
+  }
   const bytes =
     typeof params.content === 'string'
       ? new TextEncoder().encode(params.content)
@@ -988,9 +1567,26 @@ export async function isTelegramChatAdministrator(
   chatId: number | string,
   userId: number | string
 ): Promise<{ isAdmin: boolean; status: string; error?: string; chatInaccessible?: boolean }> {
+  const valid = validateTelegramParticipantTarget(chatId, userId);
+  if (!valid.ok) {
+    return {
+      isAdmin: false,
+      status: 'unknown',
+      error: valid.error,
+      chatInaccessible: false,
+    };
+  }
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    const status = activeCtx.dryRunCapture.simulatedMemberStatus || 'member';
+    return {
+      isAdmin: status === 'creator' || status === 'administrator',
+      status,
+    };
+  }
   const res = await callTelegramApi<TelegramChatMember>('getChatMember', {
     chat_id: chatId,
-    user_id: Number(userId),
+    user_id: valid.numericUserId,
   });
   if (!res.ok || !res.result) {
     const desc = res.description || 'Unable to verify group administrator status.';
@@ -1188,6 +1784,7 @@ export async function getIntegrationStatus(forceRefresh = false): Promise<Integr
     firstName: meRes.result.first_name,
     canJoinGroups: Boolean(meRes.result.can_join_groups),
     canReadAllGroupMessages: Boolean(meRes.result.can_read_all_group_messages),
+    supportsInlineQueries: Boolean(meRes.result.supports_inline_queries),
   };
 
   const webhookUrl = webhookRes.ok && webhookRes.result ? webhookRes.result.url || '' : '';
@@ -1363,6 +1960,16 @@ export async function verifyAndFetchTelegramGroup(chatIdentifier: string): Promi
   };
 }
 
+export async function getTelegramChatMemberCount(
+  chatId: string | number
+): Promise<{ ok: true; count: number } | { ok: false; error: string }> {
+  const res = await callTelegramApi<number>('getChatMemberCount', { chat_id: chatId });
+  if (!res.ok || typeof res.result !== 'number') {
+    return { ok: false, error: res.description || 'Unable to fetch member count from Telegram API.' };
+  }
+  return { ok: true, count: res.result };
+}
+
 export async function fetchPendingTelegramUpdates(offset?: number): Promise<
   | { ok: true; updates: Array<Record<string, unknown>> }
   | {
@@ -1409,9 +2016,13 @@ export async function fetchPendingTelegramUpdates(offset?: number): Promise<
       'message',
       'edited_message',
       'callback_query',
+      'inline_query',
+      'chosen_inline_result',
       'pre_checkout_query',
+      'poll_answer',
       'chat_member',
       'my_chat_member',
+      'chat_join_request',
     ],
   };
   if (typeof offset === 'number' && Number.isInteger(offset) && offset > 0) {
@@ -1465,15 +2076,27 @@ export function isPublicHttpsUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return false;
-    const host = parsed.hostname.toLowerCase();
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     if (
+      !host ||
       host === 'localhost' ||
+      host === '0.0.0.0' ||
       host === '127.0.0.1' ||
       host === '::1' ||
+      host === '::' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
       host.startsWith('10.') ||
+      host.startsWith('127.') ||
       host.startsWith('192.168.') ||
       host.startsWith('169.254.') ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+      host.startsWith('fe80:') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      /^::ffff:(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^\d+$/.test(host)
     ) {
       return false;
     }
@@ -1566,9 +2189,13 @@ export async function registerTelegramWebhook(customUrl?: string): Promise<{
       'message',
       'edited_message',
       'callback_query',
+      'inline_query',
+      'chosen_inline_result',
       'pre_checkout_query',
+      'poll_answer',
       'chat_member',
       'my_chat_member',
+      'chat_join_request',
     ],
     drop_pending_updates: false,
   });
@@ -1885,13 +2512,25 @@ export async function sendTelegramChatAction(params: {
 export interface TelegramStickerObject {
   file_id: string;
   file_unique_id: string;
-  type?: string;
+  type?: 'regular' | 'mask' | 'custom_emoji' | string;
   width?: number;
   height?: number;
   is_animated?: boolean;
   is_video?: boolean;
   emoji?: string;
   set_name?: string;
+  custom_emoji_id?: string;
+}
+
+export interface TelegramCustomEmojiSticker extends TelegramStickerObject {
+  custom_emoji_id?: string;
+}
+
+export interface TelegramFileInfo {
+  file_id: string;
+  file_unique_id: string;
+  file_size?: number;
+  file_path?: string;
 }
 
 export interface TelegramStickerSet {
@@ -1899,6 +2538,65 @@ export interface TelegramStickerSet {
   title: string;
   sticker_type: string;
   stickers: TelegramStickerObject[];
+}
+
+export async function getCustomEmojiStickers(
+  customEmojiIds: string[]
+): Promise<
+  | { ok: true; stickers: TelegramCustomEmojiSticker[] }
+  | { ok: false; error: string; errorCode?: number }
+> {
+  const cleanIds = Array.from(
+    new Set(
+      customEmojiIds
+        .map((id) => String(id || '').trim())
+        .filter((id) => /^\d{5,32}$/.test(id))
+    )
+  ).slice(0, 200);
+
+  if (cleanIds.length === 0) {
+    return {
+      ok: false,
+      error: 'No valid numeric Telegram custom_emoji_id values provided.',
+      errorCode: 400,
+    };
+  }
+
+  const res = await callTelegramApi<TelegramCustomEmojiSticker[]>('getCustomEmojiStickers', {
+    custom_emoji_ids: cleanIds,
+  });
+
+  if (!res.ok || !Array.isArray(res.result)) {
+    return {
+      ok: false,
+      error: res.description || 'Telegram getCustomEmojiStickers failed.',
+      errorCode: res.error_code,
+    };
+  }
+
+  return { ok: true, stickers: res.result };
+}
+
+export async function verifyTelegramFileId(
+  fileId: string
+): Promise<
+  | { ok: true; file: TelegramFileInfo }
+  | { ok: false; error: string; errorCode?: number }
+> {
+  const cleanId = String(fileId || '').trim();
+  if (!cleanId || cleanId.length < 8 || cleanId.length > 256) {
+    return { ok: false, error: 'Invalid Telegram file_id format.', errorCode: 400 };
+  }
+
+  const res = await callTelegramApi<TelegramFileInfo>('getFile', { file_id: cleanId });
+  if (!res.ok || !res.result?.file_id) {
+    return {
+      ok: false,
+      error: res.description || 'Telegram getFile verification failed.',
+      errorCode: res.error_code,
+    };
+  }
+  return { ok: true, file: res.result };
 }
 
 export async function downloadTelegramFileBuffer(
@@ -1943,6 +2641,44 @@ export async function downloadTelegramFileBuffer(
   }
 }
 
+export async function getTelegramUserProfilePhotoBuffer(
+  telegramUserId: number | string
+): Promise<{ ok: true; buffer: Buffer; mimeType: string } | { ok: false; error: string }> {
+  const numericUserId = Number(telegramUserId);
+  if (!Number.isSafeInteger(numericUserId) || numericUserId <= 0) {
+    return { ok: false, error: 'Invalid Telegram user ID.' };
+  }
+  const photos = await callTelegramApi<{
+    total_count: number;
+    photos: Array<Array<{ file_id: string; width: number; height: number }>>;
+  }>('getUserProfilePhotos', {
+    user_id: numericUserId,
+    limit: 1,
+  });
+  if (!photos.ok || !photos.result || !Array.isArray(photos.result.photos) || photos.result.photos.length === 0) {
+    return {
+      ok: false,
+      error: photos.description || 'Profile photo is not accessible or not set.',
+    };
+  }
+  const sizes = photos.result.photos[0];
+  if (!Array.isArray(sizes) || sizes.length === 0) {
+    return { ok: false, error: 'No profile photo resolution returned by Telegram.' };
+  }
+  const best = sizes[Math.min(1, sizes.length - 1)] || sizes[0];
+  const dl = await downloadTelegramFileBuffer(best.file_id, 4 * 1024 * 1024);
+  if (!dl.ok) {
+    return { ok: false, error: dl.error };
+  }
+  const lower = dl.filePath.toLowerCase();
+  const mimeType = lower.endsWith('.png')
+    ? 'image/png'
+    : lower.endsWith('.webp')
+      ? 'image/webp'
+      : 'image/jpeg';
+  return { ok: true, buffer: dl.buffer, mimeType };
+}
+
 export async function sendTelegramAudio(params: {
   chatId: number | string;
   audioUrlOrFileId?: string;
@@ -1958,8 +2694,15 @@ export async function sendTelegramAudio(params: {
 }): Promise<{ ok: true; messageId: number; fileId?: string } | { ok: false; error: string }> {
   const activeCtx = getActiveBotContext();
   if (activeCtx?.dryRunCapture) {
+    activeCtx.dryRunCapture.messages.push({
+      chatId: params.chatId,
+      text: `[AUDIO] ${params.title || 'Track'} - ${params.performer || 'Unknown'}${params.caption ? `\n${params.caption}` : ''}`,
+    });
     return { ok: true, messageId: 0 };
   }
+
+  const safeReplyMarkup = sanitizeTelegramReplyMarkup(params.replyMarkup);
+  const safeCaption = params.caption ? enforceTelegramHtmlLimit(params.caption, 1020) : undefined;
 
   if (params.audioBuffer) {
     const fd = new FormData();
@@ -1968,15 +2711,18 @@ export async function sendTelegramAudio(params: {
       type: params.mimeType || 'audio/mpeg',
     });
     fd.append('audio', blob, params.filename || 'track.mp3');
-    if (params.caption) {
-      fd.append('caption', params.caption.slice(0, 1024));
+    if (safeCaption) {
+      fd.append('caption', safeCaption);
       fd.append('parse_mode', 'HTML');
     }
     if (params.title) fd.append('title', params.title.slice(0, 64));
     if (params.performer) fd.append('performer', params.performer.slice(0, 64));
     if (params.duration && params.duration > 0) fd.append('duration', String(params.duration));
-    if (params.replyToMessageId) fd.append('reply_to_message_id', String(params.replyToMessageId));
-    if (params.replyMarkup) fd.append('reply_markup', JSON.stringify(params.replyMarkup));
+    if (params.replyToMessageId) {
+      fd.append('reply_to_message_id', String(params.replyToMessageId));
+      fd.append('allow_sending_without_reply', 'true');
+    }
+    if (safeReplyMarkup) fd.append('reply_markup', JSON.stringify(safeReplyMarkup));
 
     const res = await callTelegramMultipartApi<{
       message_id: number;
@@ -1996,19 +2742,61 @@ export async function sendTelegramAudio(params: {
     {
       chat_id: params.chatId,
       audio: params.audioUrlOrFileId,
-      caption: params.caption ? params.caption.slice(0, 1024) : undefined,
-      parse_mode: params.caption ? 'HTML' : undefined,
+      caption: safeCaption,
+      parse_mode: safeCaption ? 'HTML' : undefined,
       title: params.title?.slice(0, 64),
       performer: params.performer?.slice(0, 64),
       duration: params.duration && params.duration > 0 ? params.duration : undefined,
       reply_to_message_id: params.replyToMessageId,
-      reply_markup: params.replyMarkup,
+      allow_sending_without_reply: params.replyToMessageId ? true : undefined,
+      reply_markup: safeReplyMarkup,
     }
   );
-  if (!res.ok || !res.result) {
-    return { ok: false, error: res.description || 'sendAudio failed.' };
+  if (res.ok && res.result) {
+    return { ok: true, messageId: res.result.message_id, fileId: res.result.audio?.file_id };
   }
-  return { ok: true, messageId: res.result.message_id, fileId: res.result.audio?.file_id };
+
+  // Fallback: if Telegram failed to fetch a public HTTPS audio URL directly, stream it server-side (<= 12 MB) and upload via multipart
+  if (
+    /^https:\/\//i.test(params.audioUrlOrFileId) &&
+    isPublicHttpsUrl(params.audioUrlOrFileId) &&
+    res.error_code === 400
+  ) {
+    try {
+      const dlCtrl = new AbortController();
+      const dlTimer = setTimeout(() => dlCtrl.abort(), 12_000);
+      try {
+        const audioResp = await fetch(params.audioUrlOrFileId, {
+          redirect: 'manual',
+          signal: dlCtrl.signal,
+        });
+        if (audioResp.ok) {
+          const contentLen = Number(audioResp.headers.get('content-length') || 0);
+          const contentType = (audioResp.headers.get('content-type') || 'audio/mp4').split(';')[0].trim();
+          if (contentLen <= 12 * 1024 * 1024 && /^(audio\/|application\/octet-stream)/i.test(contentType)) {
+            const arr = await audioResp.arrayBuffer();
+            if (arr.byteLength > 0 && arr.byteLength <= 12 * 1024 * 1024) {
+              const ext = contentType.includes('mpeg') || contentType.includes('mp3') ? 'mp3' : 'm4a';
+              const safeBase = (params.title || 'track').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 36) || 'track';
+              return await sendTelegramAudio({
+                ...params,
+                audioUrlOrFileId: undefined,
+                audioBuffer: Buffer.from(arr),
+                filename: `${safeBase}.${ext}`,
+                mimeType: contentType === 'application/octet-stream' ? 'audio/mp4' : contentType,
+              });
+            }
+          }
+        }
+      } finally {
+        clearTimeout(dlTimer);
+      }
+    } catch {
+      // Fall through to original error
+    }
+  }
+
+  return { ok: false, error: res.description || 'sendAudio failed.' };
 }
 
 export async function sendTelegramVideo(params: {
@@ -2027,6 +2815,9 @@ export async function sendTelegramVideo(params: {
     return { ok: true, messageId: 0 };
   }
 
+  const safeReplyMarkup = sanitizeTelegramReplyMarkup(params.replyMarkup);
+  const safeCaption = params.caption ? enforceTelegramHtmlLimit(params.caption, 1020) : undefined;
+
   if (params.videoBuffer) {
     const fd = new FormData();
     fd.append('chat_id', String(params.chatId));
@@ -2035,13 +2826,13 @@ export async function sendTelegramVideo(params: {
     });
     fd.append('video', blob, params.filename || 'video.mp4');
     fd.append('supports_streaming', 'true');
-    if (params.caption) {
-      fd.append('caption', params.caption.slice(0, 1024));
+    if (safeCaption) {
+      fd.append('caption', safeCaption);
       fd.append('parse_mode', 'HTML');
     }
     if (params.duration && params.duration > 0) fd.append('duration', String(params.duration));
     if (params.replyToMessageId) fd.append('reply_to_message_id', String(params.replyToMessageId));
-    if (params.replyMarkup) fd.append('reply_markup', JSON.stringify(params.replyMarkup));
+    if (safeReplyMarkup) fd.append('reply_markup', JSON.stringify(safeReplyMarkup));
 
     const res = await callTelegramMultipartApi<{
       message_id: number;
@@ -2062,11 +2853,11 @@ export async function sendTelegramVideo(params: {
       chat_id: params.chatId,
       video: params.videoUrlOrFileId,
       supports_streaming: true,
-      caption: params.caption ? params.caption.slice(0, 1024) : undefined,
-      parse_mode: params.caption ? 'HTML' : undefined,
+      caption: safeCaption,
+      parse_mode: safeCaption ? 'HTML' : undefined,
       duration: params.duration && params.duration > 0 ? params.duration : undefined,
       reply_to_message_id: params.replyToMessageId,
-      reply_markup: params.replyMarkup,
+      reply_markup: safeReplyMarkup,
     }
   );
   if (!res.ok || !res.result) {
@@ -2259,44 +3050,80 @@ export async function sendTelegramPhoto(params: {
 }): Promise<{ ok: true; messageId: number; fileId?: string } | { ok: false; error: string }> {
   const activeCtx = getActiveBotContext();
   if (activeCtx?.dryRunCapture) {
-    return { ok: true, messageId: 0 };
+    activeCtx.dryRunCapture.messages.push({
+      chatId: params.chatId,
+      text: `[PHOTO_BUFFER] ${params.caption || params.filename || 'photo'}`,
+    });
+    return { ok: true, messageId: 0, fileId: `dry_photo_${Date.now()}` };
   }
   const token = getBotToken();
   if (!token) return { ok: false, error: 'TELEGRAM_BOT_TOKEN is not configured.' };
 
-  const fd = new FormData();
-  fd.append('chat_id', String(params.chatId));
-  const blob = new Blob([new Uint8Array(params.photoBuffer)], {
-    type: params.mimeType || 'image/png',
-  });
-  fd.append('photo', blob, params.filename || 'picwork_output.png');
-  if (params.caption) {
-    fd.append('caption', params.caption.slice(0, 1024));
-    fd.append('parse_mode', 'HTML');
-  }
-  if (params.replyToMessageId) {
-    fd.append('reply_to_message_id', String(params.replyToMessageId));
-  }
-  if (params.replyMarkup) {
-    fd.append('reply_markup', JSON.stringify(params.replyMarkup));
-  }
+  const safeReplyMarkup = sanitizeTelegramReplyMarkup(params.replyMarkup);
+  const buildPhotoForm = (captionText?: string, useHtml = true): FormData => {
+    const fd = new FormData();
+    fd.append('chat_id', String(params.chatId));
+    const blob = new Blob([new Uint8Array(params.photoBuffer)], {
+      type: params.mimeType || 'image/png',
+    });
+    fd.append('photo', blob, params.filename || 'picwork_output.png');
+    if (captionText) {
+      fd.append(
+        'caption',
+        useHtml ? enforceTelegramHtmlLimit(captionText, 1020) : captionText.slice(0, 1020)
+      );
+      if (useHtml) fd.append('parse_mode', 'HTML');
+    }
+    if (params.replyToMessageId) {
+      fd.append('reply_to_message_id', String(params.replyToMessageId));
+      fd.append('allow_sending_without_reply', 'true');
+    }
+    if (safeReplyMarkup) {
+      fd.append('reply_markup', JSON.stringify(safeReplyMarkup));
+    }
+    return fd;
+  };
 
   try {
-    const resp = await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendPhoto`, {
-      method: 'POST',
-      body: fd,
-    });
-    const data = (await resp.json()) as TelegramApiResponse<{
+    let captionToSend = params.caption;
+    let res = await callTelegramMultipartApi<{
       message_id: number;
       photo?: Array<{ file_id: string }>;
-    }>;
-    if (!data.ok || !data.result) {
-      return { ok: false, error: data.description || 'sendPhoto upload failed.' };
+    }>('sendPhoto', buildPhotoForm(captionToSend, true));
+
+    if (
+      !res.ok &&
+      captionToSend &&
+      containsCustomEmojiHtml(captionToSend) &&
+      isTelegramCustomEmojiError(res.error_code, res.description)
+    ) {
+      notifyCustomEmojiFallback(res.description || 'Telegram sendPhoto rejected custom_emoji caption');
+      captionToSend = stripCustomEmojiHtmlToFallback(captionToSend);
+      res = await callTelegramMultipartApi<{
+        message_id: number;
+        photo?: Array<{ file_id: string }>;
+      }>('sendPhoto', buildPhotoForm(captionToSend, true));
     }
-    const photos = data.result.photo || [];
+
+    if (!res.ok && captionToSend && isTelegramEntityParseError(res.error_code, res.description)) {
+      const plainCap = captionToSend
+        .replace(/<\/?[^>]+>/g, '')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&');
+      res = await callTelegramMultipartApi<{
+        message_id: number;
+        photo?: Array<{ file_id: string }>;
+      }>('sendPhoto', buildPhotoForm(plainCap, false));
+    }
+
+    if (!res.ok || !res.result) {
+      return { ok: false, error: res.description || 'sendPhoto upload failed.' };
+    }
+    const photos = res.result.photo || [];
     return {
       ok: true,
-      messageId: data.result.message_id,
+      messageId: res.result.message_id,
       fileId: photos[photos.length - 1]?.file_id,
     };
   } catch (err) {
@@ -2304,23 +3131,167 @@ export async function sendTelegramPhoto(params: {
   }
 }
 
-export async function sendTelegramSticker(params: {
+export async function editTelegramMessageMedia(params: {
   chatId: number | string;
-  stickerBuffer: Buffer;
-  filename?: string;
-  emoji?: string;
-  replyToMessageId?: number;
-}): Promise<{ ok: true; messageId: number; fileId?: string } | { ok: false; error: string }> {
+  messageId: number;
+  mediaUrlOrFileId: string;
+  caption?: string;
+  replyMarkup?: Record<string, unknown>;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
   const activeCtx = getActiveBotContext();
   if (activeCtx?.dryRunCapture) {
-    return { ok: true, messageId: 0 };
+    activeCtx.dryRunCapture.messages.push({
+      chatId: params.chatId,
+      text: `[EDIT_MEDIA:${params.messageId}] ${params.caption || params.mediaUrlOrFileId}`,
+    });
+    return { ok: true };
   }
-  const token = getBotToken();
-  if (!token) return { ok: false, error: 'TELEGRAM_BOT_TOKEN is not configured.' };
+
+  const safeReplyMarkup = sanitizeTelegramReplyMarkup(params.replyMarkup);
+  let captionToSend = params.caption ? enforceTelegramHtmlLimit(params.caption, 1020) : undefined;
+  const buildPayload = (cap?: string): Record<string, unknown> => ({
+    chat_id: params.chatId,
+    message_id: params.messageId,
+    media: {
+      type: 'photo',
+      media: params.mediaUrlOrFileId,
+      ...(cap ? { caption: cap, parse_mode: 'HTML' } : {}),
+    },
+    ...(safeReplyMarkup ? { reply_markup: safeReplyMarkup } : {}),
+  });
+
+  let res = await callTelegramApi<Record<string, unknown>>('editMessageMedia', buildPayload(captionToSend));
+  if (
+    !res.ok &&
+    captionToSend &&
+    containsCustomEmojiHtml(captionToSend) &&
+    isTelegramCustomEmojiError(res.error_code, res.description)
+  ) {
+    notifyCustomEmojiFallback(res.description || 'Telegram editMessageMedia rejected custom_emoji');
+    captionToSend = stripCustomEmojiHtmlToFallback(captionToSend);
+    res = await callTelegramApi<Record<string, unknown>>('editMessageMedia', buildPayload(captionToSend));
+  }
+
+  if (!res.ok) {
+    if ((res.description || '').toLowerCase().includes('message is not modified')) {
+      return { ok: true };
+    }
+    return { ok: false, error: res.description || 'editMessageMedia failed.' };
+  }
+  return { ok: true };
+}
+
+export async function setTelegramChatPhoto(params: {
+  chatId: number | string;
+  photoBuffer: Buffer;
+  filename?: string;
+  mimeType?: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    activeCtx.dryRunCapture.messages.push({
+      chatId: params.chatId,
+      text: `[SET_CHAT_PHOTO] ${params.filename || 'logo.jpg'} (${params.photoBuffer.byteLength} bytes)`,
+    });
+    return { ok: true };
+  }
 
   const fd = new FormData();
   fd.append('chat_id', String(params.chatId));
-  const blob = new Blob([new Uint8Array(params.stickerBuffer)], {
+  const blob = new Blob([new Uint8Array(params.photoBuffer)], {
+    type: params.mimeType || 'image/jpeg',
+  });
+  fd.append('photo', blob, params.filename || 'group_logo.jpg');
+
+  const res = await callTelegramMultipartApi<boolean>('setChatPhoto', fd);
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: res.description || 'Failed to update Telegram group photo (check bot "Change Group Info" admin permission).',
+    };
+  }
+  return { ok: true };
+}
+
+export async function sendTelegramSticker(params: {
+  chatId: number | string;
+  stickerBuffer?: Buffer;
+  stickerUrlOrFileId?: string;
+  filename?: string;
+  emoji?: string;
+  replyToMessageId?: number;
+  replyMarkup?: Record<string, unknown>;
+}): Promise<
+  | {
+      ok: true;
+      messageId: number;
+      fileId?: string;
+      isAnimated?: boolean;
+      isVideo?: boolean;
+      emoji?: string;
+    }
+  | { ok: false; error: string; errorCode?: number; chatInaccessible?: boolean }
+> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    activeCtx.dryRunCapture.messages.push({
+      chatId: params.chatId,
+      text: `[STICKER] ${params.emoji || params.stickerUrlOrFileId || 'buffer'}`,
+    });
+    return { ok: true, messageId: 0, fileId: params.stickerUrlOrFileId };
+  }
+
+  if (!params.stickerBuffer && !params.stickerUrlOrFileId?.trim()) {
+    return { ok: false, error: 'Either stickerUrlOrFileId or stickerBuffer is required.' };
+  }
+
+  type StickerMsgResult = {
+    message_id: number;
+    sticker?: {
+      file_id: string;
+      is_animated?: boolean;
+      is_video?: boolean;
+      emoji?: string;
+    };
+  };
+
+  if (params.stickerUrlOrFileId?.trim()) {
+    const payload: Record<string, unknown> = {
+      chat_id: params.chatId,
+      sticker: params.stickerUrlOrFileId.trim(),
+    };
+    if (params.emoji) payload.emoji = params.emoji;
+    if (params.replyToMessageId) {
+      payload.reply_to_message_id = params.replyToMessageId;
+    }
+    if (params.replyMarkup) {
+      payload.reply_markup = params.replyMarkup;
+    }
+
+    const res = await callTelegramApi<StickerMsgResult>('sendSticker', payload);
+    if (!res.ok || !res.result) {
+      const desc = res.description || 'Telegram sendSticker failed.';
+      return {
+        ok: false,
+        error: desc,
+        errorCode: res.error_code,
+        chatInaccessible: isExpectedTelegramChatInaccessibleError(res.error_code, desc),
+      };
+    }
+
+    return {
+      ok: true,
+      messageId: res.result.message_id,
+      fileId: res.result.sticker?.file_id,
+      isAnimated: res.result.sticker?.is_animated,
+      isVideo: res.result.sticker?.is_video,
+      emoji: res.result.sticker?.emoji,
+    };
+  }
+
+  const fd = new FormData();
+  fd.append('chat_id', String(params.chatId));
+  const blob = new Blob([new Uint8Array(params.stickerBuffer!)], {
     type: 'image/webp',
   });
   fd.append('sticker', blob, params.filename || 'krish_sticker.webp');
@@ -2328,27 +3299,159 @@ export async function sendTelegramSticker(params: {
   if (params.replyToMessageId) {
     fd.append('reply_to_message_id', String(params.replyToMessageId));
   }
+  if (params.replyMarkup) {
+    fd.append('reply_markup', JSON.stringify(params.replyMarkup));
+  }
 
-  try {
-    const resp = await fetch(`${TELEGRAM_API_BASE}/bot${token}/sendSticker`, {
-      method: 'POST',
-      body: fd,
+  const res = await callTelegramMultipartApi<StickerMsgResult>('sendSticker', fd);
+  if (!res.ok || !res.result) {
+    const desc = res.description || 'sendSticker upload failed.';
+    return {
+      ok: false,
+      error: desc,
+      errorCode: res.error_code,
+      chatInaccessible: isExpectedTelegramChatInaccessibleError(res.error_code, desc),
+    };
+  }
+
+  return {
+    ok: true,
+    messageId: res.result.message_id,
+    fileId: res.result.sticker?.file_id,
+    isAnimated: res.result.sticker?.is_animated,
+    isVideo: res.result.sticker?.is_video,
+    emoji: res.result.sticker?.emoji,
+  };
+}
+
+export async function sendTelegramAnimation(params: {
+  chatId: number | string;
+  animationUrlOrFileId?: string;
+  animationBuffer?: Buffer;
+  filename?: string;
+  mimeType?: string;
+  caption?: string;
+  parseMode?: 'HTML';
+  replyToMessageId?: number;
+  replyMarkup?: Record<string, unknown>;
+}): Promise<
+  | { ok: true; messageId: number; fileId?: string }
+  | { ok: false; error: string; errorCode?: number; chatInaccessible?: boolean }
+> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    activeCtx.dryRunCapture.messages.push({
+      chatId: params.chatId,
+      text: `[ANIMATION] ${params.caption || params.animationUrlOrFileId || 'buffer'}`,
     });
-    const data = (await resp.json()) as TelegramApiResponse<{
-      message_id: number;
-      sticker?: { file_id: string };
-    }>;
-    if (!data.ok || !data.result) {
-      return { ok: false, error: data.description || 'sendSticker upload failed.' };
+    return { ok: true, messageId: 0, fileId: params.animationUrlOrFileId };
+  }
+
+  if (!params.animationBuffer && !params.animationUrlOrFileId?.trim()) {
+    return { ok: false, error: 'Either animationUrlOrFileId or animationBuffer is required.' };
+  }
+
+  type AnimationMsgResult = {
+    message_id: number;
+    animation?: { file_id: string };
+    document?: { file_id: string };
+  };
+
+  if (params.animationUrlOrFileId?.trim()) {
+    let captionToSend = params.caption?.slice(0, 1024);
+    const payload: Record<string, unknown> = {
+      chat_id: params.chatId,
+      animation: params.animationUrlOrFileId.trim(),
+    };
+    if (captionToSend) {
+      payload.caption = captionToSend;
+      payload.parse_mode = params.parseMode || 'HTML';
     }
+    if (params.replyToMessageId) {
+      payload.reply_to_message_id = params.replyToMessageId;
+    }
+    if (params.replyMarkup) {
+      payload.reply_markup = params.replyMarkup;
+    }
+
+    let res = await callTelegramApi<AnimationMsgResult>('sendAnimation', payload);
+    if (
+      !res.ok &&
+      captionToSend &&
+      containsCustomEmojiHtml(captionToSend) &&
+      isTelegramCustomEmojiError(res.error_code, res.description)
+    ) {
+      notifyCustomEmojiFallback(res.description || 'Telegram sendAnimation rejected custom_emoji caption');
+      captionToSend = stripCustomEmojiHtmlToFallback(captionToSend);
+      payload.caption = captionToSend;
+      res = await callTelegramApi<AnimationMsgResult>('sendAnimation', payload);
+    }
+
+    if (!res.ok || !res.result) {
+      const desc = res.description || 'Telegram sendAnimation failed.';
+      return {
+        ok: false,
+        error: desc,
+        errorCode: res.error_code,
+        chatInaccessible: isExpectedTelegramChatInaccessibleError(res.error_code, desc),
+      };
+    }
+
     return {
       ok: true,
-      messageId: data.result.message_id,
-      fileId: data.result.sticker?.file_id,
+      messageId: res.result.message_id,
+      fileId: res.result.animation?.file_id || res.result.document?.file_id,
     };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'sendSticker failed.' };
   }
+
+  const buildForm = (captionText?: string): FormData => {
+    const fd = new FormData();
+    fd.append('chat_id', String(params.chatId));
+    const blob = new Blob([new Uint8Array(params.animationBuffer!)], {
+      type: params.mimeType || 'video/mp4',
+    });
+    fd.append('animation', blob, params.filename || 'krish_animation.mp4');
+    if (captionText) {
+      fd.append('caption', captionText.slice(0, 1024));
+      fd.append('parse_mode', params.parseMode || 'HTML');
+    }
+    if (params.replyToMessageId) {
+      fd.append('reply_to_message_id', String(params.replyToMessageId));
+    }
+    if (params.replyMarkup) {
+      fd.append('reply_markup', JSON.stringify(params.replyMarkup));
+    }
+    return fd;
+  };
+
+  let captionToSend = params.caption?.slice(0, 1024);
+  let res = await callTelegramMultipartApi<AnimationMsgResult>('sendAnimation', buildForm(captionToSend));
+  if (
+    !res.ok &&
+    captionToSend &&
+    containsCustomEmojiHtml(captionToSend) &&
+    isTelegramCustomEmojiError(res.error_code, res.description)
+  ) {
+    notifyCustomEmojiFallback(res.description || 'Telegram sendAnimation multipart rejected custom_emoji');
+    captionToSend = stripCustomEmojiHtmlToFallback(captionToSend);
+    res = await callTelegramMultipartApi<AnimationMsgResult>('sendAnimation', buildForm(captionToSend));
+  }
+
+  if (!res.ok || !res.result) {
+    const desc = res.description || 'sendAnimation upload failed.';
+    return {
+      ok: false,
+      error: desc,
+      errorCode: res.error_code,
+      chatInaccessible: isExpectedTelegramChatInaccessibleError(res.error_code, desc),
+    };
+  }
+
+  return {
+    ok: true,
+    messageId: res.result.message_id,
+    fileId: res.result.animation?.file_id || res.result.document?.file_id,
+  };
 }
 
 export async function sendTelegramDocument(params: {
@@ -2361,7 +3464,11 @@ export async function sendTelegramDocument(params: {
 }): Promise<{ ok: true; messageId: number; fileId?: string } | { ok: false; error: string }> {
   const activeCtx = getActiveBotContext();
   if (activeCtx?.dryRunCapture) {
-    return { ok: true, messageId: 0 };
+    activeCtx.dryRunCapture.messages.push({
+      chatId: params.chatId,
+      text: `[DOCUMENT:${params.filename}] ${params.caption || params.mimeType}`,
+    });
+    return { ok: true, messageId: 0, fileId: `dry_doc_${Date.now()}` };
   }
   const token = getBotToken();
   if (!token) return { ok: false, error: 'TELEGRAM_BOT_TOKEN is not configured.' };
@@ -2500,4 +3607,382 @@ export async function sendTelegramDice(params: {
     emoji: res.result.dice?.emoji || params.emoji || '🎲',
   };
 }
+
+export async function createTelegramChatInviteLink(params: {
+  chatId: number | string;
+  name?: string;
+  expireDate?: number;
+  memberLimit?: number;
+  createsJoinRequest?: boolean;
+}): Promise<
+  | { ok: true; inviteLink: TelegramChatInviteLink }
+  | { ok: false; error: string; errorCode?: number }
+> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    return {
+      ok: true,
+      inviteLink: {
+        invite_link: `https://t.me/+dryrun_${Math.abs(Number(params.chatId) || 100)}_${Date.now().toString(36)}`,
+        creator: { id: 9069450524, is_bot: true, first_name: 'KRISH GROUP RANKING PRO' },
+        creates_join_request: Boolean(params.createsJoinRequest),
+        is_primary: false,
+        is_revoked: false,
+        name: params.name,
+        expire_date: params.expireDate,
+        member_limit: params.memberLimit,
+        pending_join_request_count: 0,
+      },
+    };
+  }
+  const payload: Record<string, unknown> = { chat_id: params.chatId };
+  if (params.name && params.name.trim()) {
+    payload.name = params.name.trim().slice(0, 32);
+  }
+  if (typeof params.expireDate === 'number' && params.expireDate > 0) {
+    payload.expire_date = Math.floor(params.expireDate);
+  }
+  if (
+    !params.createsJoinRequest &&
+    typeof params.memberLimit === 'number' &&
+    params.memberLimit >= 1 &&
+    params.memberLimit <= 99999
+  ) {
+    payload.member_limit = Math.floor(params.memberLimit);
+  }
+  if (params.createsJoinRequest) {
+    payload.creates_join_request = true;
+  }
+
+  const res = await callTelegramApi<TelegramChatInviteLink>('createChatInviteLink', payload);
+  if (!res.ok || !res.result) {
+    return {
+      ok: false,
+      error: res.description || 'Failed to create group invite link (check bot admin "Invite Users via Link" permission).',
+      errorCode: res.error_code,
+    };
+  }
+  return { ok: true, inviteLink: res.result };
+}
+
+export async function editTelegramChatInviteLink(params: {
+  chatId: number | string;
+  inviteLink: string;
+  name?: string;
+  expireDate?: number;
+  memberLimit?: number;
+  createsJoinRequest?: boolean;
+}): Promise<
+  | { ok: true; inviteLink: TelegramChatInviteLink }
+  | { ok: false; error: string; errorCode?: number }
+> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    return {
+      ok: true,
+      inviteLink: {
+        invite_link: params.inviteLink,
+        creator: { id: 9069450524, is_bot: true, first_name: 'KRISH GROUP RANKING PRO' },
+        creates_join_request: Boolean(params.createsJoinRequest),
+        is_primary: false,
+        is_revoked: false,
+        name: params.name,
+        expire_date: params.expireDate,
+        member_limit: params.memberLimit,
+      },
+    };
+  }
+  const payload: Record<string, unknown> = {
+    chat_id: params.chatId,
+    invite_link: params.inviteLink,
+  };
+  if (params.name !== undefined) payload.name = params.name.trim().slice(0, 32);
+  if (typeof params.expireDate === 'number' && params.expireDate > 0) {
+    payload.expire_date = Math.floor(params.expireDate);
+  }
+  if (typeof params.memberLimit === 'number' && params.memberLimit >= 1 && params.memberLimit <= 99999) {
+    payload.member_limit = Math.floor(params.memberLimit);
+  }
+  if (typeof params.createsJoinRequest === 'boolean') {
+    payload.creates_join_request = params.createsJoinRequest;
+  }
+
+  const res = await callTelegramApi<TelegramChatInviteLink>('editChatInviteLink', payload);
+  if (!res.ok || !res.result) {
+    return {
+      ok: false,
+      error: res.description || 'Failed to edit invite link.',
+      errorCode: res.error_code,
+    };
+  }
+  return { ok: true, inviteLink: res.result };
+}
+
+export async function revokeTelegramChatInviteLink(params: {
+  chatId: number | string;
+  inviteLink: string;
+}): Promise<
+  | { ok: true; inviteLink: TelegramChatInviteLink }
+  | { ok: false; error: string; errorCode?: number }
+> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    return {
+      ok: true,
+      inviteLink: {
+        invite_link: params.inviteLink,
+        creator: { id: 9069450524, is_bot: true, first_name: 'KRISH GROUP RANKING PRO' },
+        creates_join_request: false,
+        is_primary: false,
+        is_revoked: true,
+      },
+    };
+  }
+  const res = await callTelegramApi<TelegramChatInviteLink>('revokeChatInviteLink', {
+    chat_id: params.chatId,
+    invite_link: params.inviteLink,
+  });
+  if (!res.ok || !res.result) {
+    return {
+      ok: false,
+      error: res.description || 'Failed to revoke invite link.',
+      errorCode: res.error_code,
+    };
+  }
+  return { ok: true, inviteLink: res.result };
+}
+
+export async function exportTelegramChatInviteLink(params: {
+  chatId: number | string;
+}): Promise<{ ok: true; inviteLink: string } | { ok: false; error: string; errorCode?: number }> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    return {
+      ok: true,
+      inviteLink: `https://t.me/+dryrun_primary_${Math.abs(Number(params.chatId) || 100)}`,
+    };
+  }
+  const res = await callTelegramApi<string>('exportChatInviteLink', {
+    chat_id: params.chatId,
+  });
+  if (!res.ok || typeof res.result !== 'string') {
+    return {
+      ok: false,
+      error: res.description || 'Failed to export primary group invite link.',
+      errorCode: res.error_code,
+    };
+  }
+  return { ok: true, inviteLink: res.result };
+}
+
+export async function getTelegramChatInfo(chatId: number | string): Promise<
+  | {
+      ok: true;
+      chat: {
+        id: number;
+        type: string;
+        title?: string;
+        username?: string;
+        is_forum?: boolean;
+        description?: string;
+      };
+    }
+  | { ok: false; error: string; errorCode?: number }
+> {
+  const res = await callTelegramApi<{
+    id: number;
+    type: string;
+    title?: string;
+    username?: string;
+    is_forum?: boolean;
+    description?: string;
+  }>('getChat', { chat_id: chatId });
+  if (!res.ok || !res.result) {
+    return { ok: false, error: res.description || 'Failed to fetch chat info.', errorCode: res.error_code };
+  }
+  return { ok: true, chat: res.result };
+}
+
+export async function createTelegramForumTopic(params: {
+  chatId: number | string;
+  name: string;
+  iconColor?: number;
+}): Promise<
+  | { ok: true; messageThreadId: number; name: string }
+  | { ok: false; error: string; errorCode?: number }
+> {
+  const res = await callTelegramApi<{ message_thread_id: number; name: string }>('createForumTopic', {
+    chat_id: params.chatId,
+    name: params.name.trim().slice(0, 128),
+    ...(params.iconColor ? { icon_color: params.iconColor } : {}),
+  });
+  if (!res.ok || !res.result) {
+    return { ok: false, error: res.description || 'Failed to create forum topic.', errorCode: res.error_code };
+  }
+  return { ok: true, messageThreadId: res.result.message_thread_id, name: res.result.name };
+}
+
+export async function closeTelegramForumTopic(params: {
+  chatId: number | string;
+  messageThreadId: number;
+}): Promise<{ ok: true } | { ok: false; error: string; errorCode?: number }> {
+  const res = await callTelegramApi<boolean>('closeForumTopic', {
+    chat_id: params.chatId,
+    message_thread_id: params.messageThreadId,
+  });
+  if (!res.ok) {
+    return { ok: false, error: res.description || 'Failed to close forum topic.', errorCode: res.error_code };
+  }
+  return { ok: true };
+}
+
+export async function reopenTelegramForumTopic(params: {
+  chatId: number | string;
+  messageThreadId: number;
+}): Promise<{ ok: true } | { ok: false; error: string; errorCode?: number }> {
+  const res = await callTelegramApi<boolean>('reopenForumTopic', {
+    chat_id: params.chatId,
+    message_thread_id: params.messageThreadId,
+  });
+  if (!res.ok) {
+    return { ok: false, error: res.description || 'Failed to reopen forum topic.', errorCode: res.error_code };
+  }
+  return { ok: true };
+}
+
+export async function deleteTelegramForumTopic(params: {
+  chatId: number | string;
+  messageThreadId: number;
+}): Promise<{ ok: true } | { ok: false; error: string; errorCode?: number }> {
+  const res = await callTelegramApi<boolean>('deleteForumTopic', {
+    chat_id: params.chatId,
+    message_thread_id: params.messageThreadId,
+  });
+  if (!res.ok) {
+    return { ok: false, error: res.description || 'Failed to delete forum topic.', errorCode: res.error_code };
+  }
+  return { ok: true };
+}
+
+export async function setTelegramChatDescription(params: {
+  chatId: number | string;
+  description: string;
+}): Promise<{ ok: true } | { ok: false; error: string; errorCode?: number }> {
+  const activeCtx = getActiveBotContext();
+  if (activeCtx?.dryRunCapture) {
+    return { ok: true };
+  }
+  const res = await callTelegramApi<boolean>('setChatDescription', {
+    chat_id: params.chatId,
+    description: params.description.slice(0, 255),
+  });
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: res.description || 'Failed to update group description.',
+      errorCode: res.error_code,
+    };
+  }
+  return { ok: true };
+}
+
+export async function sendTelegramPoll(params: {
+  chatId: number | string;
+  question: string;
+  options: string[];
+  type?: 'quiz' | 'regular';
+  isAnonymous?: boolean;
+  allowsMultipleAnswers?: boolean;
+  correctOptionId?: number;
+  explanation?: string;
+  openPeriod?: number;
+  replyToMessageId?: number;
+  replyMarkup?: Record<string, unknown>;
+}): Promise<
+  | { ok: true; messageId: number; pollId: string }
+  | { ok: false; error: string; errorCode?: number }
+> {
+  const activeCtx = getActiveBotContext();
+  const safeQuestion = params.question.trim().slice(0, 300) || 'Quiz Question';
+  const safeOptions = params.options
+    .map((o) => o.trim().slice(0, 100) || 'Option')
+    .slice(0, 10);
+  if (safeOptions.length < 2) {
+    return { ok: false, error: 'A Telegram poll requires at least 2 options.' };
+  }
+
+  if (activeCtx?.dryRunCapture) {
+    const fakePollId = `dry_poll_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    activeCtx.dryRunCapture.messages.push({
+      chatId: params.chatId,
+      text: `[QUIZ_POLL:${fakePollId}] ${safeQuestion} | Options: ${safeOptions.join(' / ')}`,
+    });
+    return { ok: true, messageId: Math.floor(Math.random() * 100000) + 100, pollId: fakePollId };
+  }
+
+  const payload: Record<string, unknown> = {
+    chat_id: params.chatId,
+    question: safeQuestion,
+    options: safeOptions.map((text) => ({ text })),
+    is_anonymous: params.isAnonymous ?? false,
+    type: params.type ?? 'quiz',
+    allows_multiple_answers: params.type === 'quiz' ? false : Boolean(params.allowsMultipleAnswers),
+  };
+
+  if (payload.type === 'quiz' && typeof params.correctOptionId === 'number') {
+    payload.correct_option_id = params.correctOptionId;
+  }
+  if (payload.type === 'quiz' && params.explanation) {
+    payload.explanation = params.explanation.trim().slice(0, 200);
+    payload.explanation_parse_mode = 'HTML';
+  }
+  if (typeof params.openPeriod === 'number' && params.openPeriod >= 5 && params.openPeriod <= 600) {
+    payload.open_period = Math.round(params.openPeriod);
+  }
+  if (params.replyToMessageId) {
+    payload.reply_to_message_id = params.replyToMessageId;
+    payload.allow_sending_without_reply = true;
+  }
+  if (params.replyMarkup) {
+    payload.reply_markup = sanitizeTelegramReplyMarkup(params.replyMarkup);
+  }
+
+  const res = await callTelegramApi<{
+    message_id: number;
+    poll?: { id: string };
+  }>('sendPoll', payload);
+
+  if (!res.ok || !res.result) {
+    return {
+      ok: false,
+      error: res.description || 'Failed to send Telegram poll.',
+      errorCode: res.error_code,
+    };
+  }
+  return {
+    ok: true,
+    messageId: res.result.message_id,
+    pollId: res.result.poll?.id || `poll_${res.result.message_id}`,
+  };
+}
+
+export async function stopTelegramPoll(params: {
+  chatId: number | string;
+  messageId: number;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (getActiveBotContext()?.dryRunCapture) {
+    return { ok: true };
+  }
+  const res = await callTelegramApi<Record<string, unknown>>('stopPoll', {
+    chat_id: params.chatId,
+    message_id: params.messageId,
+  });
+  return {
+    ok: Boolean(res.ok),
+    ...(res.ok ? {} : { error: res.description || 'stopPoll failed.' }),
+  };
+}
+
+
+
 

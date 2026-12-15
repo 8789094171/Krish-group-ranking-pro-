@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   Crown,
   Film,
-  Music,
   RefreshCw,
   Search,
   Settings,
@@ -23,7 +22,7 @@ interface RegisteredCommand {
   description: string;
   usage?: string;
   access: string;
-  implementationStatus?: 'live' | 'requires_voice_worker' | 'requires_admin_setup';
+  implementationStatus?: 'live' | 'requires_admin_setup';
 }
 
 const TEN_CATEGORY_META: Array<{
@@ -34,7 +33,6 @@ const TEN_CATEGORY_META: Array<{
 }> = [
   { id: 'all', label: 'All Categories', icon: Terminal, accent: 'text-amber-300 border-amber-400/40' },
   { id: 'Ranking', label: 'Ranking', icon: Trophy, accent: 'text-amber-300 border-amber-400/40' },
-  { id: 'Music', label: 'Music', icon: Music, accent: 'text-purple-300 border-purple-400/40' },
   { id: 'Video', label: 'Video', icon: Film, accent: 'text-sky-300 border-sky-400/40' },
   { id: 'Sticker', label: 'Sticker', icon: Sticker, accent: 'text-amber-300 border-amber-400/40' },
   { id: 'Group Management', label: 'Group Management', icon: Shield, accent: 'text-sky-300 border-sky-400/40' },
@@ -105,7 +103,7 @@ export const CommandCenterPage: React.FC = () => {
               Categorized Command Menu &amp; Permissions
             </h1>
             <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-zinc-400">
-              {commands.length.toLocaleString()} backend-registered commands organized across Ranking, Music, Video, Sticker, Group Management, Admin, Owner, AI, Utility, and Settings with honest runtime implementation status.
+              {commands.length.toLocaleString()} backend-registered commands organized across Ranking, Video, Sticker, Group Management, Admin, Owner, AI, Utility, and Settings with honest runtime implementation status.
             </p>
           </div>
           <button
@@ -226,16 +224,10 @@ export const CommandCenterPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        {status === 'requires_voice_worker' ? (
-                          <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-200">
-                            Queue Live · VC Needs Worker
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
-                            <CheckCircle2 className="h-3 w-3" />
-                            Live
-                          </span>
-                        )}
+                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                          <CheckCircle2 className="h-3 w-3" />
+                          {status === 'requires_admin_setup' ? 'Admin Setup' : 'Live'}
+                        </span>
                       </td>
                       <td className="px-4 py-3 text-zinc-200">
                         <p>{cmd.description}</p>

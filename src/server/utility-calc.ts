@@ -338,3 +338,6 @@ export async function handleUtilityCalcCommand(params: {
     };
   }
 }
+
+export const safeEvaluateMath = evaluateSafeMathExpression;
+

@@ -10,6 +10,7 @@ import type {
 import {
   answerTelegramCallbackQuery,
   editTelegramMessageText,
+  isPermanentTelegramSendError,
   sendTelegramMessage,
 } from './telegram.ts';
 import {
@@ -18,6 +19,7 @@ import {
   formatUserLabel,
   goldHeader,
 } from './bot-ultimate-economy';
+import { trackChallengeActivity } from './challenge-system.ts';
 
 export interface UltimateGameResult {
   handled: boolean;
@@ -52,6 +54,8 @@ export const ULTIMATE_GAME_COMMAND_NAMES = new Set<string>([
   '2048',
   'mines',
   'blackjack',
+  'guess',
+  'gameleaderboard',
 ]);
 
 // In-memory fast-path guard for chats with active text-answer games
@@ -341,6 +345,15 @@ async function recordGameOutcome(params: {
             updatedAt: new Date(),
           },
         });
+    }
+
+    if (params.won) {
+      await trackChallengeActivity({
+        chatId: params.chatId,
+        metric: 'games',
+        user: params.user,
+        increment: 1,
+      }).catch(() => {});
     }
   } catch (err) {
     console.warn('[UltimateGames] recordGameOutcome non-fatal error:', err);
@@ -1297,6 +1310,12 @@ async function createAndSendGame(params: {
       rewardXp = 25;
       break;
     }
+    case 'rps': {
+      stateJson = { playerPick: null, botPick: null, result: null };
+      rewardCoins = 40;
+      rewardXp = 15;
+      break;
+    }
     default:
       return { ok: false };
   }
@@ -1376,6 +1395,40 @@ function renderGameByType(game: typeof tgPlayableGames.$inferSelect): {
       return renderNumberPuzzleGame(game.id, game.ownerName, s as NumberPuzzleState, game.status);
     case 'reaction':
       return renderReactionGame(game.id, s as ReactionState, game.status);
+    case 'rps': {
+      const finishedRps = game.status !== 'active';
+      const iconMap: Record<string, string> = {
+        rock: '🪨 Rock',
+        paper: '📄 Paper',
+        scissors: '✂️ Scissors',
+      };
+      const lines = [
+        goldHeader('ROCK · PAPER · SCISSORS', `Player: ${game.ownerName}`),
+        '',
+        ...(finishedRps
+          ? [
+              `👤 <b>Your Pick:</b> ${iconMap[String(s.playerPick || '')] || '—'}`,
+              `🤖 <b>Bot Pick:</b> ${iconMap[String(s.botPick || '')] || '—'}`,
+              '',
+              String(s.outcome || 'Round finished!'),
+            ]
+          : ['<i>Tap Rock, Paper, or Scissors below to battle KRISH BOT!</i>']),
+      ];
+      return {
+        text: lines.join('\n'),
+        replyMarkup: {
+          inline_keyboard: finishedRps
+            ? [[{ text: '🔄 Play RPS Again', callback_data: `ug:${game.id}:new:rps` }]]
+            : [
+                [
+                  { text: '🪨 Rock', callback_data: `ug:${game.id}:rps:rock` },
+                  { text: '📄 Paper', callback_data: `ug:${game.id}:rps:paper` },
+                  { text: '✂️ Scissors', callback_data: `ug:${game.id}:rps:scissors` },
+                ],
+              ],
+        },
+      };
+    }
     case 'guessnumber':
       return renderGuessNumberGame(game.id, s as GuessNumberState, game.status);
     case 'riddle': {
@@ -1548,10 +1601,81 @@ export async function handleUltimateGameCommand(params: {
     groupId = grp?.id ?? null;
   }
 
-  const betArg = command === 'blackjack' && args[0] ? parseInt(args[0], 10) : undefined;
+  if (command === 'gameleaderboard') {
+    const rows = groupId
+      ? await db
+          .select()
+          .from(groupUserStats)
+          .where(eq(groupUserStats.groupId, groupId))
+          .orderBy(desc(groupUserStats.gamePoints), desc(groupUserStats.gamesWon))
+          .limit(15)
+      : await db
+          .select()
+          .from(groupUserStats)
+          .orderBy(desc(groupUserStats.gamePoints), desc(groupUserStats.gamesWon))
+          .limit(15);
+
+    const titleScope = isGroup ? escapeHtml(message.chat.title || 'This Group') : 'Global Arena';
+    const lines = [
+      goldHeader('🎮 GAME LEADERBOARD', `${titleScope} · Separate Game Points`),
+      '',
+    ];
+    if (rows.length === 0) {
+      lines.push('<i>No game scores recorded yet. Play /quiz, /trivia, /guess, /wordgame, or /riddle!</i>');
+    } else {
+      rows.forEach((r, idx) => {
+        const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx + 1}.`;
+        const name = escapeHtml([r.firstName, r.lastName].filter(Boolean).join(' ') || r.username || 'Player');
+        lines.push(
+          `${medal} <b>${name}</b> — <b>${r.gamePoints.toLocaleString()}</b> game pts (🏆 ${r.gamesWon}W / ${r.gamesPlayed}P)`
+        );
+      });
+    }
+    const sent = await sendTelegramMessage({
+      chatId,
+      text: lines.join('\n'),
+      parseMode: 'HTML',
+      replyToMessageId: isGroup ? message.message_id : undefined,
+    });
+    return {
+      handled: sent.ok,
+      failed: !sent.ok && !isPermanentTelegramSendError(sent),
+      command,
+      replyMessageId: sent.ok ? sent.messageId : undefined,
+    };
+  }
+
+  // /guess — if numeric arg is supplied while a guessnumber session is active, evaluate it; otherwise launch guessnumber
+  if (command === 'guess' && args[0] && /^\d{1,3}$/.test(args[0])) {
+    const [activeGuess] = await db
+      .select()
+      .from(tgPlayableGames)
+      .where(
+        and(
+          eq(tgPlayableGames.chatId, chatId),
+          eq(tgPlayableGames.gameType, 'guessnumber'),
+          eq(tgPlayableGames.status, 'active')
+        )
+      )
+      .orderBy(desc(tgPlayableGames.createdAt))
+      .limit(1);
+
+    if (activeGuess) {
+      const handledGuess = await handleIncomingUltimateGameMessage({
+        ...message,
+        text: args[0],
+      });
+      if (handledGuess) {
+        return { handled: true, command, reason: 'guess_evaluated' };
+      }
+    }
+  }
+
+  const effectiveType = command === 'guess' ? 'guessnumber' : command;
+  const betArg = effectiveType === 'blackjack' && args[0] ? parseInt(args[0], 10) : undefined;
 
   const res = await createAndSendGame({
-    gameType: command,
+    gameType: effectiveType,
     chatId,
     groupId,
     user: from,
@@ -1561,7 +1685,7 @@ export async function handleUltimateGameCommand(params: {
 
   return {
     handled: res.ok,
-    failed: !res.ok,
+    failed: !res.ok && !isPermanentTelegramSendError(res),
     command,
     replyMessageId: res.messageId,
   };
@@ -1578,17 +1702,59 @@ export async function handleUltimateGameCallback(
   if (!data.startsWith('ug:')) return { handled: false, reason: 'not_ultimate_game' };
 
   const parts = data.split(':');
-  const gameId = parseInt(parts[1] || '0', 10);
-  const action = parts[2] || '';
-  const param = parts[3] || '';
   const chatId = callback.message?.chat.id ? String(callback.message.chat.id) : null;
   const messageId = callback.message?.message_id;
   const actorId = String(callback.from.id);
   const actorName = formatUserLabel(callback.from);
 
-  if (action === 'noop') {
+  if (parts[1] === 'noop' || parts[2] === 'noop') {
     await answerTelegramCallbackQuery(callback.id);
     return { handled: true, reason: 'ug_noop' };
+  }
+
+  // Handle direct "launch new game" buttons like ug:new:quiz, ug:new:mines, ug:new:rps, ug:new:trivia
+  if (parts[1] === 'new') {
+    const nextType = (parts[2] || '').trim().toLowerCase();
+    if (!chatId || !nextType) {
+      await answerTelegramCallbackQuery(callback.id, 'Open /games in a chat to launch a game.', true);
+      return { handled: true, reason: 'ug_new_missing_chat' };
+    }
+    const isGroup =
+      callback.message?.chat.type === 'group' || callback.message?.chat.type === 'supergroup';
+    let groupId: number | null = null;
+    if (isGroup) {
+      const [grp] = await db
+        .select({ id: groups.id })
+        .from(groups)
+        .where(eq(groups.telegramChatId, chatId))
+        .limit(1);
+      groupId = grp?.id ?? null;
+    }
+    const launched = await createAndSendGame({
+      gameType: nextType,
+      chatId,
+      groupId,
+      user: callback.from,
+    });
+    if (!launched.ok) {
+      await answerTelegramCallbackQuery(
+        callback.id,
+        `Could not start /${nextType}. Try typing /${nextType} in chat.`,
+        true
+      );
+      return { handled: true, reason: `ug_new_failed:${nextType}` };
+    }
+    await answerTelegramCallbackQuery(callback.id, `Started /${nextType}!`);
+    return { handled: true, reason: `ug_new_direct:${nextType}` };
+  }
+
+  const gameId = parseInt(parts[1] || '0', 10);
+  const action = parts[2] || '';
+  const param = parts[3] || '';
+
+  if (!Number.isInteger(gameId) || gameId <= 0) {
+    await answerTelegramCallbackQuery(callback.id, 'Invalid or expired game button. Run /games to start.', true);
+    return { handled: true, reason: 'ug_invalid_game_id' };
   }
 
   const [game] = await db
@@ -1686,9 +1852,58 @@ export async function handleUltimateGameCallback(
     return { handled: true, reason: 'ug_hint' };
   }
 
+  // --- RPS MOVE ---
+  if (game.gameType === 'rps' && action === 'rps') {
+    const valid = ['rock', 'paper', 'scissors'] as const;
+    const playerPick = valid.includes(param as (typeof valid)[number])
+      ? (param as (typeof valid)[number])
+      : null;
+    if (!playerPick) {
+      await answerTelegramCallbackQuery(callback.id, 'Pick Rock, Paper, or Scissors.', true);
+      return { handled: true, reason: 'ug_rps_invalid' };
+    }
+    const botPick = valid[crypto.randomInt(valid.length)];
+    const wins =
+      (playerPick === 'rock' && botPick === 'scissors') ||
+      (playerPick === 'paper' && botPick === 'rock') ||
+      (playerPick === 'scissors' && botPick === 'paper');
+    const draw = playerPick === botPick;
+
+    state.playerPick = playerPick;
+    state.botPick = botPick;
+    state.winnerName = wins ? actorName : draw ? 'Draw' : 'KRISH BOT';
+    state.outcome = wins
+      ? `🏆 <b>${escapeHtml(actorName)} WINS!</b> (+40 coins · +15 XP)`
+      : draw
+      ? `🤝 <b>IT'S A DRAW!</b> (+10 coins · +5 XP)`
+      : `🤖 <b>KRISH BOT WINS!</b> (+5 XP for playing)`;
+
+    await persistAndRender(wins ? 'won' : draw ? 'ended' : 'lost', { score: wins ? 40 : draw ? 10 : 0 });
+    await recordGameOutcome({
+      chatId,
+      groupId: game.groupId,
+      user: callback.from,
+      won: wins,
+      coins: wins ? 40 : draw ? 10 : 0,
+      xp: wins ? 15 : 5,
+      gamePoints: wins ? 15 : 5,
+      gameType: 'rps',
+      txSuffix: `${game.id}`,
+    });
+    await answerTelegramCallbackQuery(
+      callback.id,
+      wins ? '🏆 You won! +40 coins' : draw ? '🤝 Draw! +10 coins' : '🤖 Bot wins!'
+    );
+    return { handled: true, reason: 'ug_rps_done' };
+  }
+
   // --- MCQ ANSWER (quiz, trivia, emojiquiz, flagquiz, capitalquiz, mathgame) ---
   if (action === 'ans') {
     const idx = parseInt(param, 10);
+    if (!Number.isInteger(idx) || idx < 0) {
+      await answerTelegramCallbackQuery(callback.id, 'Invalid answer choice.', true);
+      return { handled: true, reason: 'ug_ans_invalid' };
+    }
     const correctIdx = Number(state.answerIndex);
     if (idx === correctIdx) {
       state.pickedIndex = idx;

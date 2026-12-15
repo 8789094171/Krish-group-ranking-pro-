@@ -1,7 +1,8 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
   index,
   integer,
   jsonb,
@@ -2396,3 +2397,815 @@ export const commandFloodEvents = pgTable(
     index('idx_cmd_flood_events_user_violated').on(table.telegramUserId, table.violatedAt),
   ]
 );
+
+export const commandActivityLogs = pgTable('command_activity_logs', {
+  id: serial('id').primaryKey(),
+  groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+  telegramChatId: text('telegram_chat_id').notNull(),
+  telegramUserId: text('telegram_user_id').notNull(),
+  username: text('username'),
+  command: text('command').notNull(),
+  category: text('category').notNull().default('general'),
+  source: text('source').notNull().default('telegram'),
+  status: text('status').notNull().default('ok'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const groupEventLogs = pgTable('group_event_logs', {
+  id: serial('id').primaryKey(),
+  groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+  telegramChatId: text('telegram_chat_id').notNull(),
+  groupTitle: text('group_title').notNull().default(''),
+  eventType: text('event_type').notNull(),
+  actorTelegramId: text('actor_telegram_id'),
+  actorName: text('actor_name').notNull().default('System'),
+  summary: text('summary').notNull().default(''),
+  detailsJson: jsonb('details_json').$type<Record<string, unknown>>(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const picWorkEdits = pgTable('pic_work_edits', {
+  id: serial('id').primaryKey(),
+  ownerKey: text('owner_key').notNull(),
+  actorUid: text('actor_uid'),
+  telegramUserId: text('telegram_user_id'),
+  tool: text('tool').notNull(),
+  studioSection: text('studio_section').notNull().default('studio'),
+  source: text('source').notNull().default('web'),
+  originalFormat: text('original_format').notNull().default('png'),
+  originalWidth: integer('original_width').notNull().default(0),
+  originalHeight: integer('original_height').notNull().default(0),
+  originalBytes: integer('original_bytes').notNull().default(0),
+  outputFormat: text('output_format').notNull().default('png'),
+  outputWidth: integer('output_width').notNull().default(0),
+  outputHeight: integer('output_height').notNull().default(0),
+  outputBytes: integer('output_bytes').notNull().default(0),
+  summary: text('summary').notNull().default(''),
+  paramsJson: jsonb('params_json').$type<Record<string, unknown>>(),
+  previewDataUrl: text('preview_data_url'),
+  aiAssisted: boolean('ai_assisted').notNull().default(false),
+  durationMs: integer('duration_ms').notNull().default(0),
+  isPrivate: boolean('is_private').notNull().default(false),
+  isDeleted: boolean('is_deleted').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const picWorkSavedProjects = pgTable('pic_work_saved_projects', {
+  id: serial('id').primaryKey(),
+  ownerKey: text('owner_key').notNull(),
+  actorUid: text('actor_uid'),
+  telegramUserId: text('telegram_user_id'),
+  title: text('title').notNull(),
+  studioSection: text('studio_section').notNull().default('studio'),
+  tool: text('tool').notNull(),
+  settingsJson: jsonb('settings_json').$type<Record<string, unknown>>(),
+  thumbnailDataUrl: text('thumbnail_data_url'),
+  outputMimeType: text('output_mime_type').notNull().default('image/png'),
+  width: integer('width').notNull().default(0),
+  height: integer('height').notNull().default(0),
+  isPrivate: boolean('is_private').notNull().default(false),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const picWorkUsageStats = pgTable('pic_work_usage_stats', {
+  id: serial('id').primaryKey(),
+  ownerKey: text('owner_key').notNull(),
+  dateKey: text('date_key').notNull(),
+  dailyCount: integer('daily_count').notNull().default(0),
+  dailyBytesProcessed: bigint('daily_bytes_processed', { mode: 'number' }).notNull().default(0),
+  totalCount: integer('total_count').notNull().default(0),
+  lastTool: text('last_tool'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const voiceInviteAuditLogs = pgTable('voice_invite_audit_logs', {
+  id: serial('id').primaryKey(),
+  telegramChatId: text('telegram_chat_id').notNull(),
+  groupTitle: text('group_title').notNull().default(''),
+  action: text('action').notNull(),
+  actorId: text('actor_id'),
+  actorName: text('actor_name').notNull().default(''),
+  detailsJson: jsonb('details_json').$type<Record<string, unknown>>(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const voiceInviteEvents = pgTable('voice_invite_events', {
+  id: serial('id').primaryKey(),
+  dedupKey: text('dedup_key').notNull().unique(),
+  eventType: text('event_type').notNull().default('voice_chat_invite'),
+  eventSource: text('event_source').notNull().default('webhook'),
+  verificationStatus: text('verification_status').notNull().default('verified'),
+  groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+  telegramChatId: text('telegram_chat_id').notNull(),
+  groupTitle: text('group_title').notNull().default(''),
+  telegramUpdateId: bigint('telegram_update_id', { mode: 'number' }),
+  telegramMessageId: bigint('telegram_message_id', { mode: 'number' }),
+  inviterId: text('inviter_id').notNull().default('Not Available'),
+  inviterFirstName: text('inviter_first_name'),
+  inviterLastName: text('inviter_last_name'),
+  inviterUsername: text('inviter_username'),
+  inviterDisplayName: text('inviter_display_name').notNull().default('Unknown'),
+  inviteeId: text('invitee_id').notNull().default('Not Available'),
+  inviteeFirstName: text('invitee_first_name'),
+  inviteeLastName: text('invitee_last_name'),
+  inviteeUsername: text('invitee_username'),
+  inviteeDisplayName: text('invitee_display_name').notNull().default('Unknown'),
+  isVerifiedInvite: boolean('is_verified_invite').notNull().default(true),
+  eventDate: text('event_date').notNull(),
+  eventWeek: text('event_week').notNull(),
+  eventMonth: text('event_month').notNull(),
+  notificationSent: boolean('notification_sent').notNull().default(false),
+  notificationMessageId: bigint('notification_message_id', { mode: 'number' }),
+  metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>(),
+  eventTimestamp: timestamp('event_timestamp', { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const voiceInviteSettings = pgTable('voice_invite_settings', {
+  id: serial('id').primaryKey(),
+  scopeKey: text('scope_key').notNull().unique(),
+  groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+  groupTitle: text('group_title').notNull().default(''),
+  trackingEnabled: boolean('tracking_enabled').notNull().default(true),
+  notificationsEnabled: boolean('notifications_enabled').notNull().default(true),
+  logLifecycleEvents: boolean('log_lifecycle_events').notNull().default(true),
+  notifyTargetChatId: text('notify_target_chat_id'),
+  retentionDays: integer('retention_days').notNull().default(90),
+  updatedBy: text('updated_by'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const voiceInviteStats = pgTable(
+  'voice_invite_stats',
+  {
+    id: serial('id').primaryKey(),
+    scope: text('scope').notNull().default('group'),
+    periodType: text('period_type').notNull().default('all'),
+    periodKey: text('period_key').notNull().default('all'),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    groupTitle: text('group_title').notNull().default(''),
+    telegramUserId: text('telegram_user_id').notNull(),
+    firstName: text('first_name'),
+    lastName: text('last_name'),
+    username: text('username'),
+    displayName: text('display_name').notNull().default(''),
+    inviteCount: integer('invite_count').notNull().default(0),
+    verifiedInviteCount: integer('verified_invite_count').notNull().default(0),
+    lastInvitedAt: timestamp('last_invited_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_voice_invite_stats_scope_period_chat_user').on(
+      table.scope,
+      table.periodType,
+      table.periodKey,
+      table.telegramChatId,
+      table.telegramUserId
+    ),
+  ]
+);
+
+export const voiceChatSessions = pgTable('voice_chat_sessions', {
+  id: serial('id').primaryKey(),
+  telegramChatId: text('telegram_chat_id').notNull().unique(),
+  groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+  groupTitle: text('group_title').notNull().default(''),
+  status: text('status').notNull().default('active'),
+  scheduledFor: timestamp('scheduled_for', { withTimezone: true }),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  durationSeconds: integer('duration_seconds'),
+  startedByUserId: text('started_by_user_id'),
+  startedByName: text('started_by_name'),
+  inviteCountDuringSession: integer('invite_count_during_session').notNull().default(0),
+  lastEventSource: text('last_event_source'),
+  metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// ============================================================
+// Group Link Management, Invite Tracking & Referral System
+// ============================================================
+
+export const groupLinks = pgTable(
+  'group_links',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    groupTitle: text('group_title').notNull().default(''),
+    inviteLink: text('invite_link').notNull(),
+    linkHash: text('link_hash').notNull(),
+    name: text('name').notNull().default(''),
+    creatorTelegramId: text('creator_telegram_id').notNull().default(''),
+    creatorUsername: text('creator_username'),
+    creatorName: text('creator_name').notNull().default('Admin'),
+    isPrimary: boolean('is_primary').notNull().default(false),
+    isCustom: boolean('is_custom').notNull().default(false),
+    isPrivate: boolean('is_private').notNull().default(false),
+    createsJoinRequest: boolean('creates_join_request').notNull().default(false),
+    expireDate: timestamp('expire_date', { withTimezone: true }),
+    memberLimit: integer('member_limit').notNull().default(0),
+    usageCount: integer('usage_count').notNull().default(0),
+    pendingJoinRequestCount: integer('pending_join_request_count').notNull().default(0),
+    status: text('status').notNull().default('active'), // 'active' | 'revoked' | 'expired'
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+    revokedBy: text('revoked_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('group_links_chat_hash_uniq').on(table.telegramChatId, table.linkHash),
+    index('group_links_chat_status_idx').on(table.telegramChatId, table.status),
+  ]
+);
+
+export const inviteTracking = pgTable(
+  'invite_tracking',
+  {
+    id: serial('id').primaryKey(),
+    dedupKey: text('dedup_key').notNull().unique(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    groupTitle: text('group_title').notNull().default(''),
+    inviteLinkId: integer('invite_link_id').references(() => groupLinks.id, { onDelete: 'set null' }),
+    inviteLink: text('invite_link').notNull(),
+    linkHash: text('link_hash').notNull(),
+    linkName: text('link_name').notNull().default(''),
+    inviterTelegramId: text('inviter_telegram_id').notNull().default(''),
+    inviterUsername: text('inviter_username'),
+    inviterName: text('inviter_name').notNull().default(''),
+    invitedUserId: text('invited_user_id').notNull(),
+    invitedUsername: text('invited_username'),
+    invitedName: text('invited_name').notNull().default(''),
+    eventType: text('event_type').notNull().default('invite_join'), // 'invite_join' | 'join_request'
+    isDuplicateOrSpam: boolean('is_duplicate_or_spam').notNull().default(false),
+    spamReason: text('spam_reason'),
+    pointsAwarded: integer('points_awarded').notNull().default(0),
+    eventDate: text('event_date').notNull(),
+    eventWeek: text('event_week').notNull(),
+    eventMonth: text('event_month').notNull(),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('invite_tracking_chat_user_idx').on(table.telegramChatId, table.invitedUserId),
+    index('invite_tracking_inviter_idx').on(table.telegramChatId, table.inviterTelegramId),
+    index('invite_tracking_date_idx').on(table.telegramChatId, table.eventDate),
+  ]
+);
+
+export const inviteStatistics = pgTable(
+  'invite_statistics',
+  {
+    id: serial('id').primaryKey(),
+    scope: text('scope').notNull().default('group'), // 'group' | 'link' | 'inviter'
+    periodType: text('period_type').notNull(), // 'daily' | 'weekly' | 'monthly' | 'all_time'
+    periodKey: text('period_key').notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    linkHash: text('link_hash').notNull().default(''),
+    telegramUserId: text('telegram_user_id').notNull().default(''),
+    totalInvites: integer('total_invites').notNull().default(0),
+    uniqueInvites: integer('unique_invites').notNull().default(0),
+    spamBlockedCount: integer('spam_blocked_count').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('invite_statistics_scope_uniq').on(
+      table.scope,
+      table.periodType,
+      table.periodKey,
+      table.telegramChatId,
+      table.linkHash,
+      table.telegramUserId
+    ),
+  ]
+);
+
+export const referralPoints = pgTable(
+  'referral_points',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    groupTitle: text('group_title').notNull().default(''),
+    telegramUserId: text('telegram_user_id').notNull(),
+    username: text('username'),
+    displayName: text('display_name').notNull().default(''),
+    points: integer('points').notNull().default(0),
+    validInvites: integer('valid_invites').notNull().default(0),
+    dailyInvites: integer('daily_invites').notNull().default(0),
+    weeklyInvites: integer('weekly_invites').notNull().default(0),
+    monthlyInvites: integer('monthly_invites').notNull().default(0),
+    dailyKey: text('daily_key').notNull().default(''),
+    weeklyKey: text('weekly_key').notNull().default(''),
+    monthlyKey: text('monthly_key').notNull().default(''),
+    rejoinBlockedCount: integer('rejoin_blocked_count').notNull().default(0),
+    lastInviteAt: timestamp('last_invite_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('referral_points_chat_user_uniq').on(table.telegramChatId, table.telegramUserId),
+    index('referral_points_board_idx').on(table.telegramChatId, table.points),
+  ]
+);
+
+export const linkActivityLogs = pgTable(
+  'link_activity_logs',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    groupTitle: text('group_title').notNull().default(''),
+    action: text('action').notNull(),
+    actorTelegramId: text('actor_telegram_id'),
+    actorName: text('actor_name').notNull().default(''),
+    targetLink: text('target_link'),
+    detailsJson: jsonb('details_json').$type<Record<string, unknown>>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('link_activity_logs_chat_created_idx').on(table.telegramChatId, table.createdAt),
+  ]
+);
+
+// ============================================================
+// ULTIMATE PREMIUM GROUP BOT UPGRADE – 2026 (Strictly Additive)
+// ============================================================
+
+export const groupChallenges = pgTable(
+  'group_challenges',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    groupTitle: text('group_title').notNull().default('Telegram Group'),
+    challengeType: text('challenge_type').notNull().default('daily'), // 'daily' | 'weekly' | 'custom'
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    targetMetric: text('target_metric').notNull().default('messages'), // 'messages' | 'games' | 'manual'
+    targetCount: integer('target_count').notNull().default(10),
+    rewardPoints: integer('reward_points').notNull().default(100),
+    status: text('status').notNull().default('active'), // 'active' | 'ended'
+    createdByTelegramId: text('created_by_telegram_id').notNull(),
+    createdByName: text('created_by_name').notNull().default('Admin'),
+    winnerUserId: text('winner_user_id'),
+    winnerName: text('winner_name'),
+    boardMessageId: integer('board_message_id'),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+  },
+  (table) => [
+    index('idx_group_challenges_chat_status').on(table.telegramChatId, table.status, table.startedAt),
+    index('idx_group_challenges_type_status').on(table.challengeType, table.status),
+  ]
+);
+
+export const challengeParticipants = pgTable(
+  'challenge_participants',
+  {
+    id: serial('id').primaryKey(),
+    challengeId: integer('challenge_id')
+      .references(() => groupChallenges.id, { onDelete: 'cascade' })
+      .notNull(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    telegramUserId: text('telegram_user_id').notNull(),
+    username: text('username'),
+    firstName: text('first_name').notNull().default('Member'),
+    progress: integer('progress').notNull().default(0),
+    score: integer('score').notNull().default(0),
+    completed: boolean('completed').notNull().default(false),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).defaultNow().notNull(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_challenge_participants_challenge_user').on(table.challengeId, table.telegramUserId),
+    index('idx_challenge_participants_score').on(table.challengeId, table.score),
+  ]
+);
+
+export const challengeScores = pgTable(
+  'challenge_scores',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    telegramUserId: text('telegram_user_id').notNull(),
+    username: text('username'),
+    firstName: text('first_name').notNull().default('Member'),
+    totalScore: integer('total_score').notNull().default(0),
+    completedCount: integer('completed_count').notNull().default(0),
+    challengesWon: integer('challenges_won').notNull().default(0),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_challenge_scores_chat_user').on(table.telegramChatId, table.telegramUserId),
+    index('idx_challenge_scores_board').on(table.telegramChatId, table.totalScore),
+  ]
+);
+
+export const dailyRewardClaims = pgTable(
+  'daily_reward_claims',
+  {
+    id: serial('id').primaryKey(),
+    telegramUserId: text('telegram_user_id').notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    claimDate: text('claim_date').notNull(), // 'YYYY-MM-DD' UTC
+    streakDay: integer('streak_day').notNull().default(1),
+    pointsEarned: integer('points_earned').notNull().default(50),
+    bonusPoints: integer('bonus_points').notNull().default(0),
+    claimType: text('claim_type').notNull().default('daily'), // 'daily' | 'weekly' | 'achievement'
+    claimedAt: timestamp('claimed_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_daily_reward_claims_user_date_type').on(
+      table.telegramUserId,
+      table.claimDate,
+      table.claimType
+    ),
+    index('idx_daily_reward_claims_user_time').on(table.telegramUserId, table.claimedAt),
+  ]
+);
+
+export const rewardBalances = pgTable(
+  'reward_balances',
+  {
+    id: serial('id').primaryKey(),
+    telegramUserId: text('telegram_user_id').notNull().unique(),
+    username: text('username'),
+    firstName: text('first_name').notNull().default('Member'),
+    rewardPoints: integer('reward_points').notNull().default(0),
+    currentStreak: integer('current_streak').notNull().default(0),
+    bestStreak: integer('best_streak').notNull().default(0),
+    totalClaims: integer('total_claims').notNull().default(0),
+    lastClaimDate: text('last_claim_date'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_reward_balances_points').on(table.rewardPoints),
+    index('idx_reward_balances_streak').on(table.currentStreak),
+  ]
+);
+
+export const userAchievements = pgTable(
+  'user_achievements',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    telegramUserId: text('telegram_user_id').notNull(),
+    username: text('username'),
+    firstName: text('first_name').notNull().default('Member'),
+    badgeKey: text('badge_key').notNull(),
+    badgeTitle: text('badge_title').notNull(),
+    badgeIcon: text('badge_icon').notNull().default('🏅'),
+    unlockedAt: timestamp('unlocked_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_user_achievements_chat_user_badge').on(
+      table.telegramChatId,
+      table.telegramUserId,
+      table.badgeKey
+    ),
+    index('idx_user_achievements_user').on(table.telegramUserId, table.unlockedAt),
+    index('idx_user_achievements_chat').on(table.telegramChatId, table.unlockedAt),
+  ]
+);
+
+export const groupNotes = pgTable(
+  'group_notes',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    noteKey: text('note_key').notNull(),
+    content: text('content').notNull(),
+    createdByTelegramId: text('created_by_telegram_id').notNull(),
+    createdByName: text('created_by_name').notNull().default('Admin'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_group_notes_chat_key').on(table.telegramChatId, table.noteKey),
+    index('idx_group_notes_chat').on(table.telegramChatId),
+  ]
+);
+
+// ============================================================
+// KRISH PHOTO STUDIO PRO — Additive Isolated Tables
+// ============================================================
+
+export const photoStudioSessions = pgTable(
+  'photo_studio_sessions',
+  {
+    id: serial('id').primaryKey(),
+    ownerKey: text('owner_key').notNull().unique(),
+    telegramUserId: text('telegram_user_id'),
+    actorUid: text('actor_uid'),
+    query: text('query').notNull().default(''),
+    category: text('category').notNull().default('all'),
+    provider: text('provider').notNull().default('all'),
+    page: integer('page').notNull().default(1),
+    totalPages: integer('total_pages').notNull().default(1),
+    currentIndex: integer('current_index').notNull().default(0),
+    activeChatId: text('active_chat_id'),
+    activeMessageId: bigint('active_message_id', { mode: 'number' }),
+    itemsJson: jsonb('items_json')
+      .$type<
+        Array<{
+          id: string;
+          provider: string;
+          title: string;
+          photographer: string;
+          photographerUrl: string | null;
+          imageUrl: string;
+          thumbUrl: string;
+          sourcePageUrl: string;
+          width: number;
+          height: number;
+          category: string;
+        }>
+      >()
+      .notNull()
+      .default([]),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_photo_studio_sessions_tg').on(table.telegramUserId),
+    index('idx_photo_studio_sessions_uid').on(table.actorUid),
+  ]
+);
+
+export const photoFavorites = pgTable(
+  'photo_favorites',
+  {
+    id: serial('id').primaryKey(),
+    ownerKey: text('owner_key').notNull(),
+    telegramUserId: text('telegram_user_id'),
+    actorUid: text('actor_uid'),
+    photoId: text('photo_id').notNull(),
+    provider: text('provider').notNull(),
+    title: text('title').notNull().default('Untitled Photo'),
+    photographer: text('photographer').notNull().default('Unknown Creator'),
+    imageUrl: text('image_url').notNull(),
+    thumbUrl: text('thumb_url').notNull(),
+    sourcePageUrl: text('source_page_url').notNull(),
+    category: text('category').notNull().default('all'),
+    width: integer('width').notNull().default(0),
+    height: integer('height').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_photo_favorites_owner_photo').on(table.ownerKey, table.photoId),
+    index('idx_photo_favorites_owner_created').on(table.ownerKey, table.createdAt),
+  ]
+);
+
+export const photoSearchHistory = pgTable(
+  'photo_search_history',
+  {
+    id: serial('id').primaryKey(),
+    ownerKey: text('owner_key').notNull(),
+    telegramUserId: text('telegram_user_id'),
+    actorUid: text('actor_uid'),
+    query: text('query').notNull(),
+    category: text('category').notNull().default('all'),
+    provider: text('provider').notNull().default('all'),
+    resultCount: integer('result_count').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_photo_search_history_owner').on(table.ownerKey, table.createdAt),
+  ]
+);
+
+export const groupPhotoConfigs = pgTable(
+  'group_photo_configs',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    telegramChatId: text('telegram_chat_id').notNull().unique(),
+    welcomePhotoFileId: text('welcome_photo_file_id'),
+    welcomePhotoCaption: text('welcome_photo_caption'),
+    logoFileId: text('logo_file_id'),
+    historyJson: jsonb('history_json')
+      .$type<
+        Array<{
+          id: string;
+          kind: 'welcome_photo' | 'group_logo' | 'studio_post';
+          fileId: string;
+          caption: string;
+          updatedBy: string;
+          updatedAt: string;
+        }>
+      >()
+      .notNull()
+      .default([]),
+    updatedByTelegramId: text('updated_by_telegram_id'),
+    updatedByUid: text('updated_by_uid'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('idx_group_photo_configs_group').on(table.groupId)]
+);
+
+export const photoStudioAdminSettings = pgTable('photo_studio_admin_settings', {
+  id: serial('id').primaryKey(),
+  configKey: text('config_key').notNull().unique(),
+  defaultProvider: text('default_provider').notNull().default('auto'),
+  safeSearchOnly: boolean('safe_search_only').notNull().default(true),
+  defaultWatermarkText: text('default_watermark_text').notNull().default('© KRISH GROUP RANKING PRO'),
+  rateLimitPerMinute: integer('rate_limit_per_minute').notNull().default(24),
+  maxFileSizeMb: integer('max_file_size_mb').notNull().default(12),
+  updatedByUid: text('updated_by_uid'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+// ============================================================
+// ADVANCED AI INFORMATION & USAGE TELEMETRY LOGS (REAL REQUESTS ONLY)
+// ============================================================
+
+export const aiUsageLogs = pgTable(
+  'ai_usage_logs',
+  {
+    id: serial('id').primaryKey(),
+    provider: text('provider').notNull().default('google_genai'),
+    model: text('model').notNull(),
+    channel: text('channel').notNull().default('telegram'), // 'telegram' | 'web' | 'ai_studio' | 'arena_recap' | 'health_probe' | 'pic_work' | 'translate'
+    feature: text('feature').notNull().default('chat'),
+    status: text('status').notNull().default('success'), // 'success' | 'failed' | 'timeout' | 'quota_exhausted'
+    latencyMs: integer('latency_ms').notNull().default(0),
+    promptTokens: integer('prompt_tokens'),
+    candidatesTokens: integer('candidates_tokens'),
+    totalTokens: integer('total_tokens'),
+    actorUid: text('actor_uid'),
+    telegramUserId: text('telegram_user_id'),
+    telegramChatId: text('telegram_chat_id'),
+    errorCode: text('error_code'),
+    errorMessage: text('error_message'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_ai_usage_logs_created').on(table.createdAt),
+    index('idx_ai_usage_logs_status_created').on(table.status, table.createdAt),
+    index('idx_ai_usage_logs_model_created').on(table.model, table.createdAt),
+    index('idx_ai_usage_logs_channel_created').on(table.channel, table.createdAt),
+  ]
+);
+
+// ============================================================
+// SECRET NUMBER GUESSING EVENT SYSTEM (ADDITIVE TABLES)
+// ============================================================
+
+export const secretNumberEvents = pgTable(
+  'secret_number_events',
+  {
+    id: serial('id').primaryKey(),
+    eventCode: text('event_code').notNull().unique(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    groupTitle: text('group_title').notNull().default('Telegram Group'),
+    secretNumber: integer('secret_number').notNull(),
+    prizeCoins: integer('prize_coins').notNull().default(1500),
+    xpReward: integer('xp_reward').notNull().default(150),
+    minNumber: integer('min_number').notNull().default(100),
+    maxNumber: integer('max_number').notNull().default(500),
+    durationMinutes: integer('duration_minutes').notNull().default(60),
+    allowDuplicateGuesses: boolean('allow_duplicate_guesses').notNull().default(false),
+    status: text('status').notNull().default('active'),
+    startedByUserId: text('started_by_user_id').notNull(),
+    startedByName: text('started_by_name').notNull().default('Admin'),
+    startedAt: timestamp('started_at', { withTimezone: true }).defaultNow().notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    winnerTelegramId: text('winner_telegram_id'),
+    winnerUsername: text('winner_username'),
+    winnerName: text('winner_name'),
+    rewardTxKey: text('reward_tx_key'),
+    timezone: text('timezone').notNull().default('UTC'),
+    totalGuesses: integer('total_guesses').notNull().default(0),
+  },
+  (table) => [
+    index('idx_secret_events_chat_status').on(table.telegramChatId, table.status, table.expiresAt),
+    index('idx_secret_events_status_expires').on(table.status, table.expiresAt),
+    index('idx_secret_events_winner').on(table.winnerTelegramId, table.status),
+  ]
+);
+
+export const secretNumberGuesses = pgTable(
+  'secret_number_guesses',
+  {
+    id: serial('id').primaryKey(),
+    eventId: integer('event_id')
+      .references(() => secretNumberEvents.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    telegramUserId: text('telegram_user_id').notNull(),
+    username: text('username'),
+    firstName: text('first_name').notNull().default('Player'),
+    guessValue: integer('guess_value').notNull(),
+    isCorrect: boolean('is_correct').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_secret_guesses_event_user').on(table.eventId, table.telegramUserId, table.guessValue),
+  ]
+);
+
+// ============================================================
+// ULTIMATE ARENA, DAILY DROPS, AI RECAPS & STUDIO 2.0 (ADDITIVE)
+// ============================================================
+
+export const dailyDropSnapshots = pgTable(
+  'daily_drop_snapshots',
+  {
+    id: serial('id').primaryKey(),
+    snapshotDate: text('snapshot_date').notNull(),
+    scopeKey: text('scope_key').notNull(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    totalMessages: integer('total_messages').notNull().default(0),
+    activeMembers: integer('active_members').notNull().default(0),
+    topMemberName: text('top_member_name'),
+    topMemberCount: integer('top_member_count').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_daily_drop_date_scope').on(table.snapshotDate, table.scopeKey),
+  ]
+);
+
+export const groupAiRecaps = pgTable(
+  'group_ai_recaps',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'cascade' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    recapType: text('recap_type').notNull().default('recap'),
+    persona: text('persona').notNull().default('analyst'),
+    messageCount: integer('message_count').notNull().default(0),
+    summaryText: text('summary_text').notNull(),
+    modelUsed: text('model_used'),
+    requestedByUserId: text('requested_by_user_id'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_group_ai_recaps_chat').on(table.telegramChatId, table.createdAt),
+  ]
+);
+
+export const groupAiPersonas = pgTable('group_ai_personas', {
+  telegramChatId: text('telegram_chat_id').primaryKey(),
+  persona: text('persona').notNull().default('analyst'),
+  updatedByUserId: text('updated_by_user_id'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const groupStudioGoals = pgTable(
+  'group_studio_goals',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    goalType: text('goal_type').notNull().default('daily_messages'),
+    targetValue: integer('target_value').notNull().default(500),
+    autoScale: boolean('auto_scale').notNull().default(true),
+    updatedByUserId: text('updated_by_user_id'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_group_studio_goals_group_type').on(table.groupId, table.goalType),
+  ]
+);
+
+export const userArenaRewardsState = pgTable('user_arena_rewards_state', {
+  telegramUserId: text('telegram_user_id').primaryKey(),
+  streakFreezes: integer('streak_freezes').notNull().default(1),
+  lastDailyMissionDate: text('last_daily_mission_date'),
+  lastWeeklyChestKey: text('last_weekly_chest_key'),
+  lastStreakRescueDate: text('last_streak_rescue_date'),
+  exploredGroupIds: text('explored_group_ids').notNull().default('[]'),
+  referralCode: text('referral_code'),
+  referredByUserId: text('referred_by_user_id'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const groupAiPools = pgTable('group_ai_pools', {
+  groupId: integer('group_id')
+    .primaryKey()
+    .references(() => groups.id, { onDelete: 'cascade' }),
+  telegramChatId: text('telegram_chat_id').notNull(),
+  poolCoins: integer('pool_coins').notNull().default(0),
+  contributorsCount: integer('contributors_count').notNull().default(0),
+  spotlightUntil: timestamp('spotlight_until', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export * from './economy-repair-schema';
+export * from './promo-schema';
+export * from './fed-media-schema';
+

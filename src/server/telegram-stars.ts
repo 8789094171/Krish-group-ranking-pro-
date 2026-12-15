@@ -20,6 +20,11 @@ import {
   sendTelegramInvoice,
   sendTelegramMessage,
 } from './telegram.ts';
+import {
+  activateMemberPaidSubscription,
+  getPaidMembershipConfig,
+} from './paid-membership.ts';
+import { activatePromoPaymentOnConfirmedStars } from './telegram-ads-system.ts';
 
 export const STARS_COMMAND_NAMES = new Set<string>(['donate', 'stars']);
 
@@ -43,7 +48,7 @@ export interface TelegramSuccessfulPayment {
   provider_payment_charge_id?: string;
 }
 
-async function createAndSendStarsInvoice(params: {
+export async function createAndSendStarsInvoice(params: {
   chatId: string | number;
   starsAmount: number;
   title: string;
@@ -253,6 +258,45 @@ export async function handleSuccessfulPaymentMessage(params: {
     },
   }).catch(() => {});
 
+  // Auto-activate paid member VIP subscription if payload is a plan purchase
+  let activatedPlanSummary = '';
+  if (params.from?.id && p.invoice_payload.startsWith('krish_sub_')) {
+    try {
+      const cfg = await getPaidMembershipConfig();
+      const isYearly =
+        p.invoice_payload.startsWith('krish_sub_yearly_') || p.total_amount >= cfg.yearlyStars;
+      const planType = isYearly ? 'yearly' : 'monthly';
+      const days = isYearly ? cfg.yearlyDays : cfg.monthlyDays;
+      const subRes = await activateMemberPaidSubscription({
+        user: params.from,
+        planType,
+        days,
+        grantedBy: `telegram_stars_${p.telegram_payment_charge_id}`,
+      });
+      activatedPlanSummary = `• VIP Activated: <b>${escapeHtml(subRes.vipTier)}</b> (Valid until ${subRes.expiresAt.toUTCString()})`;
+    } catch (subErr) {
+      console.error('[Stars] Failed to activate paid VIP on successful_payment:', subErr);
+    }
+  }
+
+  // Auto-activate Telegram Ads & Promotion subscription, campaign, or booking ONLY on confirmed Stars payment
+  if (params.from?.id && p.invoice_payload.startsWith('krish_ads_')) {
+    try {
+      const promoRes = await activatePromoPaymentOnConfirmedStars({
+        invoicePayload: p.invoice_payload,
+        telegramUserId: String(params.from.id),
+        username: params.from.username || null,
+        starsAmount: p.total_amount,
+        telegramPaymentChargeId: p.telegram_payment_charge_id,
+      });
+      if (promoRes.handled && promoRes.summary) {
+        activatedPlanSummary = promoRes.summary;
+      }
+    } catch (promoErr) {
+      console.error('[Stars] Failed to activate promo entitlement on successful_payment:', promoErr);
+    }
+  }
+
   const sender = params.from?.first_name
     ? escapeHtml(params.from.first_name)
     : 'Supporter';
@@ -262,22 +306,37 @@ export async function handleSuccessfulPaymentMessage(params: {
     parseMode: 'HTML',
     text: formatBotCard({
       theme: 'stars',
-      title: 'Thank You! Stars Payment Confirmed',
+      title: activatedPlanSummary ? 'Paid VIP Membership Activated!' : 'Thank You! Stars Payment Confirmed',
       statusBadge: 'PAID',
       lines: [
         `• Supporter: <b>${sender}</b>`,
         `• Amount Confirmed: <b>${p.total_amount} ⭐ (${escapeHtml(p.currency)})</b>`,
         `• Telegram Charge ID: <code>${escapeHtml(p.telegram_payment_charge_id)}</code>`,
         updated[0] ? `• Receipt Reference: <code>#${updated[0].id}</code>` : '',
-      ],
-      footer: 'Your support powers KRISH GROUP RANKING PRO infrastructure!',
+        activatedPlanSummary,
+      ].filter(Boolean),
+      footer: activatedPlanSummary
+        ? 'All member features are now unlocked! Use /myplan anytime.'
+        : 'Your support powers KRISH GROUP RANKING PRO infrastructure!',
     }),
   }).catch(() => {});
 
-  return { handled: true, reason: 'stars_payment_recorded' };
+  return {
+    handled: true,
+    reason: activatedPlanSummary ? 'stars_subscription_activated' : 'stars_payment_recorded',
+  };
 }
 
 export function registerStarsRoutes(app: Express) {
+  app.get('/api/stars/plans', async (_req, res) => {
+    try {
+      const config = await getPaidMembershipConfig();
+      res.json(config);
+    } catch (error) {
+      console.error('[Stars] Plans config error:', error);
+      res.status(500).json({ error: 'Unable to load paid plan configuration.' });
+    }
+  });
   app.get('/api/stars/summary', async (_req, res) => {
     try {
       const [rows, botInfo] = await Promise.all([

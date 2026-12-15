@@ -1023,8 +1023,20 @@ export async function confirmAndStartBroadcastJob(
       startedAt: nextStatus === 'running' ? now : null,
       updatedAt: now,
     })
-    .where(eq(broadcastJobs.id, jobId))
+    .where(
+      and(
+        eq(broadcastJobs.id, jobId),
+        inArray(broadcastJobs.status, ['awaiting_confirmation', 'draft'])
+      )
+    )
     .returning();
+
+  if (updated.length === 0) {
+    return {
+      ok: false,
+      error: `Broadcast job #${jobId} was already confirmed or is no longer awaiting confirmation.`,
+    };
+  }
 
   await writeBroadcastLog({
     jobId,
@@ -1079,6 +1091,7 @@ async function sendTelegramBroadcastCompletionReport(jobId: number): Promise<voi
     if (!detail) return;
     const { job, recipients } = detail;
     if (job.source !== 'telegram' || !job.createdByTelegramId) return;
+    if (job.status === 'cancelled' || job.status === 'stopped') return;
 
     const pinnedCount = recipients.filter((r) => r.pinned).length;
     const failedRows = recipients.filter((r) => r.status === 'failed');
@@ -1196,14 +1209,19 @@ export async function executeBroadcastJob(
 
         if (pendingRows.length === 0) {
           await refreshJobCounters(jobId);
-          await db
+          const completedRows = await db
             .update(broadcastJobs)
             .set({
               status: 'completed',
               completedAt: new Date(),
               updatedAt: new Date(),
             })
-            .where(and(eq(broadcastJobs.id, jobId), eq(broadcastJobs.status, 'running')));
+            .where(and(eq(broadcastJobs.id, jobId), eq(broadcastJobs.status, 'running')))
+            .returning({ id: broadcastJobs.id });
+
+          if (completedRows.length === 0) {
+            break;
+          }
 
           await writeBroadcastLog({
             jobId,
@@ -1364,6 +1382,33 @@ export async function executeBroadcastJob(
           }
         }
 
+        // Re-check job state right before delivery so concurrent Cancel/Pause/Stop halts immediately
+        const [preSendJobState] = await db
+          .select({ status: broadcastJobs.status })
+          .from(broadcastJobs)
+          .where(eq(broadcastJobs.id, jobId))
+          .limit(1);
+        if (!preSendJobState || preSendJobState.status !== 'running' || emergencyStopRequested) {
+          await db
+            .update(broadcastRecipients)
+            .set({
+              status: preSendJobState?.status === 'cancelled' ? 'skipped' : 'pending',
+              errorMessage:
+                preSendJobState?.status === 'cancelled'
+                  ? 'Cancelled during delivery by administrator'
+                  : null,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(broadcastRecipients.id, recipient.id),
+                eq(broadcastRecipients.status, 'sending')
+              )
+            );
+          await refreshJobCounters(jobId);
+          break;
+        }
+
         // 2. Dry-Run Mode: validate permissions & payload WITHOUT calling Telegram send API
         if (job.dryRun) {
           await db
@@ -1481,7 +1526,7 @@ export async function executeBroadcastJob(
 
           // Respect Telegram 429 Too Many Requests retry_after
           if (sendResult.errorCode === 429 && sendResult.retryAfter && attempt < 3) {
-            const waitSeconds = Math.min(Math.max(sendResult.retryAfter, 1), 60) + 1;
+            const waitSeconds = Math.min(Math.max(sendResult.retryAfter, 1), 180) + 2;
             await db
               .update(broadcastRecipients)
               .set({ retryCount: attempt, updatedAt: new Date() })
@@ -1498,6 +1543,25 @@ export async function executeBroadcastJob(
             });
 
             await sleepMs(waitSeconds * 1000);
+            if (emergencyStopRequested) {
+              await db
+                .update(broadcastRecipients)
+                .set({ status: 'pending', updatedAt: new Date() })
+                .where(eq(broadcastRecipients.id, recipient.id));
+              break;
+            }
+            const [latestJobState] = await db
+              .select({ status: broadcastJobs.status })
+              .from(broadcastJobs)
+              .where(eq(broadcastJobs.id, jobId))
+              .limit(1);
+            if (!latestJobState || latestJobState.status !== 'running') {
+              await db
+                .update(broadcastRecipients)
+                .set({ status: 'pending', updatedAt: new Date() })
+                .where(eq(broadcastRecipients.id, recipient.id));
+              break;
+            }
             continue;
           }
 
@@ -1694,12 +1758,12 @@ export async function stopBroadcastJob(jobId?: number): Promise<{
     : await db
         .select()
         .from(broadcastJobs)
-        .where(inArray(broadcastJobs.status, ['running', 'paused']))
+        .where(inArray(broadcastJobs.status, ['running', 'paused', 'scheduled']))
         .orderBy(desc(broadcastJobs.id))
         .limit(1);
 
   if (target.length === 0) {
-    return { ok: false, error: 'No active or paused broadcast found to stop.' };
+    return { ok: false, error: 'No active, paused, or scheduled broadcast found to stop.' };
   }
 
   if (!['running', 'paused', 'scheduled'].includes(target[0].status)) {
@@ -1738,46 +1802,97 @@ export async function cancelBroadcastJob(jobId?: number): Promise<{
   job?: typeof broadcastJobs.$inferSelect;
   error?: string;
 }> {
+  const cancellableStatuses = [
+    'running',
+    'paused',
+    'scheduled',
+    'awaiting_confirmation',
+    'draft',
+  ];
+
   const target = jobId
     ? await db.select().from(broadcastJobs).where(eq(broadcastJobs.id, jobId)).limit(1)
     : await db
         .select()
         .from(broadcastJobs)
-        .where(inArray(broadcastJobs.status, ['awaiting_confirmation', 'scheduled', 'draft']))
+        .where(inArray(broadcastJobs.status, cancellableStatuses))
         .orderBy(desc(broadcastJobs.id))
         .limit(1);
 
   if (target.length === 0) {
-    return { ok: false, error: 'No pending or scheduled broadcast found to cancel.' };
+    return { ok: false, error: 'No active, paused, scheduled, or pending broadcast found to cancel.' };
   }
 
-  if (!['awaiting_confirmation', 'scheduled', 'draft'].includes(target[0].status)) {
+  const prevStatus = target[0].status;
+  if (!cancellableStatuses.includes(prevStatus)) {
     return {
       ok: false,
-      error: `Broadcast #${target[0].id} has status "${target[0].status}". Use /broadcaststop for active jobs.`,
+      error: `Broadcast #${target[0].id} is already "${prevStatus}".`,
+    };
+  }
+
+  const now = new Date();
+  const updatedJobRows = await db
+    .update(broadcastJobs)
+    .set({ status: 'cancelled', completedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(broadcastJobs.id, target[0].id),
+        inArray(broadcastJobs.status, cancellableStatuses)
+      )
+    )
+    .returning();
+
+  if (updatedJobRows.length === 0) {
+    const [latest] = await db
+      .select()
+      .from(broadcastJobs)
+      .where(eq(broadcastJobs.id, target[0].id))
+      .limit(1);
+    return {
+      ok: false,
+      error: `Broadcast #${target[0].id} is already "${latest?.status ?? 'finished'}".`,
     };
   }
 
   await db
     .update(broadcastRecipients)
-    .set({ status: 'skipped', errorMessage: 'Cancelled before delivery', updatedAt: new Date() })
-    .where(eq(broadcastRecipients.jobId, target[0].id));
+    .set({
+      status: 'skipped',
+      errorMessage:
+        prevStatus === 'running' || prevStatus === 'paused'
+          ? 'Cancelled during delivery by administrator'
+          : 'Cancelled by administrator',
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(broadcastRecipients.jobId, target[0].id),
+        or(
+          eq(broadcastRecipients.status, 'pending'),
+          and(
+            eq(broadcastRecipients.status, 'sending'),
+            sql`${broadcastRecipients.telegramMessageId} IS NULL`
+          )
+        )
+      )
+    );
 
   await refreshJobCounters(target[0].id);
-  const updated = await db
-    .update(broadcastJobs)
-    .set({ status: 'cancelled', completedAt: new Date(), updatedAt: new Date() })
+  const [finalJob] = await db
+    .select()
+    .from(broadcastJobs)
     .where(eq(broadcastJobs.id, target[0].id))
-    .returning();
+    .limit(1);
 
   await writeBroadcastLog({
     jobId: target[0].id,
     level: 'warn',
     event: 'cancelled',
-    message: `Pending broadcast job #${target[0].id} cancelled by administrator.`,
+    message: `Broadcast job #${target[0].id} cancelled by administrator (was ${prevStatus}).`,
   });
 
-  return { ok: true, job: updated[0] };
+  return { ok: true, job: finalJob || updatedJobRows[0] };
 }
 
 export async function emergencyStopAllBroadcasts(actorUid?: string | null, actorEmail?: string | null) {
@@ -2247,14 +2362,18 @@ export async function getBroadcastJobDetail(jobId: number) {
 
 export async function runBroadcastSchedulerTick() {
   const pool = createPool();
+  let lockClient: import('pg').PoolClient | null = null;
+  let lockBroken = false;
   let lockAcquired = false;
   try {
-    const lockRes = await withDbRetry(
-      () =>
-        pool.query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1) AS locked', [
-          BROADCAST_SCHEDULER_LOCK_KEY,
-        ]),
-      3
+    lockClient = await pool.connect();
+    lockClient.setMaxListeners(30);
+    lockClient.on('error', () => {
+      lockBroken = true;
+    });
+    const lockRes = await lockClient.query<{ locked: boolean }>(
+      'SELECT pg_try_advisory_lock($1) AS locked',
+      [BROADCAST_SCHEDULER_LOCK_KEY]
     );
     if (!lockRes.rows[0]?.locked) {
       return;
@@ -2277,13 +2396,24 @@ export async function runBroadcastSchedulerTick() {
     );
 
     for (const due of dueJobs) {
-      emergencyStopRequested = false;
-      await withDbRetry(() =>
+      const claimedDue = await withDbRetry(() =>
         db
           .update(broadcastJobs)
           .set({ status: 'running', startedAt: now, updatedAt: now })
-          .where(and(eq(broadcastJobs.id, due.id), eq(broadcastJobs.status, 'scheduled')))
+          .where(
+            and(
+              eq(broadcastJobs.id, due.id),
+              eq(broadcastJobs.status, 'scheduled'),
+              lte(broadcastJobs.scheduledFor, now)
+            )
+          )
+          .returning({ id: broadcastJobs.id })
       );
+      if (claimedDue.length === 0) {
+        continue;
+      }
+
+      emergencyStopRequested = false;
 
       await writeBroadcastLog({
         jobId: due.id,
@@ -2334,12 +2464,15 @@ export async function runBroadcastSchedulerTick() {
       console.warn(`[Broadcast Scheduler] Tick skipped: ${msg}`);
     }
   } finally {
-    if (lockAcquired) {
-      try {
-        await pool.query('SELECT pg_advisory_unlock($1)', [BROADCAST_SCHEDULER_LOCK_KEY]);
-      } catch {
-        // Ignore unlock error if connection dropped
+    if (lockClient) {
+      if (lockAcquired && !lockBroken) {
+        try {
+          await lockClient.query('SELECT pg_advisory_unlock($1)', [BROADCAST_SCHEDULER_LOCK_KEY]);
+        } catch {
+          lockBroken = true;
+        }
       }
+      lockClient.release(lockBroken);
     }
   }
 }

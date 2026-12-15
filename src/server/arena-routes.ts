@@ -14,6 +14,7 @@ import {
   profiles,
 } from '../db/schema.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
+import { generateContentWithFallback } from './ai-telemetry.ts';
 import { createRateLimiter } from './platform-routes.ts';
 
 function computeTier(xp: number): { tier: string; nextTier: string; minXp: number; maxXp: number; progressPct: number } {
@@ -72,8 +73,26 @@ export function registerArenaRoutes(app: express.Express) {
       const userUid = req.profile!.uid;
       const arena = await getOrCreateArenaProfile(userUid);
 
-      // Fetch message activity stats
+      // Fetch real user profile & live DB metrics for wrapped2026
       const [userProfile] = await db.select().from(profiles).where(eq(profiles.uid, userUid)).limit(1);
+      const [topGroupRow] = await db
+        .select({ title: groups.title })
+        .from(groups)
+        .where(eq(groups.isActive, true))
+        .orderBy(desc(groups.allTimeScore))
+        .limit(1);
+      const [unlockedBadges] = await db
+        .select({ cnt: sql<number>`COUNT(*) FILTER (WHERE unlocked_at IS NOT NULL)::int` })
+        .from(arenaAchievements)
+        .where(eq(arenaAchievements.userUid, userUid));
+      const [rankStats] = await db
+        .select({
+          totalUsers: sql<number>`COUNT(*)::int`,
+          higherUsers: sql<number>`COUNT(*) FILTER (WHERE xp > ${arena.xp})::int`,
+        })
+        .from(arenaProfiles);
+      const totalArenaUsers = Math.max(1, Number(rankStats?.totalUsers ?? 1));
+      const percentileNum = Math.max(1, Math.min(100, Math.ceil(((Number(rankStats?.higherUsers ?? 0) + 1) / totalArenaUsers) * 100)));
 
       res.json({
         ok: true,
@@ -84,11 +103,11 @@ export function registerArenaRoutes(app: express.Express) {
           email: userProfile?.email || '',
         },
         wrapped2026: {
-          totalMessagesEstimated: arena.xp * 4,
-          favoriteGroup: 'KRISH OFFICIAL ARENA',
-          peakMonth: 'November',
-          rankPercentile: 'Top 5%',
-          badgeCount: 6,
+          totalMessagesEstimated: arena.seasonPoints,
+          favoriteGroup: topGroupRow?.title || 'No Active Group Yet',
+          peakMonth: new Date().toLocaleString('en-US', { month: 'long', timeZone: 'UTC' }),
+          rankPercentile: `Top ${percentileNum}%`,
+          badgeCount: Number(unlockedBadges?.cnt ?? 0),
         },
       });
     } catch (err) {
@@ -319,9 +338,9 @@ export function registerArenaRoutes(app: express.Express) {
           .values({
             userUid,
             achievementKey: item.key,
-            progress: 120, // pre-seeded sample progress
+            progress: 0,
             target: item.target,
-            unlockedAt: new Date(),
+            unlockedAt: null,
           })
           .onConflictDoNothing();
       }
@@ -477,12 +496,19 @@ export function registerArenaRoutes(app: express.Express) {
         httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
       });
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+      const { response, model } = await generateContentWithFallback({
+        ai,
         contents: 'Provide an energetic 3-sentence AI recap of the top Telegram group activity, praising active grinders and hyping up the competition for the current season.',
+        channel: 'arena_recap',
+        feature: 'season_recap',
+        actorUid: req.user?.uid ?? null,
       });
 
-      res.json({ ok: true, recap: response.text || 'Group activity is thriving! Keep sending messages to claim the #1 leaderboard spot.' });
+      res.json({
+        ok: true,
+        model,
+        recap: response.text || 'Group activity is thriving! Keep sending messages to claim the #1 leaderboard spot.',
+      });
     } catch (err) {
       console.error('AI recap failed:', err);
       res.status(502).json({ error: 'AI recap service is currently unavailable.' });

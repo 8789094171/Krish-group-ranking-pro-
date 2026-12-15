@@ -21,6 +21,13 @@ import {
 import type { RouteKey } from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/api';
+import {
+  deleteFirestoreStickerConfig,
+  syncEmojiSystemToFirestore,
+  type EmojiSlotSyncItem,
+  type EmojiSystemSyncInput,
+  type StickerMediaSyncItem,
+} from '../lib/firestore-emoji';
 import type {
   AdminOverviewResponse,
   AdminUserWithPermissions,
@@ -38,7 +45,28 @@ interface AdminPageProps {
   onNavigate?: (route: RouteKey) => void;
 }
 
-type AdminTab = 'overview' | 'users' | 'bots' | 'picwork' | 'rankings' | 'reports' | 'audit';
+type AdminTab = 'overview' | 'users' | 'bots' | 'emoji' | 'picwork' | 'rankings' | 'reports' | 'audit';
+
+interface EmojiSystemResponse {
+  ok: boolean;
+  config: EmojiSystemSyncInput & { updatedAt?: string };
+  stickers: StickerMediaSyncItem[];
+  eligibility: {
+    botConnected: boolean;
+    botUsername: string | null;
+    botId: number | null;
+    customEmojiEnabled: boolean;
+    fallbackMode: 'auto' | 'always_unicode';
+    configuredCustomEmojiCount: number;
+    verifiedCustomEmojiCount: number;
+    unverifiedSlots: string[];
+    telegramApiCheckOk: boolean;
+    telegramApiCheckError: string | null;
+    eligibleForVerifiedCustomEmojis: boolean;
+    lastFallbackReason: string | null;
+    lastFallbackAt: string | null;
+  };
+}
 
 interface PicWorkAdminStatus {
   ok: boolean;
@@ -78,6 +106,15 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [picWorkStatus, setPicWorkStatus] = useState<PicWorkAdminStatus | null>(null);
   const [picWorkLogs, setPicWorkLogs] = useState<PicWorkTelemetryLog[]>([]);
+  const [emojiData, setEmojiData] = useState<EmojiSystemResponse | null>(null);
+  const [slotKeyInput, setSlotKeyInput] = useState('crown');
+  const [customEmojiIdInput, setCustomEmojiIdInput] = useState('');
+  const [fallbackEmojiInput, setFallbackEmojiInput] = useState('👑');
+  const [packUrlInput, setPackUrlInput] = useState('');
+  const [stickerKeyInput, setStickerKeyInput] = useState('');
+  const [stickerKindInput, setStickerKindInput] = useState<'static_sticker' | 'animated_sticker' | 'video_sticker' | 'animation'>('static_sticker');
+  const [stickerFileIdInput, setStickerFileIdInput] = useState('');
+  const [stickerEmojiInput, setStickerEmojiInput] = useState('🏆');
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -94,7 +131,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setError(null);
     try {
       const token = await getIdToken();
-      const [ov, usr, bts, rl, rep, aud, pwStat, pwLog] = await Promise.all([
+      const [ov, usr, bts, rl, rep, aud, pwStat, pwLog, emjSys] = await Promise.all([
         apiRequest<AdminOverviewResponse>('/api/admin/overview', { token }),
         apiRequest<{ users: AdminUserWithPermissions[] }>('/api/admin/users-permissions', { token }),
         apiRequest<{ bots: ConnectedBotRecord[] }>('/api/admin/bots', { token }),
@@ -103,6 +140,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         apiRequest<{ logs: AuditLogRecord[] }>('/api/admin/audit-logs', { token }),
         apiRequest<PicWorkAdminStatus>('/api/picwork/status', { token }).catch(() => null),
         apiRequest<{ recent: PicWorkTelemetryLog[] }>('/api/picwork/logs', { token }).catch(() => null),
+        apiRequest<EmojiSystemResponse>('/api/admin/emoji-system', { token }).catch(() => null),
       ]);
       setOverview(ov);
       setUsers(usr.users || []);
@@ -112,6 +150,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       setAuditLogs(aud.logs || []);
       setPicWorkStatus(pwStat);
       setPicWorkLogs(pwLog?.recent || []);
+      setEmojiData(emjSys);
       setMaintEnabled(ov.maintenanceMode.enabled);
       setMaintMessage(ov.maintenanceMode.message || '');
       if (ov.integration.expectedWebhookUrl && !webhookUrl) {
@@ -267,6 +306,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             { id: 'overview', label: 'Overview & Health', icon: Activity },
             { id: 'users', label: `Users & Permissions (${users.length})`, icon: Users },
             { id: 'bots', label: `Connected Bots (${bots.length})`, icon: Bot },
+            { id: 'emoji', label: 'Emoji & Stickers', icon: Sparkles },
             { id: 'picwork', label: 'PIC WORK BOT Engine', icon: Wand2 },
             { id: 'rankings', label: 'Rankings & Rules', icon: Sliders },
             { id: 'reports', label: `Reports (${overview?.counts.openReports ?? 0} open)`, icon: Flag },
@@ -934,6 +974,397 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB 4b: Real Emoji, Sticker & Animation Studio */}
+      {tab === 'emoji' && (
+        <div className="space-y-6">
+          <div className="glass-panel rounded-2xl p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-bold text-white">
+                  Real Telegram Custom Emoji, Sticker &amp; Animation Studio
+                </h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Verifies numeric <code>custom_emoji_id</code> via <code>getCustomEmojiStickers</code>, validates media <code>file_id</code> via <code>getFile</code>, and falls back to native Unicode automatically.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={busy === 'emoji-probe'}
+                  onClick={() =>
+                    runAction(
+                      'emoji-probe',
+                      async (token) => {
+                        await apiRequest('/api/admin/emoji-system/probe', { method: 'POST', token, body: {} });
+                      },
+                      'Telegram Custom Emoji API eligibility check completed.'
+                    )
+                  }
+                  className="glass-btn-secondary inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" /> Verify Bot Eligibility
+                </button>
+                <button
+                  type="button"
+                  disabled={busy === 'emoji-firebase-sync' || !emojiData}
+                  onClick={() =>
+                    runAction(
+                      'emoji-firebase-sync',
+                      async () => {
+                        if (!emojiData) return;
+                        await syncEmojiSystemToFirestore({
+                          config: emojiData.config,
+                          stickers: emojiData.stickers,
+                        });
+                      },
+                      'Emoji & Sticker configuration synced to Firebase Firestore (emoji_configs + sticker_media_configs).'
+                    )
+                  }
+                  className="glass-btn-primary inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold disabled:opacity-50"
+                >
+                  <Database className="h-3.5 w-3.5" /> Sync to Firebase
+                </button>
+              </div>
+            </div>
+
+            {emojiData && (
+              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-3">
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
+                  <p className="text-[11px] font-semibold text-zinc-400">Telegram Custom Emoji Eligibility</p>
+                  <p className={`mt-1 font-display text-sm font-bold ${emojiData.eligibility.eligibleForVerifiedCustomEmojis ? 'text-emerald-300' : 'text-amber-300'}`}>
+                    {emojiData.eligibility.eligibleForVerifiedCustomEmojis
+                      ? 'Verified Custom Emojis Active'
+                      : 'Native Unicode Fallback Active'}
+                  </p>
+                  <p className="mt-1 text-[11px] text-zinc-400">
+                    {emojiData.eligibility.botConnected
+                      ? `@${emojiData.eligibility.botUsername || emojiData.eligibility.botId}`
+                      : 'Bot token not connected'}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
+                  <p className="text-[11px] font-semibold text-zinc-400">Verified Emoji Slots</p>
+                  <p className="mt-1 font-display text-sm font-bold text-white tabular-nums">
+                    {emojiData.eligibility.verifiedCustomEmojiCount} / {Object.keys(emojiData.config.slots || {}).length} Slots
+                  </p>
+                  <p className="mt-1 text-[11px] text-zinc-400">
+                    Mode: <code className="text-amber-300">{emojiData.config.fallbackMode}</code>
+                  </p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
+                  <p className="text-[11px] font-semibold text-zinc-400">Fallback &amp; API Diagnostics</p>
+                  <p className="mt-1 text-xs text-zinc-200">
+                    {emojiData.eligibility.telegramApiCheckError ||
+                      emojiData.eligibility.lastFallbackReason ||
+                      'No rejection errors recorded'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busy === 'emoji-mode'}
+                onClick={() =>
+                  runAction(
+                    'emoji-mode',
+                    async (token) => {
+                      await apiRequest('/api/admin/emoji-system/settings', {
+                        method: 'PUT',
+                        token,
+                        body: {
+                          customEmojiEnabled: true,
+                          fallbackMode: emojiData?.config.fallbackMode === 'always_unicode' ? 'auto' : 'always_unicode',
+                        },
+                      });
+                    },
+                    'Updated custom emoji fallback policy.'
+                  )
+                }
+                className="glass-btn-secondary rounded-xl px-3 py-1.5 text-xs font-semibold"
+              >
+                {emojiData?.config.fallbackMode === 'always_unicode'
+                  ? 'Switch to Auto Custom Emoji + Fallback'
+                  : 'Force Native Unicode Mode'}
+              </button>
+            </div>
+          </div>
+
+          {/* Configure & Verify Custom Emoji Slot */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <div className="glass-panel rounded-2xl p-5 space-y-3">
+              <h3 className="font-display text-sm font-bold text-white">Verify &amp; Bind Custom Emoji Slot</h3>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <select
+                  value={slotKeyInput}
+                  onChange={(e) => setSlotKeyInput(e.target.value)}
+                  className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white"
+                >
+                  {Object.keys(emojiData?.config.slots || { crown: 1, trophy: 1, diamond: 1, spark: 1, shield: 1, bolt: 1, star: 1, chart: 1, fire: 1, settings: 1 }).map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={customEmojiIdInput}
+                  onChange={(e) => setCustomEmojiIdInput(e.target.value)}
+                  placeholder="Numeric custom_emoji_id"
+                  className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-zinc-500"
+                />
+                <input
+                  type="text"
+                  value={fallbackEmojiInput}
+                  onChange={(e) => setFallbackEmojiInput(e.target.value)}
+                  placeholder="Unicode fallback"
+                  className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-zinc-500"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={busy === 'emoji-bind' || !customEmojiIdInput.trim()}
+                onClick={() =>
+                  runAction(
+                    'emoji-bind',
+                    async (token) => {
+                      await apiRequest('/api/admin/emoji-system/emoji', {
+                        method: 'POST',
+                        token,
+                        body: {
+                          slotKey: slotKeyInput,
+                          customEmojiId: customEmojiIdInput.trim(),
+                          fallbackEmoji: fallbackEmojiInput.trim(),
+                        },
+                      });
+                      setCustomEmojiIdInput('');
+                    },
+                    `Verified & saved custom emoji for "${slotKeyInput}".`
+                  )
+                }
+                className="glass-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" /> Verify via Telegram API &amp; Save
+              </button>
+
+              <div className="border-t border-white/10 pt-3">
+                <label className="block text-[11px] font-semibold text-zinc-400">
+                  Import Telegram Emoji/Sticker Pack (t.me/addemoji/... or shortname)
+                </label>
+                <div className="mt-1.5 flex gap-2">
+                  <input
+                    type="text"
+                    value={packUrlInput}
+                    onChange={(e) => setPackUrlInput(e.target.value)}
+                    placeholder="https://t.me/addemoji/PackShortName"
+                    className="flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-zinc-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={busy === 'emoji-pack' || !packUrlInput.trim()}
+                    onClick={() =>
+                      runAction(
+                        'emoji-pack',
+                        async (token) => {
+                          await apiRequest('/api/admin/emoji-system/emoji', {
+                            method: 'POST',
+                            token,
+                            body: { packUrlOrName: packUrlInput.trim() },
+                          });
+                          setPackUrlInput('');
+                        },
+                        'Imported Telegram emoji/sticker pack.'
+                      )
+                    }
+                    className="glass-btn-secondary rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-50"
+                  >
+                    Import Pack
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Register Verified Sticker or Animation */}
+            <div className="glass-panel rounded-2xl p-5 space-y-3">
+              <h3 className="font-display text-sm font-bold text-white">Register Verified Sticker / Animation</h3>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={stickerKeyInput}
+                  onChange={(e) => setStickerKeyInput(e.target.value)}
+                  placeholder="Key (e.g. welcome_crown)"
+                  className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-zinc-500"
+                />
+                <select
+                  value={stickerKindInput}
+                  onChange={(e) => setStickerKindInput(e.target.value as typeof stickerKindInput)}
+                  className="rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white"
+                >
+                  <option value="static_sticker">Static Sticker (.webp)</option>
+                  <option value="animated_sticker">Animated Sticker (.tgs)</option>
+                  <option value="video_sticker">Video Sticker (.webm)</option>
+                  <option value="animation">Animation / GIF</option>
+                </select>
+                <input
+                  type="text"
+                  value={stickerFileIdInput}
+                  onChange={(e) => setStickerFileIdInput(e.target.value)}
+                  placeholder="Telegram file_id"
+                  className="sm:col-span-2 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white placeholder:text-zinc-500"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={stickerEmojiInput}
+                  onChange={(e) => setStickerEmojiInput(e.target.value)}
+                  placeholder="Emoji"
+                  className="w-20 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  disabled={busy === 'sticker-add' || !stickerKeyInput.trim() || !stickerFileIdInput.trim()}
+                  onClick={() =>
+                    runAction(
+                      'sticker-add',
+                      async (token) => {
+                        await apiRequest('/api/admin/emoji-system/sticker', {
+                          method: 'POST',
+                          token,
+                          body: {
+                            mediaKey: stickerKeyInput.trim(),
+                            mediaKind: stickerKindInput,
+                            fileId: stickerFileIdInput.trim(),
+                            emoji: stickerEmojiInput.trim() || '✨',
+                          },
+                        });
+                        setStickerKeyInput('');
+                        setStickerFileIdInput('');
+                      },
+                      'Verified Telegram file_id via getFile and registered media.'
+                    )
+                  }
+                  className="glass-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" /> Verify file_id &amp; Register
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Slots Table + Sticker Registry Table */}
+          <div className="glass-panel rounded-2xl p-5">
+            <h3 className="mb-3 font-display text-sm font-bold text-white">Active Emoji Branding Slots</h3>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-white/10 text-[11px] font-semibold text-zinc-400 uppercase">
+                    <th className="px-3 py-2">Slot</th>
+                    <th className="px-3 py-2">Fallback</th>
+                    <th className="px-3 py-2">Custom Emoji ID</th>
+                    <th className="px-3 py-2">Telegram API</th>
+                    <th className="px-3 py-2 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {Object.values((emojiData?.config.slots || {}) as Record<string, EmojiSlotSyncItem>).map((slot) => (
+                    <tr key={slot.slotKey}>
+                      <td className="px-3 py-2 font-mono font-semibold text-amber-300">{slot.slotKey}</td>
+                      <td className="px-3 py-2 text-base">{slot.fallbackEmoji}</td>
+                      <td className="px-3 py-2 font-mono text-zinc-300">{slot.customEmojiId || '— (Unicode)'}</td>
+                      <td className="px-3 py-2">
+                        <span className={`text-[11px] font-bold ${slot.verifiedByTelegramApi ? 'text-emerald-400' : 'text-zinc-400'}`}>
+                          {slot.verifiedByTelegramApi ? 'VERIFIED' : 'UNICODE FALLBACK'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {slot.customEmojiId && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction(
+                                `rm-slot-${slot.slotKey}`,
+                                async (token) => {
+                                  await apiRequest(`/api/admin/emoji-system/emoji/${slot.slotKey}`, {
+                                    method: 'DELETE',
+                                    token,
+                                  });
+                                },
+                                `Reverted "${slot.slotKey}" to Unicode fallback.`
+                              )
+                            }
+                            className="glass-btn-secondary rounded-lg px-2.5 py-1 text-[11px]"
+                          >
+                            Revert Unicode
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="glass-panel rounded-2xl p-5">
+            <h3 className="mb-3 font-display text-sm font-bold text-white">
+              Verified Stickers &amp; Animations ({emojiData?.stickers.length ?? 0})
+            </h3>
+            {(emojiData?.stickers.length ?? 0) === 0 ? (
+              <p className="text-xs text-zinc-400">
+                No custom stickers or animations registered yet. Use Telegram <code>/sticker add &lt;key&gt;</code> replying to any sticker/GIF, or add a verified <code>file_id</code> above.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-white/10 text-[11px] font-semibold text-zinc-400 uppercase">
+                      <th className="px-3 py-2">Key</th>
+                      <th className="px-3 py-2">Kind</th>
+                      <th className="px-3 py-2">Emoji</th>
+                      <th className="px-3 py-2">file_id</th>
+                      <th className="px-3 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/10">
+                    {emojiData?.stickers.map((st) => (
+                      <tr key={st.mediaKey}>
+                        <td className="px-3 py-2 font-mono font-semibold text-white">{st.mediaKey}</td>
+                        <td className="px-3 py-2 font-mono text-purple-300">{st.mediaKind}</td>
+                        <td className="px-3 py-2">{st.emoji}</td>
+                        <td className="px-3 py-2 font-mono text-zinc-400">{st.fileId.slice(0, 28)}…</td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction(
+                                `rm-st-${st.mediaKey}`,
+                                async (token) => {
+                                  await apiRequest(`/api/admin/emoji-system/sticker/${st.mediaKey}`, {
+                                    method: 'DELETE',
+                                    token,
+                                  });
+                                  await deleteFirestoreStickerConfig(st.mediaKey).catch(() => {});
+                                },
+                                `Removed "${st.mediaKey}".`
+                              )
+                            }
+                            className="glass-btn-secondary rounded-lg px-2.5 py-1 text-[11px] text-rose-300"
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

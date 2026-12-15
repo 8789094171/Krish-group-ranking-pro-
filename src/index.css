@@ -479,4 +479,75 @@
   .page-transition-enter {
     animation: none;
   }
+  .skeleton-shimmer {
+    animation: none;
+  }
 }
+
+/* ============================================================
+   ADVANCED INTELLIGENCE & GROWTH HUB — ROYAL GOLD + NEON PURPLE
+   ============================================================ */
+
+.neon-panel-royal {
+  background: linear-gradient(155deg, rgba(19, 15, 29, 0.9) 0%, rgba(7, 7, 13, 0.96) 100%);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid rgba(245, 196, 81, 0.24);
+  box-shadow:
+    0 22px 48px -18px rgba(0, 0, 0, 0.95),
+    0 0 30px -14px rgba(168, 85, 247, 0.25),
+    inset 0 1px 0 0 rgba(254, 240, 138, 0.14);
+}
+
+.royal-tab-pill {
+  border: 1px solid rgba(212, 175, 55, 0.22);
+  background: rgba(15, 14, 24, 0.78);
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+}
+
+.royal-tab-pill:hover {
+  border-color: rgba(245, 196, 81, 0.5);
+  background: rgba(28, 22, 42, 0.88);
+}
+
+.royal-tab-pill-active {
+  background: linear-gradient(135deg, rgba(245, 196, 81, 0.22) 0%, rgba(168, 85, 247, 0.24) 100%);
+  border-color: rgba(245, 196, 81, 0.68);
+  color: #fef3c7;
+  box-shadow: 0 0 24px -8px rgba(245, 196, 81, 0.45), 0 0 20px -10px rgba(168, 85, 247, 0.45);
+}
+
+@keyframes krishShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.skeleton-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(24, 22, 36, 0.65) 25%,
+    rgba(168, 85, 247, 0.18) 50%,
+    rgba(24, 22, 36, 0.65) 75%
+  );
+  background-size: 200% 100%;
+  animation: krishShimmer 1.6s ease-in-out infinite;
+}
+
+.data-table-premium th {
+  background: rgba(12, 11, 20, 0.94);
+  border-bottom: 1px solid rgba(245, 196, 81, 0.22);
+}
+
+.data-table-premium tbody tr {
+  border-bottom: 1px solid rgba(168, 85, 247, 0.12);
+  transition: background-color 120ms ease;
+}
+
+.data-table-premium tbody tr:hover {
+  background-color: rgba(168, 85, 247, 0.08);
+}
+

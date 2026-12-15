@@ -1,0 +1,6 @@
+{
+  "name": "KRISH GROUP RANKING PRO",
+  "description": "Real-time Telegram group ranking, verified activity analytics, and transparent leaderboard platform powered by Telegram Bot API webhooks and PostgreSQL.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

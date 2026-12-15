@@ -10,6 +10,8 @@ import { getActiveBotContext } from './bot-context.ts';
 import { escapeHtml } from './bot-leaderboard.ts';
 import { isAuthorizedTelegramAdmin } from './broadcast.ts';
 import type { BroadcastCommandMessage } from './broadcast-commands.ts';
+import { isMemberUnlimited } from './member-access-control.ts';
+import { extractRealUsageTokens, recordAiUsageLog } from './ai-telemetry.ts';
 import {
   getVerifiedBotInfo,
   isTelegramChatAdministrator,
@@ -88,6 +90,9 @@ async function callGeminiWithQuotaFallback(params: {
   contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }>;
   systemInstruction: string;
   channel: 'telegram' | 'web';
+  actorUid?: string | null;
+  telegramUserId?: string | number | null;
+  telegramChatId?: string | number | null;
 }): Promise<
   | { ok: true; reply: string; model: string }
   | { ok: false; status: number; error: string; userMessage: string }
@@ -100,11 +105,15 @@ async function callGeminiWithQuotaFallback(params: {
   const modelsToTry = candidates.length > 0 ? candidates : [FALLBACK_LITE_MODEL, DEFAULT_MODEL];
 
   let lastErrMsg = '';
+  let lastModelTried: string = modelsToTry[0] || DEFAULT_MODEL;
   let sawQuotaError = false;
   let sawTimeoutError = false;
+  const overallStartedAt = Date.now();
 
   for (const modelName of modelsToTry) {
+    lastModelTried = modelName;
     for (let attempt = 1; attempt <= 2; attempt++) {
+      const attemptStartedAt = Date.now();
       try {
         const config: {
           systemInstruction: string;
@@ -125,8 +134,22 @@ async function callGeminiWithQuotaFallback(params: {
           GEMINI_TIMEOUT_MS
         );
 
+        const tokens = extractRealUsageTokens((response as { usageMetadata?: unknown }).usageMetadata);
         const text = (response.text ?? '').trim();
         if (!text) {
+          void recordAiUsageLog({
+            model: modelName,
+            channel: params.channel,
+            feature: 'ai_chat',
+            status: 'failed',
+            latencyMs: Date.now() - attemptStartedAt,
+            ...tokens,
+            actorUid: params.actorUid ?? null,
+            telegramUserId: params.telegramUserId ?? null,
+            telegramChatId: params.telegramChatId ?? null,
+            errorCode: 'empty_model_response',
+            errorMessage: 'Model returned an empty response payload.',
+          });
           return {
             ok: false,
             status: 502,
@@ -135,6 +158,18 @@ async function callGeminiWithQuotaFallback(params: {
               'AI se abhi khali jawab aaya hai. Kripya apna sawal thoda alag tarike se puchhein. / The AI model returned an empty response. Please try rephrasing your question.',
           };
         }
+
+        void recordAiUsageLog({
+          model: modelName,
+          channel: params.channel,
+          feature: 'ai_chat',
+          status: 'success',
+          latencyMs: Date.now() - attemptStartedAt,
+          ...tokens,
+          actorUid: params.actorUid ?? null,
+          telegramUserId: params.telegramUserId ?? null,
+          telegramChatId: params.telegramChatId ?? null,
+        });
         return { ok: true, reply: text, model: modelName };
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
@@ -152,6 +187,18 @@ async function callGeminiWithQuotaFallback(params: {
 
         if (isModelAuthError(errMsg)) {
           console.warn(`[KRISH AI Chat:${params.channel}] API key rejected by Gemini.`);
+          void recordAiUsageLog({
+            model: modelName,
+            channel: params.channel,
+            feature: 'ai_chat',
+            status: 'failed',
+            latencyMs: Date.now() - attemptStartedAt,
+            actorUid: params.actorUid ?? null,
+            telegramUserId: params.telegramUserId ?? null,
+            telegramChatId: params.telegramChatId ?? null,
+            errorCode: 'api_key_invalid',
+            errorMessage: errMsg,
+          });
           return {
             ok: false,
             status: 502,
@@ -187,6 +234,18 @@ async function callGeminiWithQuotaFallback(params: {
 
   if (sawQuotaError || isQuotaExhaustedError(lastErrMsg)) {
     console.warn(`[KRISH AI Chat:${params.channel}] All free-tier Gemini models hit daily/rate quota.`);
+    void recordAiUsageLog({
+      model: lastModelTried,
+      channel: params.channel,
+      feature: 'ai_chat',
+      status: 'quota_exhausted',
+      latencyMs: Date.now() - overallStartedAt,
+      actorUid: params.actorUid ?? null,
+      telegramUserId: params.telegramUserId ?? null,
+      telegramChatId: params.telegramChatId ?? null,
+      errorCode: 'quota_exhausted',
+      errorMessage: lastErrMsg,
+    });
     return {
       ok: false,
       status: 429,
@@ -197,6 +256,18 @@ async function callGeminiWithQuotaFallback(params: {
   }
 
   if (sawTimeoutError) {
+    void recordAiUsageLog({
+      model: lastModelTried,
+      channel: params.channel,
+      feature: 'ai_chat',
+      status: 'timeout',
+      latencyMs: Date.now() - overallStartedAt,
+      actorUid: params.actorUid ?? null,
+      telegramUserId: params.telegramUserId ?? null,
+      telegramChatId: params.telegramChatId ?? null,
+      errorCode: 'request_timeout',
+      errorMessage: lastErrMsg,
+    });
     return {
       ok: false,
       status: 504,
@@ -207,6 +278,18 @@ async function callGeminiWithQuotaFallback(params: {
   }
 
   console.error(`[KRISH AI Chat:${params.channel}] Gemini API error:`, lastErrMsg);
+  void recordAiUsageLog({
+    model: lastModelTried,
+    channel: params.channel,
+    feature: 'ai_chat',
+    status: 'failed',
+    latencyMs: Date.now() - overallStartedAt,
+    actorUid: params.actorUid ?? null,
+    telegramUserId: params.telegramUserId ?? null,
+    telegramChatId: params.telegramChatId ?? null,
+    errorCode: 'gemini_request_failed',
+    errorMessage: lastErrMsg || 'gemini_request_failed',
+  });
   return {
     ok: false,
     status: 502,
@@ -675,6 +758,8 @@ export async function generateAiChatReply(params: {
     contents,
     systemInstruction,
     channel: 'telegram',
+    telegramUserId: params.userId,
+    telegramChatId: params.chatId,
   });
 
   if (!result.ok) {
@@ -805,7 +890,8 @@ export async function handleIncomingAiChatMessage(message: {
     }
 
     // Wake word included an immediate question -> send typing and answer with real Gemini AI
-    const rate = checkAiUserRateLimit(`${botId ?? 'main'}:${message.from.id}`);
+    const unlimitedWake = await isMemberUnlimited({ userId: message.from.id, chatId: message.chat.id });
+    const rate = unlimitedWake ? { allowed: true } : checkAiUserRateLimit(`${botId ?? 'main'}:${message.from.id}`);
     if (!rate.allowed) {
       await sendTelegramMessage({
         chatId: message.chat.id,
@@ -883,7 +969,8 @@ export async function handleIncomingAiChatMessage(message: {
     }
   }
 
-  const rate = checkAiUserRateLimit(`${botId ?? 'main'}:${message.from.id}`);
+  const unlimitedChat = await isMemberUnlimited({ userId: message.from.id, chatId: message.chat.id });
+  const rate = unlimitedChat ? { allowed: true } : checkAiUserRateLimit(`${botId ?? 'main'}:${message.from.id}`);
   if (!rate.allowed) {
     await sendTelegramMessage({
       chatId: message.chat.id,
@@ -966,7 +1053,8 @@ export async function handleAiChatCommand(params: {
       };
     }
 
-    const rate = checkAiUserRateLimit(`${botId ?? 'main'}:${userId ?? chatId}`);
+    const unlimitedCmd = await isMemberUnlimited({ userId, chatId });
+    const rate = unlimitedCmd ? { allowed: true } : checkAiUserRateLimit(`${botId ?? 'main'}:${userId ?? chatId}`);
     if (!rate.allowed) {
       const sent = await sendTelegramMessage({
         chatId,
@@ -1248,6 +1336,7 @@ async function generateWebSessionReply(params: {
   history: Array<{ role: 'user' | 'model'; content: string }>;
   userPrompt: string;
   systemPrompt: string;
+  actorUid?: string | null;
 }): Promise<{ ok: true; reply: string; model: string } | { ok: false; status: number; error: string }> {
   const ai = getGeminiClient();
   if (!ai) {
@@ -1275,6 +1364,7 @@ async function generateWebSessionReply(params: {
     contents,
     systemInstruction: params.systemPrompt,
     channel: 'web',
+    actorUid: params.actorUid ?? null,
   });
 
   if (!result.ok) {
@@ -1500,6 +1590,7 @@ export function registerAiChatRoutes(app: Express): void {
         history,
         userPrompt: parsed.data.content,
         systemPrompt: config.systemPrompt,
+        actorUid: uid,
       });
 
       if (!aiRes.ok) {

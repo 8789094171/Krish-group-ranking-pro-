@@ -1055,6 +1055,9 @@ export async function syncBotDestinationsForActor(botId: number, actor: BotActor
   }
 
   const botNumericId = Number(botRow.telegramBotId);
+  if (!Number.isSafeInteger(botNumericId) || botNumericId <= 0) {
+    return { ok: false as const, error: 'Connected bot Telegram ID is invalid.' };
+  }
 
   // Check active groups & channels owned by actor (or all active if admin)
   const candidateGroups = actor.isAdmin

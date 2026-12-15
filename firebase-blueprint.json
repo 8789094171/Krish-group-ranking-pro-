@@ -87,6 +87,780 @@
         }
       },
       "required": ["role"]
+    },
+    "GroupLink": {
+      "title": "GroupLink",
+      "description": "Managed Telegram group invite link with usage count, security privacy flag, and expiry metadata.",
+      "type": "object",
+      "properties": {
+        "groupDocId": {
+          "type": "string",
+          "description": "Deterministic parent verified_groups doc ID (tg_<digits>)",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "telegramChatId": {
+          "type": "string",
+          "description": "Real Telegram group chat ID",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^-?[0-9]{2,30}$"
+        },
+        "groupTitle": {
+          "type": "string",
+          "description": "Group title",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "inviteLink": {
+          "type": "string",
+          "description": "Verified Telegram invite link URL",
+          "minLength": 10,
+          "maxLength": 256
+        },
+        "linkHash": {
+          "type": "string",
+          "description": "Deterministic hash of the invite link",
+          "minLength": 6,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Custom invite link label",
+          "maxLength": 64
+        },
+        "creatorTelegramId": {
+          "type": "string",
+          "description": "Creator Telegram user ID",
+          "maxLength": 32
+        },
+        "creatorName": {
+          "type": "string",
+          "description": "Creator display name",
+          "maxLength": 128
+        },
+        "isPrimary": {
+          "type": "boolean",
+          "description": "Whether this is the primary invite link"
+        },
+        "isCustom": {
+          "type": "boolean",
+          "description": "Whether saved manually via /setlink"
+        },
+        "isPrivate": {
+          "type": "boolean",
+          "description": "Private admin-only link hidden from unauthorized users"
+        },
+        "createsJoinRequest": {
+          "type": "boolean",
+          "description": "Whether joining requires admin approval"
+        },
+        "memberLimit": {
+          "type": "number",
+          "description": "Maximum allowed joins (0 means unlimited)"
+        },
+        "usageCount": {
+          "type": "number",
+          "description": "Verified joins attributed to this invite link"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "revoked", "expired"]
+        },
+        "syncedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "groupDocId",
+        "telegramChatId",
+        "groupTitle",
+        "inviteLink",
+        "linkHash",
+        "name",
+        "creatorTelegramId",
+        "creatorName",
+        "isPrimary",
+        "isCustom",
+        "isPrivate",
+        "createsJoinRequest",
+        "memberLimit",
+        "usageCount",
+        "status",
+        "syncedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InviteTracking": {
+      "title": "InviteTracking",
+      "description": "Verified member join attribution linked to a group invite link with anti-spam status.",
+      "type": "object",
+      "properties": {
+        "groupDocId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "telegramChatId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^-?[0-9]{2,30}$"
+        },
+        "inviteLinkHash": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64
+        },
+        "linkName": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "inviterTelegramId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "inviterName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "invitedUserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "invitedName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "isDuplicateOrSpam": {
+          "type": "boolean"
+        },
+        "pointsAwarded": {
+          "type": "number"
+        },
+        "syncedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "groupDocId",
+        "telegramChatId",
+        "inviteLinkHash",
+        "linkName",
+        "inviterTelegramId",
+        "inviterName",
+        "invitedUserId",
+        "invitedName",
+        "isDuplicateOrSpam",
+        "pointsAwarded",
+        "syncedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InviteStatistics": {
+      "title": "InviteStatistics",
+      "description": "Daily, weekly, monthly, and total invite summary statistics for each verified group.",
+      "type": "object",
+      "properties": {
+        "groupDocId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "telegramChatId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^-?[0-9]{2,30}$"
+        },
+        "groupTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "totalMembers": {
+          "type": "number"
+        },
+        "activeLinks": {
+          "type": "number"
+        },
+        "totalInvites": {
+          "type": "number"
+        },
+        "todayInvites": {
+          "type": "number"
+        },
+        "weeklyInvites": {
+          "type": "number"
+        },
+        "monthlyInvites": {
+          "type": "number"
+        },
+        "spamBlocked": {
+          "type": "number"
+        },
+        "isPublicStats": {
+          "type": "boolean"
+        },
+        "syncedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "groupDocId",
+        "telegramChatId",
+        "groupTitle",
+        "totalMembers",
+        "activeLinks",
+        "totalInvites",
+        "todayInvites",
+        "weeklyInvites",
+        "monthlyInvites",
+        "spamBlocked",
+        "isPublicStats",
+        "syncedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReferralPoints": {
+      "title": "ReferralPoints",
+      "description": "Inviter referral points and leaderboard score per group.",
+      "type": "object",
+      "properties": {
+        "groupDocId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "telegramChatId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^-?[0-9]{2,30}$"
+        },
+        "telegramUserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "username": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "points": {
+          "type": "number"
+        },
+        "validInvites": {
+          "type": "number"
+        },
+        "dailyInvites": {
+          "type": "number"
+        },
+        "weeklyInvites": {
+          "type": "number"
+        },
+        "monthlyInvites": {
+          "type": "number"
+        },
+        "isPublicLeaderboard": {
+          "type": "boolean"
+        },
+        "syncedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "groupDocId",
+        "telegramChatId",
+        "telegramUserId",
+        "displayName",
+        "username",
+        "points",
+        "validInvites",
+        "dailyInvites",
+        "weeklyInvites",
+        "monthlyInvites",
+        "isPublicLeaderboard",
+        "syncedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LinkActivityLog": {
+      "title": "LinkActivityLog",
+      "description": "Immutable audit trail of link creation, refresh, revocation, and unauthorized link alerts.",
+      "type": "object",
+      "properties": {
+        "groupDocId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "telegramChatId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 32,
+          "pattern": "^-?[0-9]{2,30}$"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "actorTelegramId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "actorName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "syncedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "groupDocId",
+        "telegramChatId",
+        "action",
+        "actorTelegramId",
+        "actorName",
+        "summary",
+        "syncedByUid",
+        "createdAt"
+      ]
+    },
+    "GroupChallenge": {
+      "title": "GroupChallenge",
+      "description": "Daily and weekly interactive group challenges separate from ranking points.",
+      "type": "object",
+      "properties": {
+        "groupDocId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "telegramChatId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^-?[0-9]{2,30}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "challengeType": { "type": "string", "enum": ["daily", "weekly", "custom"] },
+        "targetCount": { "type": "number" },
+        "rewardPoints": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "ended"] },
+        "isPublic": { "type": "boolean" },
+        "syncedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupDocId", "telegramChatId", "title", "challengeType", "targetCount", "rewardPoints", "status", "isPublic", "syncedByUid", "createdAt", "updatedAt"]
+    },
+    "ChallengeLeaderboardEntry": {
+      "title": "ChallengeLeaderboardEntry",
+      "description": "Separate challenge score record per group and member.",
+      "type": "object",
+      "properties": {
+        "groupDocId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "telegramChatId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^-?[0-9]{2,30}$" },
+        "telegramUserId": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "points": { "type": "number" },
+        "completedChallenges": { "type": "number" },
+        "isPublicLeaderboard": { "type": "boolean" },
+        "syncedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupDocId", "telegramChatId", "telegramUserId", "displayName", "points", "completedChallenges", "isPublicLeaderboard", "syncedByUid", "createdAt", "updatedAt"]
+    },
+    "ChallengeHistoryRecord": {
+      "title": "ChallengeHistoryRecord",
+      "description": "Completed group challenge archive and winner record.",
+      "type": "object",
+      "properties": {
+        "groupDocId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "telegramChatId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^-?[0-9]{2,30}$" },
+        "challengeTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "winnerName": { "type": "string", "maxLength": 128 },
+        "participantCount": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "syncedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupDocId", "telegramChatId", "challengeTitle", "winnerName", "participantCount", "isPublic", "syncedByUid", "createdAt"]
+    },
+    "DailyRewardRecord": {
+      "title": "DailyRewardRecord",
+      "description": "Immutable daily reward claim log separate from ranking points.",
+      "type": "object",
+      "properties": {
+        "telegramUserId": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "claimDate": { "type": "string", "minLength": 8, "maxLength": 16 },
+        "rewardAmount": { "type": "number" },
+        "streakDay": { "type": "number" },
+        "syncedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["telegramUserId", "claimDate", "rewardAmount", "streakDay", "syncedByUid", "createdAt"]
+    },
+    "UserStreakRecord": {
+      "title": "UserStreakRecord",
+      "description": "Consecutive activity streak and reward balance summary per user.",
+      "type": "object",
+      "properties": {
+        "telegramUserId": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "currentStreak": { "type": "number" },
+        "bestStreak": { "type": "number" },
+        "totalRewardPoints": { "type": "number" },
+        "isPublicLeaderboard": { "type": "boolean" },
+        "syncedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["telegramUserId", "displayName", "currentStreak", "bestStreak", "totalRewardPoints", "isPublicLeaderboard", "syncedByUid", "createdAt", "updatedAt"]
+    },
+    "AchievementRecord": {
+      "title": "AchievementRecord",
+      "description": "Milestone badge unlock record per group and member.",
+      "type": "object",
+      "properties": {
+        "groupDocId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "telegramChatId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^-?[0-9]{2,30}$" },
+        "telegramUserId": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "badgeKey": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "badgeTitle": { "type": "string", "minLength": 2, "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "syncedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupDocId", "telegramChatId", "telegramUserId", "badgeKey", "badgeTitle", "isPublic", "syncedByUid", "createdAt"]
+    },
+    "GroupAnalyticsRecord": {
+      "title": "GroupAnalyticsRecord",
+      "description": "Group daily, weekly, monthly message and active user analytics summary.",
+      "type": "object",
+      "properties": {
+        "groupDocId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "telegramChatId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^-?[0-9]{2,30}$" },
+        "dailyMessages": { "type": "number" },
+        "weeklyMessages": { "type": "number" },
+        "monthlyMessages": { "type": "number" },
+        "activeUsersCount": { "type": "number" },
+        "isPublicStats": { "type": "boolean" },
+        "syncedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupDocId", "telegramChatId", "dailyMessages", "weeklyMessages", "monthlyMessages", "activeUsersCount", "isPublicStats", "syncedByUid", "createdAt", "updatedAt"]
+    },
+    "GroupNoteRecord": {
+      "title": "GroupNoteRecord",
+      "description": "Admin-saved group notes retrieved via /get and /groupnotes.",
+      "type": "object",
+      "properties": {
+        "groupDocId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "telegramChatId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^-?[0-9]{2,30}$" },
+        "noteKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "isPublic": { "type": "boolean" },
+        "syncedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupDocId", "telegramChatId", "noteKey", "content", "isPublic", "syncedByUid", "createdAt", "updatedAt"]
+    },
+    "GroupPollRecord": {
+      "title": "GroupPollRecord",
+      "description": "Group vote and quick poll tracking summary.",
+      "type": "object",
+      "properties": {
+        "groupDocId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "telegramChatId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^-?[0-9]{2,30}$" },
+        "question": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "totalVotes": { "type": "number" },
+        "status": { "type": "string", "enum": ["open", "closed"] },
+        "isPublic": { "type": "boolean" },
+        "syncedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupDocId", "telegramChatId", "question", "totalVotes", "status", "isPublic", "syncedByUid", "createdAt", "updatedAt"]
+    },
+    "GroupEventRecord": {
+      "title": "GroupEventRecord",
+      "description": "Scheduled group community event and RSVP counter.",
+      "type": "object",
+      "properties": {
+        "groupDocId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "telegramChatId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^-?[0-9]{2,30}$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "startsAt": { "type": "string", "format": "date-time" },
+        "attendeesCount": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "syncedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupDocId", "telegramChatId", "title", "startsAt", "attendeesCount", "isPublic", "syncedByUid", "createdAt", "updatedAt"]
+    },
+    "EmojiSystemConfig": {
+      "title": "EmojiSystemConfig",
+      "description": "Separate Firebase configuration namespace storing verified Telegram Custom Emoji slots and Unicode fallback mode.",
+      "type": "object",
+      "properties": {
+        "configDocId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customEmojiEnabled": { "type": "boolean" },
+        "fallbackMode": { "type": "string", "enum": ["auto", "always_unicode"] },
+        "slotsCount": { "type": "number" },
+        "verifiedSlotsCount": { "type": "number" },
+        "slotsJson": { "type": "string", "maxLength": 15000 },
+        "lastFallbackReason": { "type": "string", "maxLength": 260 },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configDocId", "customEmojiEnabled", "fallbackMode", "slotsCount", "verifiedSlotsCount", "slotsJson", "lastFallbackReason", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "StickerMediaConfig": {
+      "title": "StickerMediaConfig",
+      "description": "Verified Telegram static, animated, video sticker, and GIF/animation file_id configuration entries.",
+      "type": "object",
+      "properties": {
+        "mediaKey": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[a-z0-9_\\-]+$" },
+        "mediaKind": { "type": "string", "enum": ["static_sticker", "animated_sticker", "video_sticker", "animation"] },
+        "fileId": { "type": "string", "minLength": 8, "maxLength": 256 },
+        "emoji": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "setName": { "type": "string", "maxLength": 64 },
+        "isAnimated": { "type": "boolean" },
+        "isVideo": { "type": "boolean" },
+        "verifiedByTelegramApi": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mediaKey", "mediaKind", "fileId", "emoji", "setName", "isAnimated", "isVideo", "verifiedByTelegramApi", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "PicWorkProject": {
+      "title": "PicWorkProject",
+      "description": "User-owned PIC WORK Studio saved editing project metadata.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "studioSection": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tool": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "settingsJson": { "type": "string", "maxLength": 4000 },
+        "outputMimeType": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "isPrivate": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "title", "studioSection", "tool", "settingsJson", "outputMimeType", "width", "height", "isPrivate", "createdAt", "updatedAt"]
+    },
+    "PhotoStudioConfig": {
+      "title": "PhotoStudioConfig",
+      "description": "Isolated admin configuration for Photo Studio Pro providers, watermark, and rate limits.",
+      "type": "object",
+      "properties": {
+        "configKey": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "defaultProvider": { "type": "string", "enum": ["auto", "pexels", "unsplash", "pixabay"] },
+        "safeSearchOnly": { "type": "boolean" },
+        "defaultWatermarkText": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "rateLimitPerMinute": { "type": "number" },
+        "maxFileSizeMb": { "type": "number" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["configKey", "defaultProvider", "safeSearchOnly", "defaultWatermarkText", "rateLimitPerMinute", "maxFileSizeMb", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "PhotoFavorite": {
+      "title": "PhotoFavorite",
+      "description": "User-saved favorite stock photo metadata with source attribution.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "photoId": { "type": "string", "minLength": 1, "maxLength": 96 },
+        "provider": { "type": "string", "enum": ["pexels", "unsplash", "pixabay"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "photographer": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "imageUrl": { "type": "string", "minLength": 10, "maxLength": 512 },
+        "thumbUrl": { "type": "string", "minLength": 10, "maxLength": 512 },
+        "sourcePageUrl": { "type": "string", "minLength": 10, "maxLength": 512 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "photoId", "provider", "title", "photographer", "imageUrl", "thumbUrl", "sourcePageUrl", "category", "width", "height", "createdAt", "updatedAt"]
+    },
+    "PhotoSearchHistory": {
+      "title": "PhotoSearchHistory",
+      "description": "Immutable user photo search query history record.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "query": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "resultCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "query", "category", "provider", "resultCount", "createdAt"]
+    },
+    "PhotoGalleryItem": {
+      "title": "PhotoGalleryItem",
+      "description": "Per-user gallery session snapshot for Next/Previous browsing across devices.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "query": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "provider": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "page": { "type": "number" },
+        "currentIndex": { "type": "number" },
+        "itemsJson": { "type": "string", "maxLength": 20000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "query", "category", "provider", "page", "currentIndex", "itemsJson", "createdAt", "updatedAt"]
+    },
+    "GroupPhotoConfig": {
+      "title": "GroupPhotoConfig",
+      "description": "Admin-managed Telegram group welcome photo, group logo file_id, and change history.",
+      "type": "object",
+      "properties": {
+        "groupDocId": { "type": "string", "minLength": 4, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "telegramChatId": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^-?[0-9]{2,30}$" },
+        "welcomePhotoFileId": { "type": "string", "maxLength": 256 },
+        "welcomePhotoCaption": { "type": "string", "maxLength": 400 },
+        "logoFileId": { "type": "string", "maxLength": 256 },
+        "historyJson": { "type": "string", "maxLength": 15000 },
+        "isPublic": { "type": "boolean" },
+        "syncedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupDocId", "telegramChatId", "welcomePhotoFileId", "welcomePhotoCaption", "logoFileId", "historyJson", "isPublic", "syncedByUid", "createdAt", "updatedAt"]
+    },
+    "WhisperRecord": {
+      "title": "WhisperRecord",
+      "description": "Private encrypted-access Telegram whisper message persisted across sessions with strict recipient & creator isolation.",
+      "type": "object",
+      "properties": {
+        "whisperToken": { "type": "string", "minLength": 8, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderTelegramId": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[0-9]{1,32}$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientQuery": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientTelegramId": { "type": "string", "maxLength": 32 },
+        "recipientUsername": { "type": "string", "maxLength": 64 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["pending", "delivered", "opened", "cancelled"] },
+        "readNotifications": { "type": "boolean" },
+        "deliveryMode": { "type": "string", "enum": ["dm", "group_deeplink", "inline"] },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "isPrivate": { "type": "boolean" },
+        "openedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "whisperToken",
+        "senderTelegramId",
+        "senderName",
+        "recipientQuery",
+        "recipientTelegramId",
+        "recipientUsername",
+        "content",
+        "status",
+        "readNotifications",
+        "deliveryMode",
+        "ownerUid",
+        "recipientUid",
+        "isPrivate",
+        "openedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WhisperPreference": {
+      "title": "WhisperPreference",
+      "description": "Per-user private whisper delivery and language preferences.",
+      "type": "object",
+      "properties": {
+        "telegramUserId": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[0-9]{1,32}$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "readNotifications": { "type": "boolean" },
+        "language": { "type": "string", "enum": ["en", "hi"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["telegramUserId", "ownerUid", "readNotifications", "language", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -97,6 +871,106 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminMarker" },
       "description": "Trusted administrator lookup documents."
+    },
+    "/group_links/{linkDocId}": {
+      "schema": { "$ref": "#/entities/GroupLink" },
+      "description": "Managed Telegram group invite links with privacy and status controls."
+    },
+    "/invite_tracking/{trackingDocId}": {
+      "schema": { "$ref": "#/entities/InviteTracking" },
+      "description": "Admin-scoped verified member join events tied to invite links."
+    },
+    "/invite_statistics/{statDocId}": {
+      "schema": { "$ref": "#/entities/InviteStatistics" },
+      "description": "Group-level daily, weekly, monthly, and total invite aggregate summaries."
+    },
+    "/referral_points/{referralDocId}": {
+      "schema": { "$ref": "#/entities/ReferralPoints" },
+      "description": "Top inviter referral points and invite counts per group."
+    },
+    "/link_activity_logs/{logDocId}": {
+      "schema": { "$ref": "#/entities/LinkActivityLog" },
+      "description": "Admin-only audit log of link creation, refreshes, revocations, and security alerts."
+    },
+    "/group_challenges/{challengeDocId}": {
+      "schema": { "$ref": "#/entities/GroupChallenge" },
+      "description": "Active and completed group daily/weekly challenges."
+    },
+    "/challenge_leaderboard/{entryDocId}": {
+      "schema": { "$ref": "#/entities/ChallengeLeaderboardEntry" },
+      "description": "Separate challenge scores leaderboard per group and member."
+    },
+    "/challenge_history/{historyDocId}": {
+      "schema": { "$ref": "#/entities/ChallengeHistoryRecord" },
+      "description": "Immutable archive of completed group challenges and winners."
+    },
+    "/daily_rewards/{claimDocId}": {
+      "schema": { "$ref": "#/entities/DailyRewardRecord" },
+      "description": "Immutable daily reward claim history with duplicate-claim protection."
+    },
+    "/user_streaks/{streakDocId}": {
+      "schema": { "$ref": "#/entities/UserStreakRecord" },
+      "description": "User streak counters and separate reward balance totals."
+    },
+    "/achievements/{achievementDocId}": {
+      "schema": { "$ref": "#/entities/AchievementRecord" },
+      "description": "Unlocked community achievement badges."
+    },
+    "/group_analytics/{analyticsDocId}": {
+      "schema": { "$ref": "#/entities/GroupAnalyticsRecord" },
+      "description": "Group daily/weekly/monthly activity analytics summaries."
+    },
+    "/group_notes/{noteDocId}": {
+      "schema": { "$ref": "#/entities/GroupNoteRecord" },
+      "description": "Admin-saved group notes retrieved via /get and /groupnotes."
+    },
+    "/group_polls/{pollDocId}": {
+      "schema": { "$ref": "#/entities/GroupPollRecord" },
+      "description": "Group quick polls and votes."
+    },
+    "/group_events/{eventDocId}": {
+      "schema": { "$ref": "#/entities/GroupEventRecord" },
+      "description": "Scheduled group community events."
+    },
+    "/emoji_configs/{configDocId}": {
+      "schema": { "$ref": "#/entities/EmojiSystemConfig" },
+      "description": "Dedicated emoji configuration namespace storing verified custom emoji IDs and Unicode fallback mode."
+    },
+    "/sticker_media_configs/{mediaDocId}": {
+      "schema": { "$ref": "#/entities/StickerMediaConfig" },
+      "description": "Dedicated sticker and animation file_id registry synced by admins."
+    },
+    "/picwork_projects/{projectDocId}": {
+      "schema": { "$ref": "#/entities/PicWorkProject" },
+      "description": "Saved user PIC WORK Studio project presets."
+    },
+    "/photo_studio_configs/{configDocId}": {
+      "schema": { "$ref": "#/entities/PhotoStudioConfig" },
+      "description": "Isolated admin Photo Studio Pro provider, watermark, and rate-limit configurations."
+    },
+    "/photo_favorites/{favDocId}": {
+      "schema": { "$ref": "#/entities/PhotoFavorite" },
+      "description": "User-saved favorite stock photos."
+    },
+    "/photo_search_history/{historyDocId}": {
+      "schema": { "$ref": "#/entities/PhotoSearchHistory" },
+      "description": "User photo search history log."
+    },
+    "/photo_gallery_items/{itemDocId}": {
+      "schema": { "$ref": "#/entities/PhotoGalleryItem" },
+      "description": "Per-user active gallery session snapshot."
+    },
+    "/group_photo_configs/{configDocId}": {
+      "schema": { "$ref": "#/entities/GroupPhotoConfig" },
+      "description": "Group welcome photo and group logo configuration tied to verified_groups."
+    },
+    "/whispers/{whisperDocId}": {
+      "schema": { "$ref": "#/entities/WhisperRecord" },
+      "description": "Private whisper messages keyed by unique whisperToken."
+    },
+    "/whisper_preferences/{prefDocId}": {
+      "schema": { "$ref": "#/entities/WhisperPreference" },
+      "description": "Per-user whisper read receipt and language settings."
     }
   }
 }

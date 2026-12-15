@@ -7,6 +7,9 @@ import {
   botGroups,
   channels,
   dailyScores,
+  federationBans,
+  federationMembers,
+  federations,
   groupMembers,
   groups,
   monthlyScores,
@@ -22,25 +25,54 @@ import {
   handleTelegramCommandUpdate,
 } from './bot-commands.ts';
 import type {
+  BroadcastCommandMessage,
   TelegramCallbackQuery,
   TelegramMediaPayload,
 } from './broadcast-commands.ts';
 import {
+  handleWhisperChosenInlineResult,
+  handleWhisperInlineQuery,
+  type TelegramChosenInlineResultPayload,
+  type TelegramInlineQueryPayload,
+} from './whisper-system.ts';
+import {
+  approveChatJoinRequest,
+  banTelegramChatMember,
   deleteTelegramMessage,
   getVerifiedBotInfo,
   hashTelegramActorId,
+  isTelegramChatAdministrator,
+  sendTelegramMediaMessage,
   sendTelegramMessage,
   verifyAndFetchTelegramGroup,
+  type TelegramChatInviteLink,
 } from './telegram.ts';
+import { getGroupWelcomePhotoConfig } from './photo-studio-pro.ts';
 import { isMemberAllFree } from './free-permissions.ts';
+import { isGroupAutoApproveEnabled } from './kawaii-upgrade-commands.ts';
 import { getOrCreateGroupSettings, recordDetectedTelegramDestination, syncGroupXpAndAchievements } from './platform.ts';
 import { enqueueAutoDeleteIfEnabled } from './auto-delete.ts';
+import { maybeSendWelcomePromoForGroup } from './auto-promo-pro.ts';
 import {
   handlePreCheckoutQueryUpdate,
   handleSuccessfulPaymentMessage,
   type TelegramPreCheckoutQuery,
   type TelegramSuccessfulPayment,
 } from './telegram-stars.ts';
+import {
+  isVoiceChatServiceMessage,
+  processTelegramVoiceChatUpdate,
+} from './voice-invite-tracker.ts';
+import {
+  detectUnauthorizedInviteLinkShare,
+  trackChatJoinRequestInvite,
+  trackMemberInviteLinkJoin,
+} from './group-link-system.ts';
+import {
+  handleIncomingQuizCreatorMessage,
+  handleQuizInlineQuery,
+  handleQuizPollAnswerUpdate,
+} from './advanced-quiz-system.ts';
 export async function recordObservedGroupMember(params: {
   groupId: number;
   telegramChatId: string;
@@ -112,6 +144,12 @@ import {
 } from './message-retention.ts';
 import { handleIncomingAiChatMessage } from './ai-chatbot.ts';
 import {
+  executeConfiguredProtectionAction,
+  getGroupProtectionConfig,
+  isSenderExemptFromGroupProtection,
+  recordAndCheckRepeatedSpam,
+} from './advanced-protection-system.ts';
+import {
   handleIncomingHangmanGuess,
   recordUserActivityPoints,
 } from './bot-pro-commands.ts';
@@ -120,11 +158,175 @@ import { handleIncomingUltimateSecurityAndAfk } from './bot-ultimate-suite.ts';
 
 // Sliding-window flood tracker: Map<`${groupId}:${actorHash}`, number[]>
 const recentActorMessageTimestamps = new Map<string, number[]>();
+// 30s dedup tracker so welcome/goodbye/fedban never double-fire when both chat_member & service updates arrive
+const recentMembershipNoticeKeys = new Map<string, number>();
 
-function formatGroupTemplate(template: string, userName: string, groupTitle: string): string {
+function markMembershipNoticeOnce(key: string): boolean {
+  const now = Date.now();
+  const prev = recentMembershipNoticeKeys.get(key);
+  if (prev && now - prev < 30_000) return false;
+  recentMembershipNoticeKeys.set(key, now);
+  if (recentMembershipNoticeKeys.size > 500) {
+    for (const [k, ts] of recentMembershipNoticeKeys.entries()) {
+      if (now - ts > 60_000) recentMembershipNoticeKeys.delete(k);
+    }
+  }
+  return true;
+}
+
+interface TemplateUserInfo {
+  id?: number;
+  first_name?: string;
+  last_name?: string;
+  username?: string;
+}
+
+function formatGroupTemplate(
+  template: string,
+  userInfo: TemplateUserInfo | string,
+  groupTitle: string,
+  memberCount?: number
+): string {
+  const uObj: TemplateUserInfo =
+    typeof userInfo === 'string' ? { first_name: userInfo } : userInfo || {};
+  const firstName = uObj.first_name || (uObj.username ? `@${uObj.username}` : 'Member');
+  const fullName = [uObj.first_name, uObj.last_name].filter(Boolean).join(' ').trim() || firstName;
+  const userTag = uObj.username
+    ? `@${uObj.username}`
+    : uObj.id
+      ? `<a href="tg://user?id=${uObj.id}">${escapeTelegramHtml(fullName)}</a>`
+      : `<b>${escapeTelegramHtml(fullName)}</b>`;
+  const usernameText = uObj.username ? `@${uObj.username}` : fullName;
+
   return escapeTelegramHtml(template)
-    .replace(/\{user\}/gi, `<b>${escapeTelegramHtml(userName)}</b>`)
-    .replace(/\{group\}/gi, `<b>${escapeTelegramHtml(groupTitle)}</b>`);
+    .replace(/\{user\}/gi, userTag)
+    .replace(/\{first_name\}/gi, `<b>${escapeTelegramHtml(firstName)}</b>`)
+    .replace(/\{username\}/gi, escapeTelegramHtml(usernameText))
+    .replace(/\{id\}/gi, uObj.id ? `<code>${uObj.id}</code>` : '')
+    .replace(/\{group\}/gi, `<b>${escapeTelegramHtml(groupTitle)}</b>`)
+    .replace(/\{count\}/gi, memberCount !== undefined ? `<b>${memberCount}</b>` : '');
+}
+
+async function enforceFederationBanOnJoin(params: {
+  group: typeof groups.$inferSelect;
+  chatId: string;
+  user: TemplateUserInfo & { id: number };
+}): Promise<boolean> {
+  try {
+    const memberships = await db
+      .select({ federationId: federationMembers.federationId })
+      .from(federationMembers)
+      .where(eq(federationMembers.telegramChatId, params.chatId));
+    if (memberships.length === 0) return false;
+
+    const userIdStr = String(params.user.id);
+    for (const mem of memberships) {
+      const [ban] = await db
+        .select()
+        .from(federationBans)
+        .where(
+          and(
+            eq(federationBans.federationId, mem.federationId),
+            eq(federationBans.telegramUserId, userIdStr)
+          )
+        )
+        .limit(1);
+      if (!ban) continue;
+
+      const [fed] = await db
+        .select()
+        .from(federations)
+        .where(eq(federations.id, mem.federationId))
+        .limit(1);
+      if (fed?.ownerUserId === userIdStr) continue;
+
+      const tgAdmin = await isTelegramChatAdministrator(params.chatId, params.user.id).catch(() => ({
+        isAdmin: false,
+      }));
+      if (tgAdmin.isAdmin) continue;
+
+      if (params.group.canRestrictMembers) {
+        const banRes = await banTelegramChatMember({ chatId: params.chatId, userId: params.user.id });
+        if (banRes.ok && markMembershipNoticeOnce(`fedban:${params.chatId}:${userIdStr}`)) {
+          const displayName =
+            [params.user.first_name, params.user.last_name].filter(Boolean).join(' ').trim() ||
+            params.user.username ||
+            userIdStr;
+          await logModerationAction({
+            groupId: params.group.id,
+            telegramChatId: params.chatId,
+            action: 'federation_ban_enforced',
+            targetTelegramId: userIdStr,
+            targetName: displayName,
+            reason: `Federation #${mem.federationId}: ${ban.reason || 'FedBan active'}`,
+          });
+          await sendTelegramMessage({
+            chatId: params.chatId,
+            parseMode: 'HTML',
+            text: [
+              `╭━━━〔 ✧ <b>FEDERATION BAN ENFORCED</b> ✧ 〕━━━╮`,
+              `│`,
+              `│ 🚫 <b>User:</b> ${escapeTelegramHtml(displayName)} (<code>${userIdStr}</code>)`,
+              `│ 🌐 <b>Federation:</b> ${escapeTelegramHtml(fed?.name || `#${mem.federationId}`)}`,
+              `│ 📝 <b>Reason:</b> ${escapeTelegramHtml(ban.reason || 'Banned across federation')}`,
+              `│`,
+              `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`,
+              `୨୧ ♡ ✧ ꒰ Auto Federation Guard ꒱ ʚɞ`,
+            ].join('\n'),
+          }).catch(() => {});
+        }
+        return banRes.ok;
+      }
+    }
+  } catch (err) {
+    console.warn('[Federation] Join check skipped:', err);
+  }
+  return false;
+}
+
+async function sendGroupWelcomeOrGoodbyeIfEnabled(params: {
+  group: typeof groups.$inferSelect;
+  chatId: string;
+  kind: 'welcome' | 'goodbye';
+  user: TemplateUserInfo & { id: number };
+  memberCount: number;
+  settings?: Awaited<ReturnType<typeof getOrCreateGroupSettings>>;
+}): Promise<void> {
+  if (!markMembershipNoticeOnce(`${params.kind}:${params.chatId}:${params.user.id}`)) return;
+  try {
+    const settings = params.settings ?? (await getOrCreateGroupSettings(params.group.id));
+    if (params.kind === 'welcome' && settings.welcomeEnabled) {
+      const welcomePhoto = await getGroupWelcomePhotoConfig(params.chatId);
+      if (welcomePhoto?.welcomePhotoFileId) {
+        const captionTemplate =
+          welcomePhoto.welcomePhotoCaption ||
+          settings.welcomeMessage ||
+          'Welcome {user} to {group}!';
+        await sendTelegramMediaMessage({
+          chatId: params.chatId,
+          mediaType: 'photo',
+          mediaSource: 'file_id',
+          mediaRef: welcomePhoto.welcomePhotoFileId,
+          caption: formatGroupTemplate(captionTemplate, params.user, params.group.title, params.memberCount),
+          parseMode: 'HTML',
+        });
+      } else if (settings.welcomeMessage) {
+        await sendTelegramMessage({
+          chatId: params.chatId,
+          text: formatGroupTemplate(settings.welcomeMessage, params.user, params.group.title, params.memberCount),
+          parseMode: 'HTML',
+        });
+      }
+    } else if (params.kind === 'goodbye' && settings.goodbyeEnabled && settings.goodbyeMessage) {
+      await sendTelegramMessage({
+        chatId: params.chatId,
+        text: formatGroupTemplate(settings.goodbyeMessage, params.user, params.group.title, params.memberCount),
+        parseMode: 'HTML',
+      });
+    }
+  } catch (welcomeErr) {
+    console.warn('[Group Management] Welcome/goodbye message skipped:', welcomeErr);
+  }
 }
 
 export interface ScoreRuleDefinition {
@@ -836,13 +1038,23 @@ export async function recalculateAllGroupScores() {
 export interface TelegramWebhookUpdate {
   update_id: number;
   callback_query?: TelegramCallbackQuery;
+  inline_query?: TelegramInlineQueryPayload;
+  chosen_inline_result?: TelegramChosenInlineResultPayload;
   pre_checkout_query?: TelegramPreCheckoutQuery;
+  poll_answer?: {
+    poll_id: string;
+    user?: { id: number; first_name?: string; last_name?: string; username?: string };
+    voter_chat?: { id: number; title?: string };
+    option_ids: number[];
+  };
   edited_message?: TelegramWebhookUpdate['message'];
   message?: {
     message_id: number;
     date: number;
     text?: string;
     caption?: string;
+    entities?: BroadcastCommandMessage['entities'];
+    caption_entities?: BroadcastCommandMessage['caption_entities'];
     photo?: Array<{ file_id: string; width?: number; height?: number }>;
     video?: { file_id: string; file_name?: string; mime_type?: string };
     document?: { file_id: string; file_name?: string; mime_type?: string };
@@ -853,6 +1065,7 @@ export interface TelegramWebhookUpdate {
     forward_from_chat?: { id: number };
     forward_origin?: Record<string, unknown>;
     reply_to_message?: TelegramMediaPayload;
+    sender_chat?: { id: number; type?: string; title?: string; username?: string };
     from?: { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
     chat: { id: number; type: string; title?: string; username?: string };
     new_chat_members?: Array<{ id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string }>;
@@ -864,6 +1077,7 @@ export interface TelegramWebhookUpdate {
     from: { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
     date: number;
     bio?: string;
+    invite_link?: TelegramChatInviteLink;
   };
   chat_member?: {
     date: number;
@@ -877,6 +1091,8 @@ export interface TelegramWebhookUpdate {
       status: string;
       user: { id: number; is_bot?: boolean; first_name?: string; username?: string };
     };
+    invite_link?: TelegramChatInviteLink;
+    via_chat_folder_invite_link?: boolean;
   };
   my_chat_member?: {
     date: number;
@@ -1196,6 +1412,39 @@ export async function processTelegramWebhookUpdate(
     };
   }
 
+  // Route Telegram native Poll / Quiz Poll answers (poll_answer)
+  if (update.poll_answer) {
+    const paRes = await handleQuizPollAnswerUpdate(update.poll_answer);
+    return {
+      handled: paRes.handled,
+      reason: paRes.reason,
+    };
+  }
+
+  // Route real Telegram inline mode queries (Quiz share @bot quiz <id|term>, else Secret Whisper)
+  if (update.inline_query) {
+    const qzInline = await handleQuizInlineQuery(update.inline_query);
+    if (qzInline.handled) {
+      return {
+        handled: true,
+        reason: qzInline.reason,
+      };
+    }
+    const iqRes = await handleWhisperInlineQuery(update.inline_query);
+    return {
+      handled: iqRes.handled,
+      reason: iqRes.reason,
+    };
+  }
+
+  if (update.chosen_inline_result) {
+    const chosenRes = await handleWhisperChosenInlineResult(update.chosen_inline_result);
+    return {
+      handled: chosenRes.handled,
+      reason: chosenRes.reason,
+    };
+  }
+
   // Route all 75 bot commands (/start, /leaderboard, /top, /rank, group/channel mgmt, broadcast, rewards, analytics, admin, updates)
   const msgCmdText = update.message?.text ?? update.message?.caption;
   if (update.message && typeof msgCmdText === 'string' && msgCmdText.trim().startsWith('/')) {
@@ -1216,6 +1465,19 @@ export async function processTelegramWebhookUpdate(
     }
   }
 
+  // Track Telegram Voice Chat / Video Chat invitation & lifecycle service messages
+  if (update.message && isVoiceChatServiceMessage(update.message as never)) {
+    const vcRes = await processTelegramVoiceChatUpdate({
+      updateId: update.update_id,
+      message: update.message as never,
+      ensureGroupRegistered: ensureVerifiedGroupRegistered,
+    });
+    return {
+      handled: vcRes.handled,
+      reason: vcRes.reason,
+    };
+  }
+
   // Handle edited_message updates for message retention & /cleanedited / anti-link protection
   if (update.edited_message && !update.message && !update.my_chat_member && !update.chat_member) {
     return await handleEditedGroupMessage({
@@ -1224,10 +1486,23 @@ export async function processTelegramWebhookUpdate(
     });
   }
 
-  // Handle chat_join_request updates by ensuring group is active without approval gating
+  // Handle chat_join_request updates: verify group, track invite, and auto-approve if /autoapprove is enabled
   if (update.chat_join_request) {
     const chatId = String(update.chat_join_request.chat.id);
-    await ensureVerifiedGroupRegistered(chatId);
+    const grp = await ensureVerifiedGroupRegistered(chatId);
+    if (grp && update.chat_join_request.invite_link) {
+      await trackChatJoinRequestInvite({
+        group: grp,
+        updateId: update.update_id,
+        joinRequest: update.chat_join_request,
+      }).catch((err) => console.warn('[GroupLinkSystem] Join request tracking skipped:', err));
+    }
+    if (update.chat_join_request.from?.id && (await isGroupAutoApproveEnabled(chatId))) {
+      await approveChatJoinRequest({
+        chatId,
+        userId: update.chat_join_request.from.id,
+      }).catch((err) => console.warn('[AutoApprove] Join request approval failed:', err));
+    }
     return { handled: true, reason: 'chat_join_request_group_verified' };
   }
 
@@ -1464,6 +1739,7 @@ export async function processTelegramWebhookUpdate(
       if (isActive && !wasActive) {
         await getOrCreateGroupSettings(existingGroup[0].id);
         await sendGroupActivationWelcome(chatId);
+        void maybeSendWelcomePromoForGroup(chatId);
       }
       return { handled: true, reason: `bot_status_updated:${newStatus}` };
     }
@@ -1512,6 +1788,7 @@ export async function processTelegramWebhookUpdate(
 
         // Send exact activation welcome ONLY after live verification and DB persistence succeeded
         await sendGroupActivationWelcome(chatId);
+        void maybeSendWelcomePromoForGroup(chatId);
         return { handled: true, reason: `group_auto_activated:${registered.title}` };
       }
     }
@@ -1600,28 +1877,38 @@ export async function processTelegramWebhookUpdate(
       incrementMessages: false,
     });
 
-    // Send configured Welcome or Goodbye message if enabled in group settings
-    try {
-      const settings = await getOrCreateGroupSettings(group.id);
-      const userName = cm.new_chat_member.user.username
-        ? `@${cm.new_chat_member.user.username}`
-        : cm.new_chat_member.user.first_name || 'Member';
-      if (isNowIn && settings.welcomeEnabled && settings.welcomeMessage) {
-        await sendTelegramMessage({
-          chatId,
-          text: formatGroupTemplate(settings.welcomeMessage, userName, group.title),
-          parseMode: 'HTML',
-        });
-      } else if (!isNowIn && settings.goodbyeEnabled && settings.goodbyeMessage) {
-        await sendTelegramMessage({
-          chatId,
-          text: formatGroupTemplate(settings.goodbyeMessage, userName, group.title),
-          parseMode: 'HTML',
-        });
+    // Enforce Federation Bans before welcoming newly joined members
+    if (isNowIn) {
+      const fedBanned = await enforceFederationBanOnJoin({
+        group,
+        chatId,
+        user: cm.new_chat_member.user,
+      });
+      if (fedBanned) {
+        return {
+          handled: true,
+          reason: 'federation_ban_enforced',
+        };
       }
-    } catch (welcomeErr) {
-      console.warn('[Group Management] Welcome/goodbye message skipped:', welcomeErr);
     }
+
+    // Track real Telegram invite_link join attribution, referral points & anti-spam guards
+    if (isNowIn && cm.invite_link) {
+      await trackMemberInviteLinkJoin({
+        group,
+        updateId: update.update_id,
+        chatMember: cm,
+      }).catch((err) => console.warn('[GroupLinkSystem] Invite join tracking skipped:', err));
+    }
+
+    // Send configured Welcome or Goodbye message if enabled in group settings
+    await sendGroupWelcomeOrGoodbyeIfEnabled({
+      group,
+      chatId,
+      kind: isNowIn ? 'welcome' : 'goodbye',
+      user: cm.new_chat_member.user,
+      memberCount: nextMemberCount,
+    });
 
     return {
       handled: true,
@@ -1636,6 +1923,14 @@ export async function processTelegramWebhookUpdate(
   if (update.message) {
     const msg = update.message;
     if (msg.chat.type === 'private') {
+      const qzDraftRes = await handleIncomingQuizCreatorMessage(msg);
+      if (qzDraftRes.handled) {
+        return {
+          handled: true,
+          reason: qzDraftRes.reason,
+          replyMessageId: qzDraftRes.replyMessageId,
+        };
+      }
       const aiRes = await handleIncomingAiChatMessage(msg);
       if (aiRes.handled) {
         return {
@@ -1706,6 +2001,38 @@ export async function processTelegramWebhookUpdate(
         await sendGroupActivationWelcome(chatId);
       }
 
+      const joinSettings = await getOrCreateGroupSettings(group.id);
+      const joinLocks = (joinSettings.locks && typeof joinSettings.locks === 'object'
+        ? joinSettings.locks
+        : {}) as Record<string, boolean>;
+      if (joinLocks.bots && group.canRestrictMembers) {
+        const addedOtherBots = msg.new_chat_members.filter(
+          (u) => u.is_bot && (!botInfo || u.id !== botInfo.id)
+        );
+        if (addedOtherBots.length > 0 && msg.from?.id) {
+          const adderIsAdmin = await isTelegramChatAdministrator(chatId, msg.from.id).catch(() => ({
+            isAdmin: false,
+          }));
+          if (!adderIsAdmin.isAdmin) {
+            for (const addedBot of addedOtherBots) {
+              const bRes = await banTelegramChatMember({ chatId, userId: addedBot.id });
+              if (bRes.ok) {
+                await logModerationAction({
+                  groupId: group.id,
+                  telegramChatId: chatId,
+                  action: 'lock_bots_kick',
+                  targetTelegramId: String(addedBot.id),
+                  targetName: addedBot.first_name || addedBot.username || 'Bot',
+                  actorTelegramId: String(msg.from.id),
+                  actorName: msg.from.first_name || 'Member',
+                  reason: 'Unauthorized bot removed by /lock bots policy',
+                });
+              }
+            }
+          }
+        }
+      }
+
       const humanJoins = msg.new_chat_members.filter((u) => !u.is_bot);
       if (humanJoins.length === 0) {
         return {
@@ -1714,10 +2041,26 @@ export async function processTelegramWebhookUpdate(
         };
       }
 
-      const firstHuman = humanJoins[0];
-      const totalPoints = rules.memberJoinPoints * humanJoins.length;
-
+      const allowedHumanJoins: typeof humanJoins = [];
       for (const joinedUser of humanJoins) {
+        const fedBanned = await enforceFederationBanOnJoin({
+          group,
+          chatId,
+          user: joinedUser,
+        });
+        if (!fedBanned) {
+          allowedHumanJoins.push(joinedUser);
+        }
+      }
+
+      if (allowedHumanJoins.length === 0) {
+        return { handled: true, reason: 'federation_ban_enforced' };
+      }
+
+      const firstHuman = allowedHumanJoins[0];
+      const totalPoints = rules.memberJoinPoints * allowedHumanJoins.length;
+
+      for (const joinedUser of allowedHumanJoins) {
         await recordObservedGroupMember({
           groupId: group.id,
           telegramChatId: chatId,
@@ -1726,6 +2069,15 @@ export async function processTelegramWebhookUpdate(
           incrementMessages: false,
         });
       }
+
+      await sendGroupWelcomeOrGoodbyeIfEnabled({
+        group,
+        chatId,
+        kind: 'welcome',
+        user: firstHuman,
+        memberCount: group.memberCount + allowedHumanJoins.length,
+        settings: joinSettings,
+      });
 
       await db
         .insert(activityEvents)
@@ -1800,6 +2152,14 @@ export async function processTelegramWebhookUpdate(
         status: 'left',
         isAdmin: false,
         incrementMessages: false,
+      });
+
+      await sendGroupWelcomeOrGoodbyeIfEnabled({
+        group,
+        chatId,
+        kind: 'goodbye',
+        user: msg.left_chat_member,
+        memberCount: Math.max(0, group.memberCount - 1),
       });
 
       await db
@@ -1906,7 +2266,17 @@ export async function processTelegramWebhookUpdate(
       textContent: textContent || `[${msgKind}]`,
     });
 
-    // Enforce anti-link, locks (stickers/forwards/media/polls), and custom keyword /filter replies
+    if (textContent && !textContent.startsWith('/')) {
+      await detectUnauthorizedInviteLinkShare({
+        group,
+        messageId: msg.message_id,
+        fromUser: msg.from,
+        text: textContent,
+      }).catch((err) => console.warn('[GroupLinkSystem] Security check skipped:', err));
+    }
+
+    // Enforce anti-link, locks (stickers/forwards/media/photos/videos/documents/polls), and custom keyword /filter replies
+    const protectionCfg = await getGroupProtectionConfig(chatId);
     const protection = await enforceGroupIncomingProtections({
       group,
       chatId,
@@ -1914,8 +2284,12 @@ export async function processTelegramWebhookUpdate(
       fromUserId: msg.from.id,
       fromUsername: msg.from.username,
       fromFirstName: msg.from.first_name,
+      senderChatId: msg.sender_chat?.id,
       text: textContent,
       hasMedia: Boolean(msg.photo?.length || msg.video || msg.document),
+      hasPhoto: Boolean(msg.photo?.length),
+      hasVideo: Boolean(msg.video || (msg as { video_note?: unknown }).video_note),
+      hasDocument: Boolean(msg.document),
       hasSticker: Boolean(msg.sticker),
       isForwarded: Boolean(msg.forward_from || msg.forward_from_chat || msg.forward_origin),
       hasPoll: Boolean(msg.poll),
@@ -1943,6 +2317,7 @@ export async function processTelegramWebhookUpdate(
         chatId,
         messageId: msg.message_id,
         fromUser: msg.from,
+        senderChatId: msg.sender_chat?.id,
         text: textContent,
       });
       if (advMod.blocked) {
@@ -1963,27 +2338,78 @@ export async function processTelegramWebhookUpdate(
       }
     }
 
-    // Group-level Anti-Flood protection (sliding burst window)
-    // Members with ALL FREE are exempt from moderation flood blocking/deletion, while ranking caps remain standard.
-    if (settings.antiFloodEnabled) {
-      const memberAllFree = await isMemberAllFree(group.id, msg.from.id);
-      if (!memberAllFree) {
-        const floodKey = `${group.id}:${actorHash}`;
-        const nowMs = eventTime.getTime();
-        const windowMs = Math.max(3, settings.floodWindowSeconds) * 1000;
-        const existingTimestamps = (recentActorMessageTimestamps.get(floodKey) || []).filter(
-          (ts) => nowMs - ts <= windowMs
-        );
-        existingTimestamps.push(nowMs);
-        recentActorMessageTimestamps.set(floodKey, existingTimestamps);
+    // Check shared exemption status (Admins, Trusted/Approved, Bot Owners, Anonymous Admin, ALL FREE)
+    const senderAllFree = await isMemberAllFree(group.id, msg.from.id);
+    const senderProtectedExempt =
+      senderAllFree ||
+      (await isSenderExemptFromGroupProtection({
+        groupId: group.id,
+        chatId,
+        userId: msg.from.id,
+        senderChatId: msg.sender_chat?.id,
+      }));
 
-        if (existingTimestamps.length > settings.floodMaxMessages) {
-          isAccepted = false;
-          rejectionReason = 'anti_flood';
-          if (settings.deleteFloodMessages && group.canDeleteMessages && msg.message_id) {
-            await deleteTelegramMessage({ chatId, messageId: msg.message_id });
-          }
-        }
+    // Repeated-message Anti-Spam enforcement (only when Master Shield & Anti-Spam enabled for non-exempt senders)
+    if (
+      isAccepted &&
+      protectionCfg.protectionEnabled &&
+      settings.antiSpamEnabled &&
+      !senderProtectedExempt &&
+      textContent &&
+      !textContent.startsWith('/')
+    ) {
+      const rep = recordAndCheckRepeatedSpam({
+        groupId: group.id,
+        userId: msg.from.id,
+        text: textContent,
+        config: protectionCfg,
+      });
+      if (rep.isRepeatedSpam) {
+        isAccepted = false;
+        rejectionReason = 'repeated_spam';
+        await executeConfiguredProtectionAction({
+          group,
+          chatId,
+          messageId: msg.message_id,
+          userId: msg.from.id,
+          firstName: msg.from.first_name,
+          username: msg.from.username,
+          action: protectionCfg.spamAction,
+          logAction: 'antispam_repeat_action',
+          reason: `Repeated message spam (${rep.repeatCount}x within ${protectionCfg.spamWindowSeconds}s)`,
+          muteMinutes: protectionCfg.automodMuteMinutes,
+          warnLimit: protectionCfg.automodWarnLimit,
+        });
+      }
+    }
+
+    // Group-level Anti-Flood protection (sliding burst window)
+    if (isAccepted && settings.antiFloodEnabled && protectionCfg.protectionEnabled && !senderProtectedExempt) {
+      const floodKey = `${group.id}:${actorHash}`;
+      const nowMs = eventTime.getTime();
+      const windowMs = Math.max(3, settings.floodWindowSeconds) * 1000;
+      const existingTimestamps = (recentActorMessageTimestamps.get(floodKey) || []).filter(
+        (ts) => nowMs - ts <= windowMs
+      );
+      existingTimestamps.push(nowMs);
+      recentActorMessageTimestamps.set(floodKey, existingTimestamps);
+
+      if (existingTimestamps.length > settings.floodMaxMessages) {
+        isAccepted = false;
+        rejectionReason = 'anti_flood';
+        await executeConfiguredProtectionAction({
+          group,
+          chatId,
+          messageId: msg.message_id,
+          userId: msg.from.id,
+          firstName: msg.from.first_name,
+          username: msg.from.username,
+          action: protectionCfg.floodAction,
+          logAction: 'anti_flood_action',
+          reason: `Message burst exceeded ${settings.floodMaxMessages} msgs/${settings.floodWindowSeconds}s`,
+          muteMinutes: protectionCfg.automodMuteMinutes,
+          warnLimit: protectionCfg.automodWarnLimit,
+        });
       }
     }
 
@@ -1993,7 +2419,7 @@ export async function processTelegramWebhookUpdate(
     }
 
     // Anti-spam cooldown check (respects group antiSpamEnabled)
-    if (isAccepted && settings.antiSpamEnabled && rules.spamCooldownSeconds > 0) {
+    if (isAccepted && settings.antiSpamEnabled && rules.spamCooldownSeconds > 0 && !senderProtectedExempt) {
       const windowStart = new Date(eventTime.getTime() - rules.spamCooldownSeconds * 1000);
       const recentFromActor = await db
         .select({ id: activityEvents.id })
@@ -2103,6 +2529,23 @@ export async function processTelegramWebhookUpdate(
       }
     } catch (secErr) {
       console.warn('[UltimateSuite] Group security/AFK handler skipped:', secErr);
+    }
+
+    // Check active quiz creator/edit draft session before Hangman/Games/AI fallback
+    if ((msg.text || msg.caption) && !(msg.text || msg.caption || '').trim().startsWith('/')) {
+      try {
+        const qzGroupDraft = await handleIncomingQuizCreatorMessage(msg);
+        if (qzGroupDraft.handled) {
+          return {
+            handled: true,
+            reason: qzGroupDraft.reason,
+            replyMessageId: qzGroupDraft.replyMessageId,
+            deferredRecompute,
+          };
+        }
+      } catch (qzErr) {
+        console.warn('[QuizSystem] Group draft message handler skipped:', qzErr);
+      }
     }
 
     // Check active per-group Hangman game letter/word guess before AI mention fallback

@@ -71,6 +71,36 @@ export interface TelegramMediaPayload {
   };
   text?: string;
   caption?: string;
+  entities?: Array<{
+    type: string;
+    offset: number;
+    length: number;
+    url?: string;
+    language?: string;
+    custom_emoji_id?: string;
+    user?: {
+      id: number;
+      is_bot?: boolean;
+      first_name?: string;
+      last_name?: string;
+      username?: string;
+    };
+  }>;
+  caption_entities?: Array<{
+    type: string;
+    offset: number;
+    length: number;
+    url?: string;
+    language?: string;
+    custom_emoji_id?: string;
+    user?: {
+      id: number;
+      is_bot?: boolean;
+      first_name?: string;
+      last_name?: string;
+      username?: string;
+    };
+  }>;
   from?: {
     id: number;
     is_bot?: boolean;
@@ -90,17 +120,24 @@ export interface BroadcastCommandMessage extends TelegramMediaPayload {
     last_name?: string;
     username?: string;
   };
+  sender_chat?: {
+    id: number;
+    type?: string;
+    title?: string;
+    username?: string;
+  };
   chat: { id: number; type: string; title?: string; username?: string };
   reply_to_message?: TelegramMediaPayload;
 }
 
 export interface TelegramCallbackQuery {
   id: string;
-  from: { id: number; is_bot?: boolean; first_name?: string; username?: string };
+  from: { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
   message?: {
     message_id: number;
-    chat: { id: number; type: string };
+    chat: { id: number; type: string; title?: string };
   };
+  inline_message_id?: string;
   data?: string;
 }
 
@@ -446,29 +483,49 @@ export async function handleAdminBroadcastCommand(params: {
             break;
           }
 
-          const job = created.job;
+          const started = await confirmAndStartBroadcastJob(created.job.id, {
+            dryRunOverride: parsedPayload.dryRun,
+            actorUid: authCheck.profileUid,
+            actorEmail: authCheck.profileEmail,
+            actorTelegramId: message.from ? String(message.from.id) : null,
+            awaitCompletion: parsedPayload.dryRun,
+          });
+
+          if (!started.ok) {
+            responseText = `<b>Cannot Start User Broadcast</b>\n${escapeTelegramHtml(started.error)}`;
+            break;
+          }
+
+          const job = started.job;
+          if (parsedPayload.dryRun) {
+            responseText = [
+              `<b>Dry-Run Complete — Job #${job.id} (Registered Users)</b>`,
+              `• Validated Ready: <b>${job.sentCount}</b>`,
+              `• Errors / Unreachable: <b>${job.failedCount}</b>`,
+              `• Total Targets: <b>${job.totalRecipients}</b>`,
+            ].join('\n');
+            break;
+          }
+
+          const isScheduled = job.status === 'scheduled';
           responseText = [
-            `<b>Broadcast Preview — Job #${job.id} (Registered Users Broadcast)</b>`,
+            isScheduled
+              ? `⏰ <b>Broadcast #${job.id} Scheduled (Registered Users)</b>`
+              : `🚀 <b>Broadcast #${job.id} Started Directly (Registered Users)</b>`,
             '',
             `• Eligible Registered Users: <b>${created.recipients.length}</b>`,
             `• Type: <b>${job.messageType.toUpperCase()}</b>`,
             `• Buttons: <b>${parsedPayload.buttons.length}</b>`,
-            job.scheduledFor
+            isScheduled && job.scheduledFor
               ? `• Scheduled (UTC): <b>${job.scheduledFor.toISOString()}</b>`
-              : '• Delivery: <b>Immediate after confirmation (rate-limit safe batching)</b>',
+              : '• Delivery: <b>Running now (rate-limit safe batching)</b>',
             '',
             '<b>Message Preview:</b>',
             finalText ? escapeTelegramHtml(finalText.slice(0, 700)) : '<i>(media with no caption)</i>',
-            '',
-            '<b>Admin Confirmation Required:</b> Choose an action below.',
           ].join('\n');
           replyMarkup = {
             inline_keyboard: [
-              [
-                { text: 'Confirm & Send Live', callback_data: `bc:confirm:${job.id}` },
-                { text: 'Run Dry-Run Only', callback_data: `bc:dryrun:${job.id}` },
-              ],
-              [{ text: 'Cancel Broadcast', callback_data: `bc:cancel:${job.id}` }],
+              [{ text: '❌ Cancel Broadcast', callback_data: `bc:cancel:${job.id}` }],
             ],
           };
           break;
@@ -747,7 +804,9 @@ export async function handleAdminBroadcastCommand(params: {
                 ? ownedJobs.find((j) => j.status === 'running' || j.status === 'paused')
                 : command === 'broadcastcancel'
                 ? ownedJobs.find((j) =>
-                    ['awaiting_confirmation', 'scheduled', 'draft'].includes(j.status)
+                    ['running', 'paused', 'scheduled', 'awaiting_confirmation', 'draft'].includes(
+                      j.status
+                    )
                   )
                 : ownedJobs.find(
                     (j) =>
@@ -784,8 +843,8 @@ export async function handleAdminBroadcastCommand(params: {
           const res = await cancelBroadcastJob(targetJobId);
           responseText =
             res.ok && res.job
-              ? `<b>Broadcast #${res.job.id} Cancelled</b>\nNo messages will be sent for this job.`
-              : `<b>Cancel Unavailable</b>\n${escapeTelegramHtml(res.error || 'No pending broadcast.')}`;
+              ? `❌ <b>Broadcast #${res.job.id} Cancelled</b>\nFinal tally: ${res.job.sentCount} sent · ${res.job.failedCount} failed · ${res.job.skippedCount} cancelled/skipped.`
+              : `<b>Cancel Unavailable</b>\n${escapeTelegramHtml(res.error || 'No active or pending broadcast.')}`;
         } else {
           const res = await pinBroadcastJobMessages(targetJobId);
           if (!res.ok) {
@@ -862,30 +921,53 @@ export async function handleAdminBroadcastCommand(params: {
           break;
         }
 
-        const job = created.job;
+        const started = await confirmAndStartBroadcastJob(created.job.id, {
+          dryRunOverride: parsedPayload.dryRun,
+          actorUid: authCheck.profileUid,
+          actorEmail: authCheck.profileEmail,
+          actorTelegramId: message.from ? String(message.from.id) : null,
+          awaitCompletion: parsedPayload.dryRun,
+        });
+
+        if (!started.ok) {
+          responseText = `<b>Cannot Start Broadcast</b>\n${escapeTelegramHtml(started.error)}`;
+          break;
+        }
+
+        const job = started.job;
+        const targetLabel = targetType === 'group' ? 'Group' : 'Channel';
+        if (parsedPayload.dryRun) {
+          responseText = [
+            `<b>Dry-Run Complete — Job #${job.id} (${targetLabel} Broadcast)</b>`,
+            `• Validated Ready: <b>${job.sentCount}</b>`,
+            `• Permission/Access Errors: <b>${job.failedCount}</b>`,
+            `• Total Targets: <b>${job.totalRecipients}</b>`,
+          ].join('\n');
+          break;
+        }
+
+        const isScheduled = job.status === 'scheduled';
         const previewLines = [
-          `<b>Broadcast Preview — Job #${job.id} (${targetType === 'group' ? 'Group' : 'Channel'} Broadcast)</b>`,
+          isScheduled
+            ? `⏰ <b>Broadcast #${job.id} Scheduled (${targetLabel} Broadcast)</b>`
+            : `🚀 <b>Broadcast #${job.id} Started Directly (${targetLabel} Broadcast)</b>`,
           '',
           `• Destinations: <b>${created.recipients.length}</b> (${created.recipients.slice(0, 5).map((r) => escapeTelegramHtml(r.destinationTitle)).join(', ')}${created.recipients.length > 5 ? `, +${created.recipients.length - 5} more` : ''})`,
           `• Type: <b>${job.messageType.toUpperCase()}</b>`,
           `• Pin Message: <b>${job.pinMessage ? 'Yes (where permitted)' : 'No'}</b>`,
           `• Buttons: <b>${parsedPayload.buttons.length}</b>`,
-          job.scheduledFor ? `• Scheduled (UTC): <b>${job.scheduledFor.toISOString()}</b>` : '• Delivery: <b>Immediate after confirmation</b>',
+          isScheduled && job.scheduledFor
+            ? `• Scheduled (UTC): <b>${job.scheduledFor.toISOString()}</b>`
+            : '• Delivery: <b>Running now (rate-limit safe batching)</b>',
           '',
           '<b>Message Preview:</b>',
           finalText ? escapeTelegramHtml(finalText.slice(0, 700)) : '<i>(media with no caption)</i>',
-          '',
-          '<b>Admin Confirmation Required:</b> Choose an action below.',
         ];
 
         responseText = previewLines.join('\n');
         replyMarkup = {
           inline_keyboard: [
-            [
-              { text: 'Confirm & Send Live', callback_data: `bc:confirm:${job.id}` },
-              { text: 'Run Dry-Run Only', callback_data: `bc:dryrun:${job.id}` },
-            ],
-            [{ text: 'Cancel Broadcast', callback_data: `bc:cancel:${job.id}` }],
+            [{ text: '❌ Cancel Broadcast', callback_data: `bc:cancel:${job.id}` }],
           ],
         };
         break;
@@ -915,8 +997,8 @@ export async function handleAdminBroadcastCommand(params: {
   if (!sent.ok) {
     return {
       handled: false,
-      failed: true,
-      reason: `telegram_send_failed:${sent.error}`,
+      failed: !sent.chatInaccessible && sent.errorCode !== 403 && sent.errorCode !== 400,
+      reason: sent.chatInaccessible ? 'chat_inaccessible' : `telegram_send_failed:${sent.error}`,
       command,
     };
   }
@@ -1044,17 +1126,13 @@ export async function handleBroadcastCallbackQuery(
         text: summary,
         parseMode: 'HTML',
         replyMarkup:
-          j.status === 'running'
+          j.status === 'running' || j.status === 'scheduled'
             ? {
                 inline_keyboard: [
-                  [
-                    { text: 'Refresh Progress', callback_data: `bc:progress:${j.id}` },
-                    { text: 'Pause', callback_data: `bc:pause:${j.id}` },
-                    { text: 'Stop', callback_data: `bc:stop:${j.id}` },
-                  ],
+                  [{ text: '❌ Cancel Broadcast', callback_data: `bc:cancel:${j.id}` }],
                 ],
               }
-            : undefined,
+            : { inline_keyboard: [] },
       });
     }
     return { handled: true, reason: `broadcast_${action}:${jobId}` };
@@ -1063,17 +1141,42 @@ export async function handleBroadcastCallbackQuery(
   if (action === 'cancel') {
     const jobId = Number(arg);
     const res = await cancelBroadcastJob(jobId);
-    await answerTelegramCallbackQuery(
-      callback.id,
-      res.ok ? `Broadcast #${jobId} cancelled.` : res.error || 'Unable to cancel.',
-      !res.ok
-    );
-    if (res.ok && chatId && messageId) {
+    if (!res.ok) {
+      const detail = Number.isInteger(jobId) ? await getBroadcastJobDetail(jobId) : null;
+      const j = detail?.job;
+      await answerTelegramCallbackQuery(
+        callback.id,
+        res.error || 'Unable to cancel.',
+        true
+      );
+      if (j && ['completed', 'cancelled', 'stopped', 'failed'].includes(j.status) && chatId && messageId) {
+        await editTelegramMessageText({
+          chatId,
+          messageId,
+          text: [
+            `<b>Broadcast #${j.id} — ${escapeTelegramHtml(j.status.toUpperCase())}</b>`,
+            `• Sent: <b>${j.sentCount}</b> / <b>${j.totalRecipients}</b>`,
+            `• Failed: <b>${j.failedCount}</b> · Skipped: <b>${j.skippedCount}</b>`,
+          ].join('\n'),
+          parseMode: 'HTML',
+          replyMarkup: { inline_keyboard: [] },
+        });
+      }
+      return { handled: true, reason: `broadcast_cancel_rejected:${jobId}` };
+    }
+
+    const cancelledJob = res.job;
+    await answerTelegramCallbackQuery(callback.id, `Broadcast #${jobId} cancelled.`, false);
+    if (chatId && messageId) {
+      const tallyLine = cancelledJob
+        ? `• Sent: <b>${cancelledJob.sentCount}</b> · Failed: <b>${cancelledJob.failedCount}</b> · Cancelled/Skipped: <b>${cancelledJob.skippedCount}</b>`
+        : 'No further messages will be sent.';
       await editTelegramMessageText({
         chatId,
         messageId,
-        text: `<b>Broadcast #${jobId} Cancelled</b>\nNo messages were sent.`,
+        text: [`❌ <b>Broadcast #${jobId} Cancelled</b>`, tallyLine].join('\n'),
         parseMode: 'HTML',
+        replyMarkup: { inline_keyboard: [] },
       });
     }
     return { handled: true, reason: `broadcast_cancelled:${jobId}` };

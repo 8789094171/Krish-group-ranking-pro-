@@ -267,24 +267,24 @@ test('Clone group @mention routing, maintenance mode, module toggle, and broadca
   assert.notEqual(ownerMaint.reason, 'clone_maintenance_active');
 
   // 3. Per-clone Module Toggle blocks disabled module cleanly
-  const ctxNoMusic = makeTestCloneContext({
-    enabledModules: { ...DEFAULT_CLONE_MODULES, music: false },
+  const ctxNoRanking = makeTestCloneContext({
+    enabledModules: { ...DEFAULT_CLONE_MODULES, ranking: false },
     dryRunCapture: { messages: [] },
   });
-  const blockedMusic = await runWithBotContext(ctxNoMusic, () =>
+  const blockedRanking = await runWithBotContext(ctxNoRanking, () =>
     handleTelegramCommandUpdate({
       updateId: -900014,
       message: {
         message_id: 14,
         date: Math.floor(Date.now() / 1000),
-        text: '/play test song',
+        text: '/rank',
         chat: { id: -100123456, type: 'supergroup', title: 'Test Group' },
         from: { id: 70000001, first_name: 'Owner', is_bot: false },
       },
       ensureGroupRegistered: async () => null,
     })
   );
-  assert.equal(blockedMusic.reason, 'clone_module_disabled:music');
+  assert.equal(blockedRanking.reason, 'clone_module_disabled:ranking');
 
   // 4. Per-clone Broadcast Permission Isolation
   const ctxBc = makeTestCloneContext({

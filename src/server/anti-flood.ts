@@ -11,10 +11,12 @@ import {
 import { isAuthorizedTelegramAdmin } from './broadcast.ts';
 import { escapeHtml } from './bot-leaderboard.ts';
 import { isBotOwner } from './group-removal-system.ts';
+import { isMemberUnlimited } from './member-access-control.ts';
 import { logModerationAction, updateGroupMessagePolicy } from './message-retention.ts';
 import { getOrCreateGroupSettings, updateGroupSettings } from './platform.ts';
 import { isTelegramChatAdministrator, sendTelegramMessage } from './telegram.ts';
 import type { BroadcastCommandMessage } from './broadcast-commands.ts';
+import { getGroupProtectionConfig } from './advanced-protection-system.ts';
 
 export const ANTI_FLOOD_COMMAND_NAMES = new Set<string>([
   'antiflood',
@@ -246,7 +248,7 @@ export async function expireStaleCommandFloodBlocks(
 
 export interface AntiFloodCheckResult {
   allowed: boolean;
-  exempt?: 'private_chat' | 'platform_admin' | 'group_admin' | 'disabled';
+  exempt?: 'private_chat' | 'platform_admin' | 'group_admin' | 'unlimited_member' | 'disabled';
   alreadyBlocked?: boolean;
   newlyBlocked?: boolean;
   expiresAt?: Date;
@@ -339,6 +341,10 @@ export async function checkAndEnforceCommandAntiFlood(params: {
       expiresAt: activeBlock.expiresAt,
       blockRecordId: activeBlock.id,
     };
+  }
+
+  if (await isMemberUnlimited({ userId: params.from.id, chatId: chatIdStr })) {
+    return { allowed: true, exempt: 'unlimited_member' };
   }
 
   // 5. If anti-flood detection is disabled for this group, allow command
@@ -857,21 +863,26 @@ export async function handleAntiFloodCommand(params: {
     case 'antiflood': {
       const sub = (args[0] || '').toLowerCase();
       if (!sub || sub === 'status') {
-        const legacy = group ? await getOrCreateGroupSettings(group.id).catch(() => null) : null;
-        const [{ activeCount }] = await db
-          .select({ activeCount: sql<number>`count(*)::int` })
-          .from(commandFloodBlocks)
-          .where(
-            and(
-              eq(commandFloodBlocks.telegramChatId, chatIdStr),
-              eq(commandFloodBlocks.status, 'BLOCKED'),
-              gt(commandFloodBlocks.expiresAt, new Date())
-            )
-          );
+        const [legacy, protCfg, [{ activeCount }]] = await Promise.all([
+          group ? getOrCreateGroupSettings(group.id).catch(() => null) : Promise.resolve(null),
+          getGroupProtectionConfig(chatIdStr),
+          db
+            .select({ activeCount: sql<number>`count(*)::int` })
+            .from(commandFloodBlocks)
+            .where(
+              and(
+                eq(commandFloodBlocks.telegramChatId, chatIdStr),
+                eq(commandFloodBlocks.status, 'BLOCKED'),
+                gt(commandFloodBlocks.expiresAt, new Date())
+              )
+            ),
+        ]);
         replyText = [
           `🛡️ <b>KRISH SECURITY SYSTEM — ${escapeHtml(groupTitle)}</b>`,
           '',
+          `• Master Shield (/protection): <b>${protCfg.protectionEnabled ? 'ACTIVE ✅' : 'PAUSED 🔴'}</b>`,
           `• Command Anti-Flood: <b>${currentConfig.enabled ? 'ENABLED ✅' : 'DISABLED ❌'}</b>`,
+          `• Message Burst Flood: <b>${legacy?.antiFloodEnabled ? 'ENABLED ✅' : 'DISABLED ❌'}</b> · Action: <code>${protCfg.floodAction}</code>`,
           `• Rate Limit: <b>${currentConfig.maxCommands} commands</b> / <b>${currentConfig.windowSeconds} seconds</b>`,
           `• Block Duration: <b>${currentConfig.blockMinutes} minutes</b>`,
           `• Admin Exemption: <b>${currentConfig.exemptAdmins ? 'ON (Admins Exempt)' : 'OFF (Admins Checked; Owner Always Exempt)'}</b>`,
@@ -880,7 +891,7 @@ export async function handleAntiFloodCommand(params: {
             ? `• Message Auto-Delete Flood: <b>${legacy.deleteFloodMessages ? 'ON' : 'OFF'}</b>`
             : '',
           '',
-          '<i>Usage:</i> <code>/antiflood on</code> · <code>/antiflood off</code> · <code>/antiflood admins on|off</code> · <code>/setflood 5</code> · <code>/setfloodtime 20</code>',
+          '<i>Usage:</i> <code>/antiflood on</code> · <code>/antiflood off</code> · <code>/floodaction delete|warn|mute</code> · <code>/floodlimit 5 10</code>',
         ]
           .filter(Boolean)
           .join('\n');
@@ -1081,7 +1092,8 @@ export async function handleAntiFloodCommand(params: {
     case 'floodstatus': {
       const now = new Date();
       const since24h = new Date(now.getTime() - 24 * 3600_000);
-      const [[activeAgg], [todayAgg], [totalAgg]] = await Promise.all([
+      const [protCfg, [activeAgg], [todayAgg], [totalAgg]] = await Promise.all([
+        getGroupProtectionConfig(chatIdStr),
         db
           .select({ cnt: sql<number>`count(*)::int` })
           .from(commandFloodBlocks)
@@ -1110,7 +1122,9 @@ export async function handleAntiFloodCommand(params: {
       replyText = [
         `🛡️ <b>KRISH SECURITY SYSTEM — FLOOD STATUS</b>`,
         `• Group: <b>${escapeHtml(groupTitle)}</b> (<code>${escapeHtml(chatIdStr)}</code>)`,
-        `• Protection: <b>${currentConfig.enabled ? 'ACTIVE ✅' : 'OFF ❌'}</b>`,
+        `• Master Shield (/protection): <b>${protCfg.protectionEnabled ? 'ACTIVE ✅' : 'PAUSED 🔴'}</b>`,
+        `• Command Protection: <b>${currentConfig.enabled ? 'ACTIVE ✅' : 'OFF ❌'}</b>`,
+        `• Flood Action: <code>${protCfg.floodAction}</code> (<code>/floodaction delete|warn|mute</code>)`,
         `• Rate Limit: <b>${currentConfig.maxCommands} commands</b> / <b>${currentConfig.windowSeconds}s</b>`,
         `• Block Duration: <b>${currentConfig.blockMinutes} Minutes</b>`,
         `• Group Admin Exemption: <b>${currentConfig.exemptAdmins ? 'EXEMPT ✅' : 'CHECKED'}</b>`,

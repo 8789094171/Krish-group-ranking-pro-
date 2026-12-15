@@ -1,6 +1,12 @@
 import express from 'express';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
+import {
+  AI_FALLBACK_MODEL,
+  AI_PRIMARY_MODEL,
+  extractRealUsageTokens,
+  recordAiUsageLog,
+} from './ai-telemetry.ts';
 import { createRateLimiter } from './platform-routes.ts';
 
 const SYSTEM_INSTRUCTIONS: Record<'assistant' | 'coder' | 'moderator' | 'ranking', string> = {
@@ -65,25 +71,59 @@ export function registerAiStudioRoutes(app: express.Express) {
       return;
     }
 
-    try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: parsed.data.prompt,
-        config: {
-          systemInstruction: SYSTEM_INSTRUCTIONS[parsed.data.mode],
-        },
-      });
+    const modelsToTry = [AI_PRIMARY_MODEL, AI_FALLBACK_MODEL];
+    let lastErrorMessage = 'Unable to generate response.';
 
-      res.json({
-        ok: true,
-        text: response.text || 'No response generated.',
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to generate response.';
-      console.error('[AI Bot Studio] Gemini request error:', err);
-      res.status(502).json({
-        error: msg,
-      });
+    for (let i = 0; i < modelsToTry.length; i++) {
+      const model = modelsToTry[i];
+      const startedAt = Date.now();
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: parsed.data.prompt,
+          config: {
+            systemInstruction: SYSTEM_INSTRUCTIONS[parsed.data.mode],
+          },
+        });
+        const tokens = extractRealUsageTokens((response as { usageMetadata?: unknown }).usageMetadata);
+        void recordAiUsageLog({
+          model,
+          channel: 'ai_studio',
+          feature: `studio_${parsed.data.mode}`,
+          status: 'success',
+          latencyMs: Date.now() - startedAt,
+          ...tokens,
+        });
+
+        res.json({
+          ok: true,
+          model,
+          text: response.text || 'No response generated.',
+        });
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to generate response.';
+        lastErrorMessage = msg;
+        const isQuota = msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED');
+        void recordAiUsageLog({
+          model,
+          channel: 'ai_studio',
+          feature: `studio_${parsed.data.mode}`,
+          status: isQuota ? 'quota_exhausted' : 'failed',
+          latencyMs: Date.now() - startedAt,
+          errorCode: isQuota ? 'quota_exhausted' : 'ai_studio_error',
+          errorMessage: msg,
+        });
+        const hasNext = i < modelsToTry.length - 1;
+        if (hasNext) {
+          continue;
+        }
+        console.error('[AI Bot Studio] Gemini request error:', err);
+      }
     }
+
+    res.status(502).json({
+      error: lastErrorMessage,
+    });
   });
 }

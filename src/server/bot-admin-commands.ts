@@ -133,10 +133,23 @@ export async function handleTelegramAdminCommand(params: {
   );
 
   let groupAdminAllowed = false;
-  if (!authCheck.authorized && command === 'adminlist' && isGroupChat && message.from?.id) {
-    const grpAdminCheck = await isTelegramChatAdministrator(chatId, message.from.id);
-    if (grpAdminCheck.isAdmin) {
+  if (
+    !authCheck.authorized &&
+    (command === 'adminlist' || command === 'setwelcome' || command === 'setgoodbye') &&
+    isGroupChat &&
+    message.from?.id
+  ) {
+    const isAnonGroupAdmin =
+      message.from.id === 1087968824 &&
+      message.sender_chat?.id !== undefined &&
+      String(message.sender_chat.id) === String(chatId);
+    if (isAnonGroupAdmin) {
       groupAdminAllowed = true;
+    } else {
+      const grpAdminCheck = await isTelegramChatAdministrator(chatId, message.from.id);
+      if (grpAdminCheck.isAdmin) {
+        groupAdminAllowed = true;
+      }
     }
   }
 
@@ -165,7 +178,7 @@ export async function handleTelegramAdminCommand(params: {
         title: 'Administrator Access Required',
         statusBadge: '403 DENIED',
         lines: [
-          command === 'adminlist'
+          command === 'adminlist' || command === 'setwelcome' || command === 'setgoodbye'
             ? 'This command requires Telegram Group Admin privileges or Platform Admin authorization.'
             : 'This command is restricted to authorized KRISH GROUP RANKING PRO platform administrators.',
         ],
@@ -222,31 +235,37 @@ export async function handleTelegramAdminCommand(params: {
             { text: 'Broadcast Menu', callback_data: 'bc:stats:all' },
             { text: 'Users Summary', callback_data: 'menu:admin:users' },
           ],
+          [
+            { text: '✨ Emoji & Stickers', callback_data: 'emj:menu' },
+          ],
         ];
         if (webUrl) {
           keyboard.push([{ text: 'Open Admin Panel', url: `${webUrl}/admin` }]);
         }
         replyMarkup = { inline_keyboard: keyboard };
 
-        replyText = [
-          '<b>KRISH GROUP RANKING PRO — Administrator Panel</b>',
-          '',
-          `• Platform Version: <b>v${PLATFORM_VERSION}</b>`,
-          `• Users: <b>${profileCount?.cnt ?? 0}</b> · Active Groups: <b>${groupCount?.cnt ?? 0}</b> · Channels: <b>${channelCount?.cnt ?? 0}</b>`,
-          `• Broadcast Jobs: <b>${jobCount?.cnt ?? 0}</b> · Open Reports: <b>${openReportsCount?.cnt ?? 0}</b>`,
-          `• Maintenance Mode: <b>${maintenance.enabled ? 'ENABLED' : 'OFF'}</b>`,
-          `• Telegram Integration: <b>${escapeHtml(integration.status)}</b>`,
-          `• Extra Telegram Bot Admins: <b>${storedAdmins.userIds.length} ID(s)</b>, <b>${storedAdmins.handles.length} handle(s)</b>`,
-          '',
-          '<b>Admin Commands:</b>',
-          '• <code>/users</code> — View registered platform accounts',
-          '• <code>/addadmin &lt;id|@user&gt;</code> / <code>/removeadmin &lt;id|@user&gt;</code>',
-          '• <code>/maintenance [on|off] [msg]</code> — Toggle maintenance mode',
-          '• <code>/backup</code> — Export secret-free database snapshot (DM only)',
-          '• <code>/logs [limit]</code> — Recent security &amp; audit logs',
-          '• <code>/system</code> — Runtime, DB latency &amp; table counts',
-          '• <code>/webhook [status|sync|set &lt;url&gt;|delete]</code>',
-        ].join('\n');
+        replyText = formatBotCard({
+          theme: 'admin',
+          title: 'Administrator Control Panel',
+          statusBadge: `v${PLATFORM_VERSION}`,
+          lines: [
+            `Users: <b>${profileCount?.cnt ?? 0}</b> · Active Groups: <b>${groupCount?.cnt ?? 0}</b> · Channels: <b>${channelCount?.cnt ?? 0}</b>`,
+            `Broadcast Jobs: <b>${jobCount?.cnt ?? 0}</b> · Open Reports: <b>${openReportsCount?.cnt ?? 0}</b>`,
+            `Maintenance Mode: <b>${maintenance.enabled ? 'ENABLED' : 'OFF'}</b>`,
+            `Telegram Integration: <b>${escapeHtml(integration.status)}</b>`,
+            `Extra Bot Admins: <b>${storedAdmins.userIds.length} ID(s)</b>, <b>${storedAdmins.handles.length} handle(s)</b>`,
+            '',
+            '<b>Admin Commands:</b>',
+            '• <code>/users</code> — View registered platform accounts',
+            '• <code>/addadmin &lt;id|@user&gt;</code> / <code>/removeadmin &lt;id|@user&gt;</code>',
+            '• <code>/emoji</code> · <code>/emojistatus</code> · <code>/emojiset</code> · <code>/stickerlist</code>',
+            '• <code>/maintenance [on|off] [msg]</code> — Toggle maintenance mode',
+            '• <code>/backup</code> — Export secret-free database snapshot (DM only)',
+            '• <code>/logs [limit]</code> — Recent security &amp; audit logs',
+            '• <code>/system</code> · <code>/webhook [status|sync|set &lt;url&gt;|delete]</code>',
+          ],
+          footer: 'Protected by role-verified RBAC & Firebase Admin Auth',
+        });
         break;
       }
 
@@ -632,18 +651,6 @@ export async function handleTelegramAdminCommand(params: {
         const geminiOk = Boolean(
           process.env.GEMINI_API_KEY?.trim() && process.env.GEMINI_API_KEY?.trim() !== 'MY_GEMINI_API_KEY'
         );
-        const workerUrl = process.env.MUSIC_WORKER_URL?.trim();
-        let workerStatus = 'Not Configured';
-        if (workerUrl) {
-          try {
-            const resp = await fetch(`${workerUrl.replace(/\/$/, '')}/health`, {
-              signal: AbortSignal.timeout(3000),
-            });
-            workerStatus = resp.ok ? 'Online (Healthy)' : `HTTP ${resp.status}`;
-          } catch {
-            workerStatus = 'Unreachable';
-          }
-        }
         replyText = formatBotCard({
           theme: 'admin',
           title: 'Live API & Service Health Status',
@@ -655,7 +662,6 @@ export async function handleTelegramAdminCommand(params: {
             `• Firebase Auth Admin: <b>${firebaseHealth.initialized ? 'Active' : 'Unavailable'}</b>`,
             `• Gemini Vision AI: <b>${geminiOk ? 'Ready' : 'Not Configured'}</b>`,
             `• PIC WORK BOT (Sharp): <b>Operational</b>`,
-            `• Music VC Worker: <b>${escapeHtml(workerStatus)}</b>`,
           ],
         });
         break;
@@ -1043,7 +1049,8 @@ export async function handleTelegramAdminCommand(params: {
             .where(eq(groups.telegramChatId, String(chatId)))
             .limit(1);
           if (inGroup.length > 0 && rawArgsText.trim()) {
-            const firstTokenGroup = args[0] ? await resolveAdminTargetGroup(args[0]) : null;
+            const firstTokenGroup =
+              authCheck.authorized && args[0] ? await resolveAdminTargetGroup(args[0]) : null;
             if (firstTokenGroup && args.length >= 2) {
               targetGroup = firstTokenGroup;
               messageBody = rawArgsText.trim().slice(args[0].length).trim();
@@ -1052,7 +1059,7 @@ export async function handleTelegramAdminCommand(params: {
               messageBody = rawArgsText.trim();
             }
           }
-        } else if (args.length >= 2) {
+        } else if (authCheck.authorized && args.length >= 2) {
           targetGroup = await resolveAdminTargetGroup(args[0]);
           messageBody = rawArgsText.trim().slice(args[0].length).trim();
         }

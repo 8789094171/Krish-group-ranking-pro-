@@ -61,15 +61,14 @@ export function styleCardFrame(title: string, content: string, status = 'SUCCESS
   const separator = '━━━━━━━━━━━━━━━━━━━━';
   return [
     '<blockquote>',
-    '╭━━━━━━━━━━━━━━━━━━━━╮',
-    `♛ <b>KRISH GROUP RANKING PRO</b> ✿`,
-    '╰━━━━━━━━━━━━━━━━━━━━╯',
-    styleHeading(title),
+    '╭━━━〔 ୨୧ KRISH GROUP ୨୧ 〕━━━╮',
+    `♡ <b>${toMathematicalBold(title)}</b> ♡`,
     `<code>${separator}</code>`,
     content,
     `<code>${separator}</code>`,
-    `◈ STATUS: <b>${status}</b> ◈`,
-    '👑 <b>ROYAL GOLD &amp; NEON PURPLE ENGINE</b> 💎',
+    `✧ STATUS: <b>${status}</b> ✧`,
+    '꒰ঌ ♡ KRISH GROUP RANKING PRO ♡ ໒꒱',
+    `╰${separator}╯`,
     '</blockquote>',
   ].join('\n');
 }

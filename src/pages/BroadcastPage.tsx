@@ -15,7 +15,6 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
-  Square,
   Trash2,
   Upload,
   UserCheck,
@@ -212,8 +211,23 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
         body: payload,
       });
 
+      const confirmRes = await apiRequest<{ ok: boolean; job: BroadcastJobRecord }>(
+        `/api/broadcast/jobs/${res.job.id}/confirm`,
+        {
+          method: 'POST',
+          token,
+          body: { dryRun },
+        }
+      );
+
       setSelectedJobId(res.job.id);
-      setNotice(`Draft broadcast #${res.job.id} prepared. Review preview and confirm to send.`);
+      setNotice(
+        confirmRes.job.status === 'scheduled'
+          ? `Broadcast #${res.job.id} scheduled directly.`
+          : dryRun
+            ? `Dry-run #${res.job.id} started directly.`
+            : `Broadcast #${res.job.id} started directly.`
+      );
       await loadOverview();
       await loadJobDetail(res.job.id);
     } catch (err) {
@@ -763,7 +777,13 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
               className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-red-700 disabled:opacity-50"
             >
               <Send className="h-3.5 w-3.5" />
-              {creating ? 'Preparing…' : 'Create & Preview Broadcast'}
+              {creating
+                ? 'Starting…'
+                : dryRun
+                  ? 'Run Dry-Run Now'
+                  : scheduledFor
+                    ? 'Schedule Broadcast'
+                    : 'Send Broadcast Now'}
             </button>
           </div>
         </form>
@@ -929,23 +949,16 @@ export const BroadcastPage: React.FC<BroadcastPageProps> = ({
                   </button>
                 )}
 
-                {['running', 'paused'].includes(jobDetail.job.status) && (
+                {['running', 'paused', 'scheduled', 'awaiting_confirmation', 'draft'].includes(
+                  jobDetail.job.status
+                ) && (
                   <button
                     type="button"
-                    onClick={() => runJobAction(jobDetail.job.id, 'stop')}
-                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/45 bg-red-600/20 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-600/35"
-                  >
-                    <Square className="h-3.5 w-3.5" /> Stop
-                  </button>
-                )}
-
-                {['awaiting_confirmation', 'scheduled'].includes(jobDetail.job.status) && (
-                  <button
-                    type="button"
+                    disabled={Boolean(actionBusy)}
                     onClick={() => runJobAction(jobDetail.job.id, 'cancel')}
-                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/45 bg-red-600/20 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-600/35"
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-500/45 bg-red-600/20 px-3 py-1.5 text-xs font-semibold text-red-200 hover:bg-red-600/35 disabled:opacity-50"
                   >
-                    <XCircle className="h-3.5 w-3.5" /> Cancel
+                    <XCircle className="h-3.5 w-3.5" /> Cancel Broadcast
                   </button>
                 )}
 
