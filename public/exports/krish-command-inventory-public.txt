@@ -1,0 +1,1099 @@
+====================================================================
+KRISH GROUP RANKING PRO (@cchatfightbot) — VERIFIED COMMAND INVENTORY
+====================================================================
+Generated At: 2026-12-21T14:48:14.796Z
+Visibility Scope: Public Commands Only
+Total Registry Entries: 1437
+Total Unique Canonical Commands: 1399
+Aliases / Shortcuts: 38
+Duplicate Handler Registrations (Smart-Routed/Superseded): 47
+Telegram Menu Commands (Max 100/Scope): 238 unique across 4 scopes
+Working Commands: 1435
+Disabled / Missing-API Dependency Commands: 2
+Incomplete Commands: 0
+Permission Breakdown -> Owner: 55 | Admin: 71 | Group Admin: 238 | Broadcaster: 28 | Public User: 1045
+
+Discrepancy Note: BOT_COMMAND_REGISTRY holds 1437 total entries (1430 prior to Phase-5 expansion + 7 new discovery commands). When excluding 38 explicit aliases/shortcuts, there are 1399 canonical unique commands (previously shown as ~1,336 or 1,363 before the final expansion batch). Telegram setMyCommands menus cap at 100 commands per role scope (238 unique prioritized menu entries across scopes).
+
+--- [1] START & HELP (23 commands) ---
+/start | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Welcome message & open KRISH GROUP RANKING PRO
+/help | Public User | WORKING | src/server/infinite-keyboard-and-explorer.ts -> handleCommandExplorerCallbackQuery | Interactive command guide & group setup steps
+/menu | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Open interactive bot navigation menu
+/updates | Public User | WORKING | src/server/infinite-keyboard-and-explorer.ts -> handleCommandExplorerCallbackQuery | Show latest platform & bot feature updates
+/roadmap | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View upcoming KRISH GROUP RANKING PRO roadmap
+/version | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show current bot & platform version details
+/releasenotes | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View detailed changelog & release notes
+/ping | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Check live bot responsiveness & database latency
+/support | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Platform support links & setup troubleshooting
+/about | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | About KRISH GROUP RANKING PRO platform
+/faq | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Interactive Frequently Asked Questions
+/alive | Public User | WORKING | src/server/utility-calc.ts -> handleUtilityCalcCommand | System uptime, DB ping & runtime health card
+/commands | Public User | WORKING | src/server/infinite-keyboard-and-explorer.ts -> handleCommandExplorerCallbackQuery | Interactive categorized command directory
+/allcommands | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Browse paginated index of all live registered bot commands
+/category | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Open the 20-Category Help Center or jump to a category
+/searchcommand | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Search registered commands by name, description or category
+/commandstats | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | View live command registry stats, counts & top executed commands (Owner/Public scoped)
+/guide | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | Open the step-by-step interactive Quick Guide
+/keyboard | Public User | WORKING | src/server/infinite-keyboard-and-explorer.ts -> handleCommandExplorerCallbackQuery | Pin or refresh the 12-button Infinite Bottom Keyboard menu
+/commandlist | Public User | WORKING | src/server/command-inventory-audit.ts -> handleCommandInventoryCommand | Browse paginated live registry commands with role-scoped visibility
+/commandsearch | Public User | WORKING | src/server/command-inventory-audit.ts -> handleCommandInventoryCommand | Search live registered commands by name, description or category
+/activecommands | Public User | WORKING | src/server/command-inventory-audit.ts -> handleCommandInventoryCommand | Browse verified active working commands across permitted categories
+/commandcategories | Public User | WORKING | src/server/command-inventory-audit.ts -> handleCommandInventoryCommand | Browse all active 18 command categories and open commands by category
+
+--- [2] RANKINGS (105 commands) ---
+/mytop | Public User | WORKING | src/server/bot-pro-commands.ts -> handleIncomingHangmanGuess | View your group rankings
+/rankings | Public User | WORKING | src/server/bot-pro-commands.ts -> handleIncomingHangmanGuess | View the group leaderboard
+/topgame | Public User | WORKING | src/server/bot-pro-commands.ts -> handleIncomingHangmanGuess | View the group points leaderboard
+/topusers | Public User | WORKING | src/server/bot-pro-commands.ts -> handleIncomingHangmanGuess | View the global users leaderboard
+/topgroups | Public User | WORKING | src/server/bot-pro-commands.ts -> handleIncomingHangmanGuess | View the global groups leaderboard
+/rank | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show verified live rank of this group
+/myrank | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show your group ranks & personal activity
+/top | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Top 10 leaderboard (all_time/daily/weekly/monthly)
+/top10 | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show Top 10 ranked Telegram groups
+/top20 | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show Top 20 ranked groups with pagination
+/top50 | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show Top 50 ranked groups with pagination
+/top100 | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show Top 100 ranked groups with pagination
+/leaderboard | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Interactive global leaderboard (Top 10/20/50/100)
+/grouprank | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Look up verified rank for a specific group
+/points | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View group points breakdown & scoring rules
+/score | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View All-Time, Daily, Weekly & Monthly scores
+/rankhistory | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View verified rank snapshot history
+/dailytop | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show Today UTC top ranked groups
+/weeklytop | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show This Week top ranked groups
+/monthlytop | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show This Month top ranked groups
+/countrytop | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Country-wise group leaderboard (e.g. /countrytop IN)
+/compare | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Compare two verified Telegram groups side-by-side
+/clonerank | Public User | WORKING | src/server/multi-bot.ts -> handleCloneBotCommand | Show group leaderboard scoped to your connected bot
+/globalrank | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Global worldwide group leaderboard overview
+/groupcompare | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Compare two verified Telegram groups side-by-side
+/memberstats | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Show verified activity & streak stats for a member
+/alltime | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | View All-Time Global Group Leaderboard
+/rankcompare | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Compare two Telegram groups head-to-head
+/rankrewards | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | View seasonal ranking tiers & coin rewards
+/halloffame | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | All-time & past season Hall of Fame champions
+/streaktop | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Leaderboard of highest daily check-in streaks
+/shipleaderboard | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Top shipped pairs leaderboard for this group
+/topreferrals | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Top referrers leaderboard
+/group | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Top ranked Telegram groups leaderboard
+/lb | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Top players XP & games leaderboard
+/toprich | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Global richest players leaderboard
+/topkill | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Global top arena champions leaderboard
+/auraboard | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Top Aura holders leaderboard
+/stop | Public User | WORKING | src/server/ai-chatbot.ts -> handleIncomingAiChatMessage | Stop active tagging, AI Chat mode, quiz, or remove filter
+/vstop | Public User | WORKING | src/server/video-system.ts -> handleVideoBotCommand | Stop and clear active group video queue
+/wordtop | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Global word leaderboard
+/treasuretop | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View Treasure Kingdom leaderboard
+/robtop | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View live database coin leaderboard
+/crickettop | Public User | WORKING | src/server/cricket-tournament.ts -> handleCricketCommand | View cricket tournament leaderboard
+/ranking | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View live global group rankings
+/daily | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View today daily group ranking leaderboard
+/weekly | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View weekly group ranking leaderboard
+/monthly | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View monthly group ranking leaderboard
+/groupscore | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View current or named group score breakdown
+/rankstats | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Detailed ranking velocity & period statistics
+/gridtop | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | View current chat word grid leaderboard
+/voiceleaderboard | Public User | WORKING | src/server/voice-invite-tracker.ts -> handleVoiceInviteCommand | Interactive Voice Chat inviters ranking leaderboard
+/voiceinvitetop | Public User | WORKING | src/server/voice-invite-tracker.ts -> handleVoiceInviteCommand | Show Top 10 Voice Chat inviters leaderboard
+/challengeleaderboard | Public User | WORKING | src/server/challenge-system.ts -> handleChallengeCommand | View top challenge contributors & scores in group
+/gameleaderboard | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | View separate group game points & win leaderboard
+/rewardleaderboard | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | View separate daily rewards & streak leaderboard
+/achievementleaderboard | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | Rank members by total unlocked achievement badges
+/topchatters | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | Most active message senders in the current group
+/today | Public User | WORKING | src/server/bot-pro-commands.ts -> handleIncomingHangmanGuess | Today's group & member activity ranking
+/week | Public User | WORKING | src/server/bot-pro-commands.ts -> handleIncomingHangmanGuess | Weekly group & member activity ranking
+/overall | Public User | WORKING | src/server/bot-pro-commands.ts -> handleIncomingHangmanGuess | Overall all-time group & member leaderboard
+/topmembers | Public User | WORKING | src/server/bot-pro-commands.ts -> handleIncomingHangmanGuess | Current group's top ranked members
+/topicinfo | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | Inspect supergroup forum mode & thread ID
+/topcontributors | Public User | WORKING | src/server/advanced-info-system.ts -> handleAdvancedInfoCommand | Paginated leaderboard of top contributing group members
+/rankinfo | Public User | WORKING | src/server/kawaii-upgrade-commands.ts -> handleAutomodCallbackQuery | View ranking rules, XP level progression & trophy tiers
+/eventleaderboard | Public User | WORKING | src/server/secret-event-system.ts -> handleSecretEventCommand | Show top Secret Number event winners and total coins won
+/toplanguages | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Show top ranked community languages & regions leaderboard
+/userrank | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Show your global rank, XP, coins, and activity summary
+/wrapped | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Generate a 1080x1920 vertical Group Wrapped annual report card
+/rivals | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Compare your live XP standing against nearby ranked rivals
+/topicrank | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Show group activity and topic breakdown rankings
+/referralleaderboard | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Top genuine referral ambassadors leaderboard
+/memberrank | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | View global XP rank, group messages & Anime Profile PNG card
+/topduel | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | View the live global anime duel leaderboard
+/topviolations | Public User | WORKING | src/server/advanced-protection-system.ts -> handleAdvancedProtectionCommand | View top members with protection/moderation violations
+/stopedit | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Finish editing your active quiz and save changes
+/pollstop | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Stop active untimed poll quiz and finalize participant rankings
+/petrank | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | View top leveled Virtual Pet Companions
+/puzzletop | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | View verified Daily Puzzle Winners photo card
+/clantop | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | View global Clan Rankings PNG photo card
+/repboard | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | View top Reputation leaderboard
+/rankpredict | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Alias for Rank Predictor estimate
+/groupbattle | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | View live weekly Group vs Group Battle standings
+/battlestats | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | View verified Group Battle stats & weekly score breakdown
+/battlehistory | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | View past weekly Group Battle champions & recorded history
+/topreferrers | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | Leaderboard of top verified referrers & group promoters
+/weeklywinners | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | Weekly Hall of Fame: Top Groups, Top Members & Top Streak Leaders
+/duelboard | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View global top Anime Duelists leaderboard
+/chainboard | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View top Word Chain players leaderboard
+/gridboard | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View top Word Grid solvers leaderboard
+/carryboard | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View top Word Carry Chain leaderboard
+/guessboard | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View top Guess Word / Number leaderboard
+/traceboard | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View top Word Trace puzzle leaderboard
+/courtboard | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View Group Courtroom verdict leaderboard
+/setsboard | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View Symbol Sets puzzle leaderboard
+/calcoboard | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View Calco speed math leaderboard
+/quizboard | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View live Quiz Arena winners leaderboard
+/triviaboard | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View live Trivia Masters leaderboard
+/competition | Public User | WORKING | src/server/infinite-keyboard-and-explorer.ts -> handleCommandExplorerCallbackQuery | Open Weekly Group Battles, Hall of Fame & Competition Arena
+/statistics | Public User | WORKING | src/server/infinite-keyboard-and-explorer.ts -> handleCommandExplorerCallbackQuery | View real live PostgreSQL group & global platform statistics
+/myprofile | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | View your live member profile card, XP, wallet & group stats
+/rankcard | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | View your formatted member ranking, level, XP & active groups summary
+/leaderboardtoday | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | View today’s live UTC active group leaderboard rankings
+/topactive | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | View top active members over the last 7 days in this group or globally
+/qtop | Public User | WORKING | src/server/quotly-pro.ts -> handleQuotlyProCommand | View top-rated community quote leaderboard sorted by votes
+
+--- [3] GAMES (156 commands) ---
+/quiz | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Play interactive 4-option Royal Quiz
+/trivia | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Play Grand Trivia challenge with coins & XP
+/riddle | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Solve live brain-teaser riddles in chat
+/mathgame | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Speed Math inline button challenge
+/wordgame | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Guess the hidden word from live clues
+/tictactoe | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Play 3x3 Tic-Tac-Toe (2P or vs Bot)
+/connect4 | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Play 6x7 Connect 4 (2P or vs Bot)
+/guessnumber | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Guess the secret 1-50 number with hints
+/emojiquiz | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Decode emoji movie & pop-culture puzzles
+/flagquiz | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Guess world country flags
+/capitalquiz | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Guess world capital cities
+/numberpuzzle | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Play interactive 3x3 sliding 8-puzzle
+/wordchain | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Start a live multiplayer Word Chain in chat
+/scramble | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Unscramble shuffled letters to win coins
+/fasttype | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Speed typing WPM challenge in chat
+/memorygame | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Play 4x4 Emoji Memory Match
+/reaction | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Test your millisecond reaction reflex
+/2048 | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Play interactive 4x4 2048 puzzle
+/mines | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Play 5x5 Royal Mines (20 gems, 5 bombs)
+/blackjack | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Play Royal Blackjack 21 (virtual coins)
+/pollgame | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Start an interactive prediction poll game
+/rps | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Play Rock Paper Scissors for coins
+/games | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | List all playable interactive group games
+/wordsearch | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Start word search puzzle game
+/wordhint | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Get hint for active word search puzzle
+/wordanswer | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Answer word search puzzle
+/wordskip | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Skip current word puzzle
+/wordscore | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | View word games scoreboard
+/wordgrid | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Start interactive word grid puzzle
+/grid3 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | 3 Letter Word Grid puzzle
+/grid4 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | 4 Letter Word Grid puzzle
+/grid5 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | 5 Letter Word Grid puzzle
+/grid6 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | 6 Letter Word Grid puzzle
+/grid7 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | 7 Letter Word Grid puzzle
+/grid8 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | 8 Letter Word Grid puzzle
+/grid9 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | 9 Letter Word Grid puzzle
+/grid10 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | 10 Letter Word Grid puzzle
+/gridhint | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Get hint for word grid
+/gridanswer | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Answer word grid puzzle
+/gridnext | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Load next word grid puzzle
+/gridstats | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | View word grid stats
+/wordle | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Daily Wordle style challenge
+/guess4 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Guess 4-letter word
+/guess5 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Guess 5-letter word
+/guess6 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Guess 6-letter word
+/guess7 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Guess 7-letter word
+/guess8 | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Guess 8-letter word
+/missingletter | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Missing letter challenge
+/hiddenword | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Hidden word challenge
+/pictureword | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Picture word quiz
+/emojiword | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Emoji to word challenge
+/wordscramble | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Solve scrambled word puzzle
+/oddword | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Find the odd word out
+/completeword | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Complete the word challenge
+/synonym | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Synonym challenge
+/antonym | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Antonym challenge
+/speedgrid | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Speed word grid challenge
+/hardgrid | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Hard word grid challenge
+/reversegrid | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Reverse word grid puzzle
+/dailygrid | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Daily word grid puzzle
+/randomgrid | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Random word grid puzzle
+/wordhunt | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Hidden word hunt
+/letterconnect | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Letter connection puzzle
+/gridmarathon | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Word grid marathon
+/wordsurvival | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Survival word challenge
+/wordduel | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | 1 vs 1 word duel challenge
+/wordbattle | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Group word battle
+/wordteam | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Team word challenge
+/wordtournament | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Daily group tournament
+/wordjoin | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Join word game lobby
+/wordleave | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Leave word game lobby
+/wordwinner | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | View tournament winner
+/wordprofile | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | View word player profile
+/wordstats | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | View player word statistics
+/wordachievements | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | View player achievements
+/wordstreak | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | View winning streak
+/wordrewards | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Claim word daily rewards
+/worddaily | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Daily word mission
+/wordweekly | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Weekly word championship standings
+/wordquiz | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Word quiz challenge
+/guessword | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Guess hidden mystery word
+/fasttyping | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Fast typing speed challenge
+/spellbee | Public User | WORKING | src/server/word-games-module.ts -> handleWordGamesCommand | Spelling Bee competition
+/cricket | Public User | WORKING | src/server/cricket-tournament.ts -> handleCricketCommand | Cricket tournament hub
+/cricketmatch | Public User | WORKING | src/server/cricket-tournament.ts -> handleCricketCommand | Play virtual cricket match
+/cricketscore | Public User | WORKING | src/server/cricket-tournament.ts -> handleCricketCommand | View live cricket score
+/crickethelp | Public User | WORKING | src/server/cricket-tournament.ts -> handleCricketCommand | Cricket tournament guide
+/game | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Open KRISH GROUP RANKING PRO Game Arcade
+/dice | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Roll real Telegram animated dice for XP & coins
+/gamestats | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View your persisted game wins & XP statistics
+/keywordlist | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | List all active group keyword rules
+/keywordsearch | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Search configured keyword rules in this group
+/guess | Public User | WORKING | src/server/bot-ultimate-games.ts -> handleUltimateGameCommand | Play interactive group number & clue guessing game
+/keywords | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | List configured group keyword triggers & replies
+/g | Public User | WORKING | src/server/secret-event-system.ts -> handleSecretEventCommand | Submit a number guess for the active Secret Number event
+/eventinfo | Public User | WORKING | src/server/secret-event-system.ts -> handleSecretEventCommand | Show detailed configuration & stats for the active Secret Number event
+/eventstatus | Public User | WORKING | src/server/secret-event-system.ts -> handleSecretEventCommand | Show remaining time and status for the active Secret Number event
+/eventhistory | Public User | WORKING | src/server/secret-event-system.ts -> handleSecretEventCommand | Show previous Secret Number events and winners
+/aiquiz | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Launch a live Gemini AI 4-option trivia quiz with coin rewards
+/gamehistory | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | View your real game match history & Anime Game Result PNG card
+/duel | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | Challenge another member to a friendly non-graphic anime duel
+/duelaccept | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | Accept a pending anime duel challenge
+/dueldecline | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | Decline a pending anime duel challenge
+/duelstats | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | View your anime duel wins, losses, streak & net profit
+/duelhistory | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | View recent settled anime duel matches
+/done | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Finalize & save your active /create or /edit quiz draft to database
+/edit | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Edit a saved quiz by ID (append or update questions)
+/remall | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Delete all quizzes created by your account (with confirm)
+/myquizzes | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | List all quizzes created and saved by you
+/leaders | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | View top ranked participants for a specific Quiz ID
+/aspirants | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | View ranked aspirants and accuracy across quiz attempts
+/testseries | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Export real PDF Test Series from saved quiz (--inline|--key|--shuffle|--hi|--color)
+/tsr | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Short alias for /testseries real PDF exam paper export
+/mocktest | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Generate formatted PDF Mock Test paper with answer key & branding
+/setlogo | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Save custom institute logo (reply to photo/image) for Quiz PDFs
+/setwatermark | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Set custom diagonal watermark text for your Quiz PDFs
+/mybranding | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Inspect your saved Quiz PDF logo, watermark & highlight branding
+/dellogo | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Delete your saved Quiz PDF logo
+/delwatermark | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Delete your saved Quiz PDF watermark
+/clearbranding | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Reset all custom Quiz PDF branding
+/setkey | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Securely store encrypted personal Gemini or Groq API key (DM recommended)
+/mykeys | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | View masked status of your saved AI quiz keys (never exposes key)
+/delkey | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Remove your saved Gemini or Groq API key
+/mywords | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | View your per-user Quiz word filter blocklist
+/clearlist | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Clear all words from your personal Quiz word filter list
+/batch | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | View quizzes in a Batch or list public Quiz Batches
+/createbatch | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Create a shared Quiz Batch grouping multiple Quiz IDs
+/searchbatch | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Search public Quiz Batches by title or ID
+/slow | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Set active live quiz timer to slow mode (45s per question)
+/fast | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Set active live quiz timer to fast mode (10s per question)
+/normal | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Set active live quiz timer to normal mode (20s per question)
+/html | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Export interactive HTML quiz result & answer report
+/pdf | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Export formatted PDF quiz result scorecard or question paper
+/trans | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Live translate saved quiz questions into target language code
+/hard | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Identify hardest questions with highest real miss rates
+/revision | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Start a personal revision quiz from your previous missed questions
+/viewschedule | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | View upcoming persistent scheduled quizzes in this chat
+/pollquiz | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Launch untimed native Telegram Quiz Polls for a saved Quiz ID
+/mix | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Combine and shuffle questions from multiple Quiz IDs into a new quiz
+/pdfquiz | Public User | WORKING | src/server/advanced-quiz-system.ts -> handleIncomingQuizCreatorMessage | Convert a replied .pdf or .txt document into a playable MCQ quiz
+/quizroom | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | View Live Quiz Room status & scoreboard photo card
+/livequiz | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Start or end a synchronized Live Quiz Room session
+/triviabattle | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Start or settle a live Trivia Battle in chat
+/duelshop | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Buy Duel Charms, 24h Steal Shields & Luck Relics with coins
+/grid | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Start a 4x4 Word Grid hunt puzzle in chat
+/uno | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Play an interactive UNO Quick Arena card round
+/roll | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Roll custom dice such as d6, d20 or 2d6 cleanly in chat
+/spin | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Spin a random selector wheel across comma-separated options
+/tod | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Short alias for /truthordare — play interactive Truth or Dare
+/truthordare | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Play interactive Truth or Dare with live Next Truth/Dare buttons
+/wouldyourather | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Launch a live interactive Would You Rather poll with real-time votes
+/wyr | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Short alias for /wouldyourather live group voting poll
+/neverhaveiever | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Launch an interactive Never Have I Ever prompt with live chat voting
+/nhie | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Short alias for /neverhaveiever interactive voting prompt
+/compat | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Calculate compatibility percentage & chemistry verdict between two members
+/password | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Generate a cryptographically random password locally (8-64 chars)
+
+--- [4] USER PROFILES (24 commands) ---
+/profile | Public User | WORKING | src/server/bot-pro-commands.ts -> handleIncomingHangmanGuess | View your stats
+/mygifts | Public User | WORKING | src/server/bot-pro-commands.ts -> handleIncomingHangmanGuess | View your gifts
+/id | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Show your Telegram User ID, Chat ID & reply user ID
+/avatar | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Create 512x512 circular luxury studio avatar
+/whisper | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | Send a private DM whisper to a verified member
+/whispercancel | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | Cancel your pending whisper(s) or by token
+/whisperstats | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | View your personal whisper delivery stats
+/whisperhelp | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | Guide for Whisper, Member & Forum Topic tools
+/whisperprivacy | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | Configure private whisper read notifications
+/bio | Public User | WORKING | src/server/kawaii-upgrade-commands.ts -> handleAutomodCallbackQuery | View your or another member profile bio
+/setbio | Public User | WORKING | src/server/kawaii-upgrade-commands.ts -> handleAutomodCallbackQuery | Save your personal bio displayed on your profile card
+/pet | Public User | WORKING | src/server/pet-garden-system.ts -> handlePetGardenCommand | Open your Virtual Pet sanctuary & live stats panel
+/adopt | Public User | WORKING | src/server/pet-garden-system.ts -> handlePetGardenCommand | Adopt or customize a virtual pet companion (bear, cat, fox, bunny, dragon)
+/feed | Public User | WORKING | src/server/pet-garden-system.ts -> handlePetGardenCommand | Feed your virtual pet to boost hunger, XP & earn Coins
+/playpet | Public User | WORKING | src/server/pet-garden-system.ts -> handlePetGardenCommand | Play with your virtual pet to build bond & earn Coins/XP
+/petprofile | Public User | WORKING | src/server/pet-garden-system.ts -> handlePetGardenCommand | View detailed stats, bond & level progress for your Virtual Pet
+/garden | Public User | WORKING | src/server/pet-garden-system.ts -> handlePetGardenCommand | Open your 4-plot Virtual Botanical Garden & growth status
+/plant | Public User | WORKING | src/server/pet-garden-system.ts -> handlePetGardenCommand | Plant clover, starberry, moonlotus, or goldenrose in your garden
+/harvest | Public User | WORKING | src/server/pet-garden-system.ts -> handlePetGardenCommand | Harvest ripe crops from your garden for Coins & XP
+/businessprofile | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | View or update your advertiser business profile
+/mybadges | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | View your personal Anime Badges & Achievement PNG card
+/idcard | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Alias for Digital Member ID photo card
+/journey | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Render your Member Journey milestone photo card
+/myjourney | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Alias for Member Journey milestone card
+
+--- [5] MEMBER STATISTICS (11 commands) ---
+/userinfo | Public User | WORKING | src/server/bot-admin-commands.ts -> handleTelegramAdminCommand | View member stats, warnings & rank info (admins get full inspection)
+/userhistory | Public User | WORKING | src/server/advanced-info-system.ts -> handleAdvancedInfoCommand | View your verified ranking activity history
+/mystats | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View your personal verified stats & contributions
+/msgstats | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Retained message counts, edits & link analytics
+/msgcount | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | View retained active & deleted message totals
+/messagecount | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | Verified group total message count & active breakdown
+/membercount | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | Show real Telegram total vs bot-known members
+/memberinfo | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | Inspect member profile, status & ranking points
+/onlinecount | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | View active members in last 15m, 24h & 7d
+/myactivity | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | View your real personal activity, messages & command summary
+/mycalendar | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Alias for Personal Activity Calendar photo card
+
+--- [6] REWARDS & ECONOMY (190 commands) ---
+/level | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show group level & XP progress to next level
+/xp | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show verified XP breakdown for a group
+/badges | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View unlocked & upcoming milestone badges
+/achievements | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View verified group achievement history
+/trophy | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show Trophy Tier & Top 3 Trophy Podium
+/export | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Export verified rankings or stats as a CSV file
+/rewards | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Overview of XP, level, trophy tier & unlocked badges
+/streak | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | View consecutive active UTC day streak
+/season | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Current monthly ranking season standings
+/championship | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Championship podium across All-Time, Season & Growth
+/inventory | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | View your owned shop collectibles & items
+/claim | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Claim available daily rewards
+/balance | Public User | WORKING | src/server/bot-economy-combat.ts -> handleEconomyCombatCommand | Check your coins, rank, status, kills & level
+/wallet | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | View your coin wallet & recent transactions
+/rep | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Give +1 reputation to a replied member
+/karma | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | View your reputation & karma score
+/aboutme | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Set or view your custom profile bio
+/nickname | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Set a custom display nickname
+/birthday | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Save your birthday (DD-MM)
+/birthdays | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | List upcoming saved member birthdays
+/pay | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Send virtual coins to a replied user
+/transfer | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Transfer virtual coins to another user
+/shop | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Open the Royal Gold Item & VIP Shop
+/buy | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Buy an item from the Royal Gold Shop
+/sell | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Sell an item from your inventory for coins
+/work | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Complete a virtual job shift for coins & XP
+/beg | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Ask the arena crowd for bonus coins
+/richlist | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | View the wealthiest players leaderboard
+/coinflip | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Flip a virtual gold coin (heads/tails)
+/dailybonus | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Claim daily check-in reward
+/weeklybonus | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Claim your weekly coin & XP bonus
+/rewardhistory | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | View your recent coin & XP reward history
+/redeem | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Redeem an official virtual coin coupon code
+/premium | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | View VIP Gold perks and status
+/vip | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Check your VIP Gold pass status & benefits
+/viplist | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | View active VIP Gold pass holders
+/truth | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Get a random Truth question for the group
+/dare | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Get a fun Dare challenge for the group
+/love | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Check love compatibility between two users
+/ship | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Ship two group members & track score
+/roast | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Playful roast for a friend
+/joke | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Get a clean, witty joke
+/fact | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Learn a fascinating real-world fact
+/meme | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Get a relatable community meme caption
+/compliment | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Send a genuine compliment to someone
+/fortune | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Open your daily golden fortune cookie
+/friend | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Check friendship status & commands
+/friendlist | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | View your saved friends list
+/addfriend | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Add a replied user to your friends list
+/removefriend | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Remove a user from your friends list
+/couple | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Match today’s top ship couple in the group
+/monthlyusers | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | 30-day unique active Telegram users report
+/dailyusers | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | 24-hour active Telegram users report
+/weeklyusers | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | 7-day active Telegram users report
+/activeusers | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Most active ranked members in this chat
+/newusers | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Recently joined & new user growth metrics
+/returningusers | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Returning multi-day active users metrics
+/inactiveusers | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Members inactive for 7+ days in this group
+/usergrowth | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Verified user & member growth summary
+/engagement | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Group engagement rate & participation score
+/activitychart | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | 7-day ASCII bar chart of verified activity
+/referral | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Get your personal referral link (+200 coins/invite)
+/myreferral | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | View your referral count & invite link
+/sharebot | Public User | WORKING | src/server/bot-ultimate-economy.ts -> handleUltimateEconomyCommand | Share KRISH GROUP RANKING PRO with friends
+/dailychallenge | Public User | WORKING | src/server/challenge-system.ts -> handleChallengeCommand | Launch today’s rotating Daily Arena Challenge
+/bal | Public User | WORKING | src/server/bot-economy-combat.ts -> handleEconomyCombatCommand | Check your coins, rank, status, kills & level
+/give | Public User | WORKING | src/server/bot-economy-combat.ts -> handleEconomyCombatCommand | Send coins to a user and earn XP (atomic)
+/tip | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Tip coins to a replied user (atomic)
+/aura | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Check your Aura points & Shards
+/shard | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Check or forge Aura Shards (/shard forge)
+/buff | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Activate 1h XP/Coin reward buff (400 coins)
+/protect | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Activate 24h anti-rob Shield (500 coins)
+/shield | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Check your active Shield protection status
+/bet | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Fair 50/50 double-or-nothing coin bet
+/crash | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Play interactive Crash multiplier game
+/chain | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Start or join group Word Chain game
+/tictac | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Play interactive 3x3 Tic-Tac-Toe
+/end | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | End active mini-games in this chat
+/treasure | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Start Treasure Kingdom adventure
+/treasurestart | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Start treasure hunt session
+/treasurehunt | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Explore caves for gems and gold
+/treasuremission | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Complete daily realm quests
+/treasurechest | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Open mystery royal treasure chests
+/treasurelevel | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View adventurer kingdom level
+/treasureinventory | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View inventory items
+/treasureupgrade | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Upgrade kingdom level and gear
+/treasurebattle | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Battle monsters for gold
+/rob | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Opt-in virtual coin challenge with capped stakes & cooldowns
+/kill | Public User | WORKING | src/server/bot-economy-combat.ts -> handleEconomyCombatCommand | Safely redirects to non-graphic /duel anime duel system
+/robstatus | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View your opt-in rob status, odds & active cooldowns
+/robbalance | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View your live database wallet balance
+/robshop | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Open the KRISH Economy Shop
+/robhelp | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Opt-in Virtual Coin Rob Challenge rules & limits
+/coins | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Check coin balance
+/coinshop | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Virtual coin item shop
+/coinhistory | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View coin transaction history
+/economy | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Global virtual economy status
+/subscribe | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Subscribe to VIP membership
+/plans | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View VIP subscription plans
+/myplan | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Check your current plan details
+/premiumstatus | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Check premium activation status
+/premiumfeatures | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View exclusive VIP perks
+/donate | Public User | WORKING | src/server/telegram-stars.ts -> handleStarsBotCommand | Send an official Telegram Stars (XTR) support invoice
+/stars | Public User | WORKING | src/server/telegram-stars.ts -> handleStarsBotCommand | View official Telegram Stars (XTR) summary & guide
+/guardstatus | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View rob/kill security guard encounter rates
+/coinsettings | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View virtual coin economy settings
+/coinreport | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View live database virtual coin economy report
+/myrewards | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | View your reward coins, streak, claim history & badges
+/myachievements | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | Inspect your 7 unlocked & next milestone badges
+/groupachievements | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | View milestone badges unlocked by group members
+/plan | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View Free & Premium membership plan details
+/mystatus | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Check your active membership tier & status
+/upgrade | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | View Premium features & upgrade details
+/myexpiry | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Check your membership expiry timestamp
+/premiumhelp | Public User | WORKING | src/server/ultimate-gaming-economy.ts -> handleUltimateGamingEconomyCommand | Help guide for Free & Premium membership
+/coin | Public User | WORKING | src/server/kawaii-upgrade-commands.ts -> handleAutomodCallbackQuery | Flip a fair cryptographic coin (Heads or Tails)
+/8ball | Public User | WORKING | src/server/kawaii-upgrade-commands.ts -> handleAutomodCallbackQuery | Ask the Mystic 8-Ball a yes/no question
+/explain | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Explain any topic, concept, or replied message clearly with AI
+/arena | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Open the KRISH Arena Hub with tier, XP vault, missions & Mini App
+/seasons | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | View active monthly season standings and top contenders
+/missions | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | View your live daily and weekly Arena missions progress
+/dailymission | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Claim your daily activity mission Coins & XP reward
+/weeklychest | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Open your weekly activity chest for Coins, XP & Streak Freeze
+/xpvault | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Inspect your XP Vault or redeem XP into Coins
+/trophies | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | View your verified Arena Trophy collection and milestones
+/streakfreeze | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Check Streak Freeze inventory or buy a freeze with Coins
+/streakrescue | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Spend a Streak Freeze to protect your active daily streak
+/explore | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Explore random verified public communities and earn progress
+/myexplorer | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | View your personal community explorer stats and rank
+/explorerprogress | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Check your progress discovering public communities
+/aipass | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Check AI Pass perks and your verified Telegram Stars passes
+/arenapass | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Check Arena Pass benefits and your active pass status
+/networkpro | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Check Network Pro multi-group tools and subscription status
+/gift | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Gift Coins from your balance to another Telegram member
+/referrals | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | View your unique referral code, invite link & verified count
+/pool | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | View or contribute Coins to this group community spotlight pool
+/promoplans | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | View Free, Monthly, and Yearly Promotion Subscription plans
+/adplans | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | Alias for /promoplans — view Promotion Subscription plans
+/sellad | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Channel owners offer authorized ad placements
+/myreferrals | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | View your verified referrals and personal invite link
+/memberbadges | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | View unlocked member badges with Anime Achievement PNG card
+/memberachievements | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | View full member achievements & trophies showcase
+/dailyreward | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Claim your atomic 24h daily coins & XP streak reward
+/mybalance | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | View your live database wallet profile, earnings, rank & level
+/transactions | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | Browse your permanent paginated wallet transaction ledger
+/history | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | View your live wallet transaction history with pagination
+/earnings | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | View your credited coin earnings & rewards ledger
+/spending | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | View your coin spending, transfers & game losses ledger
+/lasttransaction | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | Inspect your latest committed wallet ledger transaction
+/robhistory | Public User | WORKING | src/server/economy-repair-commands.ts -> handleEconomyRepairCommand | View your opt-in rob challenge ledger history
+/mypet | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | View or adopt your persistent Virtual Pet Companion
+/petcare | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Feed, play, or train your Virtual Pet Companion
+/petcard | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Render your Virtual Pet Companion photo card
+/exportdata | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Export sanitized personal or admin group JSON records
+/myexport | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Download your own sanitized personal JSON export
+/quest | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Open Smart Quest Center photo card
+/quests | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | List Smart Quests tied to real DB metrics
+/claimquest | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Claim a completed Smart Quest reward once
+/cards | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Browse Collectible Cards catalog and owned serials
+/mycards | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | View your Collectible Cards inventory
+/collectcard | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Unlock an eligible Collectible Card by achievement
+/cardpack | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Open a Collectible Card Pack (150 Coins)
+/giverep | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Give +1 Reputation to another member (24h pair cooldown)
+/rewardstore | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Browse KRISH Reward Store badges and frames
+/redeemreward | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Redeem Reward Store item transactionally with Coins
+/globalmap | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | View privacy-safe aggregated Global Community Map
+/certificate | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Issue verified Official Achievement Certificate PNG
+/cert | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Alias for Achievement Certificate Studio
+/myprogress | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | View your daily challenge, weekly mission, streak & claimable rewards
+/levelinfo | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | Inspect your real XP level curve, progress bar & unlocked badges
+/refer | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | Get your personal referral link & Add-to-Group deep link
+/refstats | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | View your verified user & group installation referral stats
+/referralhelp | Public User | WORKING | src/server/alexa-protection-referral.ts -> handleJoinRequestBioProtection | View verified referral rules & anti-fraud eligibility criteria
+/steal | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Attempt an opt-in coin heist against a group member (shield & cooldown guarded)
+/task | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View and claim verified daily missions & task rewards
+/toss | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Flip a fair coin with optional coin wager
+/solar | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Claim daily Solar Zenith alignment blessing
+/lunar | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Claim daily Lunar Eclipse alignment blessing
+/boost | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | View or activate a 2-hour Personal XP Booster
+/slot | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Spin the 3-reel Lucky Slot machine with coins
+/drop | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Drop a claimable Coin Gift chest in a group chat
+/rain | Public User | WORKING | src/server/community-pro-features.ts -> handleCommunityProCommand | Drop an escrowed Coin Rain in group chat for members to catch live
+/mysterybox | Public User | WORKING | src/server/community-pro-features.ts -> handleCommunityProCommand | Open Bronze (100), Silver (300) or Gold (750) Anime Mystery Boxes
+/boxes | Public User | WORKING | src/server/community-pro-features.ts -> handleCommunityProCommand | View Anime Mystery Box tiers, rewards & your unboxing stats
+/bounty | Public User | WORKING | src/server/community-pro-features.ts -> handleCommunityProCommand | Post an escrowed coin bounty for a group task or challenge
+/bounties | Public User | WORKING | src/server/community-pro-features.ts -> handleCommunityProCommand | List open group bounties and claim available tasks
+/claimbounty | Public User | WORKING | src/server/community-pro-features.ts -> handleCommunityProCommand | Submit a claim on an open group bounty by ID
+/luckynumber | Public User | WORKING | src/server/community-pro-features.ts -> handleCommunityProCommand | Pick a lucky number (1-10) for instant 5x coin jackpot & XP
+/motivate | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Receive a daily motivational boost & streak encouragement card
+/affirmation | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Receive a calming daily positive affirmation card
+
+--- [7] GROUP MANAGEMENT (91 commands) ---
+/groups | Public User | WORKING | src/server/broadcast-commands.ts -> handleAdminBroadcastCommand | List verified registered Telegram groups
+/rules | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View or set group rules (/rules set <text>)
+/channels | Public User | WORKING | src/server/broadcast-commands.ts -> handleAdminBroadcastCommand | List registered Telegram channels
+/channelstats | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show subscribers & delivery stats for a channel
+/groupinfo | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | View verified group metadata, permissions & config
+/groupmembers | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Show live member count & active contributors
+/channelinfo | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Inspect verified channel metadata & permissions
+/tagstatus | Public User | WORKING | src/server/tag-all-system.ts -> handleTagAllCommand | Show current tag task progress (total, completed & remaining members)
+/taghelp | Public User | WORKING | src/server/tag-all-system.ts -> handleTagAllCommand | View Tag System commands and anti-spam safety rules
+/tagoptout | Public User | WORKING | src/server/tag-all-system.ts -> handleTagAllCommand | Opt out of group tag mentions (/tagall & /tagonline)
+/tagoptin | Public User | WORKING | src/server/tag-all-system.ts -> handleTagAllCommand | Re-enable group tag mentions in this chat
+/info | Public User | WORKING | src/server/group-management.ts -> handleGroupManagementUpgradeCommand | View live Telegram member role, warnings, tag status & activity info
+/members | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Live Telegram member, admin & active counts
+/tournament | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Launch a group game tournament with registration
+/join | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Join the active event, giveaway or tournament
+/winner | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Draw a fair random winner for an active event
+/giveaway | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Start a live interactive giveaway with coin prize
+/participants | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | List all members registered in the active event
+/poll | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Create an interactive inline button poll
+/vote | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Vote by option number on the active poll
+/schedule | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Schedule a future persistent message in chat
+/pause | Public User | WORKING | src/server/tag-all-system.ts -> handleTagAllCommand | Pause active group tagging or running quiz session
+/resume | Public User | WORKING | src/server/tag-all-system.ts -> handleTagAllCommand | Resume paused group tagging or quiz session
+/groupbot | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Show current group bot settings & status
+/groupdaily | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View group daily score, messages & joins
+/groupweekly | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View group weekly score & active members
+/groupmonthly | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View group monthly score & active members
+/autoresplist | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | List group auto-reply triggers
+/linktext | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Generate formatted clickable hyperlink text
+/link | Public User | WORKING | src/server/group-link-system.ts -> handleGroupLinkCommand | Get the group invite link & live Link Dashboard
+/linkinfo | Public User | WORKING | src/server/group-link-system.ts -> handleGroupLinkCommand | Inspect invite link creator, usage, limits & status
+/linkstats | Public User | WORKING | src/server/group-link-system.ts -> handleGroupLinkCommand | View daily/weekly/monthly invite stats & top inviters
+/linkqr | Public User | WORKING | src/server/group-link-system.ts -> handleGroupLinkCommand | Generate QR code image for the group invite link
+/linklist | Public User | WORKING | src/server/group-link-system.ts -> handleGroupLinkCommand | List active, revoked & expired group invite links
+/linkhelp | Public User | WORKING | src/server/group-link-system.ts -> handleGroupLinkCommand | Group Link System complete command & security guide
+/rulesstatus | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Check group rules status & acceptance metrics
+/acceptrules | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Acknowledge and accept current group rules
+/qrgroup | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Generate QR code image for current group invite link
+/tagcount | Public User | WORKING | src/server/tag-all-system.ts -> handleTagAllCommand | Show Telegram group member count vs reachable taggable count
+/groupnotes | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | List all saved group notes in this chat
+/get | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | Retrieve a saved group note by key
+/quickpoll | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | Create an instant Yes/No/Maybe Telegram group poll
+/groupvote | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | Launch multi-option Telegram group vote poll
+/lang | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | Select English or Hindi (हिंदी) language for QuotLy Pro & Whisper
+/mygroups | Public User | WORKING | src/server/kawaii-upgrade-commands.ts -> handleAutomodCallbackQuery | List groups where you are tracked or connected
+/groupid | Public User | WORKING | src/server/kawaii-upgrade-commands.ts -> handleAutomodCallbackQuery | Display the verified Telegram chat ID of this group
+/online | Public User | WORKING | src/server/kawaii-upgrade-commands.ts -> handleAutomodCallbackQuery | Show recently active members based on verified telemetry
+/directory | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Browse public verified communities in the KRISH Directory
+/discover | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Discover trending public Telegram groups by topic or region
+/searchgroups | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Search public verified groups by name, topic, or language
+/groupstudio | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Open Group Studio 2.0 analytics, goals & ranking overview
+/milestones | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Track group message milestones and next community target
+/managedchannels | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | List connected and managed Telegram channels
+/randomgroup | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Discover a single random public verified group
+/spotlight | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Show public groups featured in the KRISH Spotlight
+/adnotifications | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | Configure ad approval, booking, payment, and failure alerts
+/removechannel | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Remove an authorized channel from ad placements
+/channelverify | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Verify channel permissions and ad placement eligibility
+/groupmilestones | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | View verified group event & member growth milestones
+/welcomeformat | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | View Welcome/Goodbye variables & current templates
+/previewwelcome | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | Preview formatted Welcome message with your profile
+/bots | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | List verified bots present in the group
+/fedinfo | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | View federation info, connected groups & ban count
+/linkstatus | Public User | WORKING | src/server/advanced-protection-system.ts -> handleAdvancedProtectionCommand | Show group anti-link status, allowed & blocked domains
+/avatarstudio | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Customize avatar frame, badge, aura color, title & theme
+/kb | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Browse or read Group Knowledge Base articles
+/knowledge | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Open Group Knowledge Base article index
+/kbsearch | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Search Group Knowledge Base entries by keyword
+/smartnotify | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | View Smart Notification Hub settings
+/notifyprefs | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Configure rank, quest & event alert preferences
+/socialfeed | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Browse Member Social Feed posts in this chat
+/postfeed | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Publish a short rate-limited update to the Social Feed
+/clan | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Inspect your Clan or Clan System commands
+/createclan | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Found a new persistent Clan
+/joinclan | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Join an existing Clan by tag
+/leaveclan | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Leave your current Clan
+/claninfo | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Inspect clan roster and score details
+/pollvote | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Create or inspect a Community Voting poll
+/castvote | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Cast a single verified vote in a Community Poll
+/personalize | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | View or switch your Photo Card & Profile theme
+/theme | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Set your Photo Card & Avatar theme
+/notifyoff | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | Opt out of optional daily engagement alerts
+/notifyon | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | Re-enable optional daily engagement alerts
+/promotionstatus | Public User | WORKING | src/server/alexa-protection-referral.ts -> handleJoinRequestBioProtection | Check group promotion submission status (/done requests)
+/promotionrules | Public User | WORKING | src/server/alexa-protection-referral.ts -> handleJoinRequestBioProtection | Read official group promotion verification & approval rules
+/switch | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Cycle personal bot display mode (Balanced/Compact/Focus)
+/privacyon | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Enable Privacy Mode to opt out of /steal targeting
+/privacyoff | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Disable Privacy Mode and restore interactive targeting
+/mods | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | List group Telegram admins and custom bot moderators
+/modlist | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Alias for /mods — view group admins and custom bot moderators
+/confess | Public User | WORKING | src/server/community-pro-features.ts -> handleCommunityProCommand | Post a safe anonymous note/confession in group with live reactions
+
+--- [8] PROTECTION & MODERATION (17 commands) ---
+/reports | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View moderation & integrity reports
+/warnings | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Check persistent warnings for yourself or a replied member
+/adminhelp | Public User | WORKING | src/server/group-management.ts -> handleGroupManagementUpgradeCommand | View Owner, Group Admin & Moderation command guide
+/filters | Public User | WORKING | src/server/group-management.ts -> handleGroupManagementUpgradeCommand | List active custom keyword auto-reply filters in this group
+/ruleshelp | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Complete guide to group moderation & security
+/warns | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Check active warnings for yourself or replied user
+/modreport | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Submit a moderation report for group admins
+/approved | Public User | WORKING | src/server/group-approval-system.ts -> handleApprovalCommand | List all currently approved members in this group
+/approval | Public User | WORKING | src/server/group-approval-system.ts -> handleApprovalCommand | Check approval status for yourself or a target member
+/staff | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | List verified group owner, admins & moderation staff
+/locktypes | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | Show all group lock types and live ON/OFF status
+/fedlist | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | List registered moderation federations
+/trustedlist | Public User | WORKING | src/server/advanced-protection-system.ts -> handleAdvancedProtectionCommand | List group members exempted from automated protection
+/protectionstats | Public User | WORKING | src/server/advanced-protection-system.ts -> handleAdvancedProtectionCommand | View real protection & violation statistics for this group
+/modstats | Public User | WORKING | src/server/advanced-protection-system.ts -> handleAdvancedProtectionCommand | View real moderation action breakdown for this group
+/violations | Public User | WORKING | src/server/advanced-protection-system.ts -> handleAdvancedProtectionCommand | View recent moderation & protection violations in this group
+/mywarnings | Public User | WORKING | src/server/advanced-protection-system.ts -> handleAdvancedProtectionCommand | Check your own active & total warnings in this group
+
+--- [9] MUSIC & VOICE CHAT (16 commands) ---
+/voiceinvite | Public User | WORKING | src/server/voice-invite-tracker.ts -> handleVoiceInviteCommand | Voice Chat Invite Tracker status & quick dashboard
+/voiceinvites | Public User | WORKING | src/server/voice-invite-tracker.ts -> handleVoiceInviteCommand | View Voice Chat inviter profile & verified invite counts
+/voiceinviteinfo | Public User | WORKING | src/server/voice-invite-tracker.ts -> handleVoiceInviteCommand | View Voice Invite Tracker capabilities & API mode
+/voiceinvitelog | Public User | WORKING | src/server/voice-invite-tracker.ts -> handleVoiceInviteCommand | Browse chronological Voice Chat invite audit log
+/voicechatstats | Public User | WORKING | src/server/voice-invite-tracker.ts -> handleVoiceInviteCommand | View group & global Voice Chat invite statistics
+/voiceactive | Public User | WORKING | src/server/voice-invite-tracker.ts -> handleVoiceInviteCommand | List active & scheduled Telegram Voice Chats
+/voicehistory | Public User | WORKING | src/server/voice-invite-tracker.ts -> handleVoiceInviteCommand | View Voice Chat session & invite timeline history
+/voiceparticipants | Public User | WORKING | src/server/voice-invite-tracker.ts -> handleVoiceInviteCommand | List observed Voice Chat inviters & invited users
+/voiceinvitehelp | Public User | WORKING | src/server/voice-invite-tracker.ts -> handleVoiceInviteCommand | Voice Chat Invite Tracker complete command guide
+/voice | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Convert text into natural Gemini AI speech audio
+/voiceroom | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Open, close, or inspect a Voice Community Room session
+/vcroom | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Alias for Voice Community Room management
+/ly | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Short alias for /lyrics — live verified song lyrics search
+/lyrics | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Search and read verified song lyrics for any track or artist
+/song | Public User | DEPENDENCY ERROR | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Music status notice (Music system intentionally disabled/removed)
+/music | Public User | DEPENDENCY ERROR | src/server/infinite-keyboard-and-explorer.ts -> handleCommandExplorerCallbackQuery | Music system availability notice (Disabled by Bot Owner)
+
+--- [10] MEDIA TOOLS (97 commands) ---
+/vplay | Public User | WORKING | src/server/video-system.ts -> handleVideoBotCommand | Play or enqueue video in Video Center & group
+/vsearch | Public User | WORKING | src/server/video-system.ts -> handleVideoBotCommand | Search public videos in Video Center library
+/vinfo | Public User | WORKING | src/server/video-system.ts -> handleVideoBotCommand | Inspect video metadata, duration & play count
+/vqueue | Public User | WORKING | src/server/video-system.ts -> handleVideoBotCommand | View active group video queue
+/vhelp | Public User | WORKING | src/server/video-system.ts -> handleVideoBotCommand | Video Center command guide
+/kang | Public User | WORKING | src/server/sticker-kang.ts -> handleStickerBotCommand | Kang replied sticker or image into your Telegram pack
+/stickerid | Public User | WORKING | src/server/sticker-kang.ts -> handleStickerBotCommand | Inspect sticker file_id, emoji & pack shortname
+/packinfo | Public User | WORKING | src/server/sticker-kang.ts -> handleStickerBotCommand | Inspect live Telegram sticker pack details
+/packclone | Public User | WORKING | src/server/sticker-kang.ts -> handleStickerBotCommand | Clone up to 15 stickers into your own bot pack
+/addsticker | Public User | WORKING | src/server/sticker-kang.ts -> handleStickerBotCommand | Add replied image/sticker to a specific pack
+/delsticker | Public User | WORKING | src/server/sticker-kang.ts -> handleStickerBotCommand | Delete replied sticker from bot-owned pack
+/renamepack | Public User | WORKING | src/server/sticker-kang.ts -> handleStickerBotCommand | Rename one of your bot-owned sticker packs
+/kanghelp | Public User | WORKING | src/server/sticker-kang.ts -> handleStickerBotCommand | Sticker Kang Studio command guide
+/pic | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Open PIC WORK BOT AI Image Studio guide
+/picwork | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | PIC WORK BOT studio tools & commands
+/removebg | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Remove photo background to transparent PNG
+/enhance | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Auto-enhance lighting, contrast & sharpness
+/picfilter | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Apply studio color grade filter to photo
+/crop | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Crop photo to 1:1, 16:9, 4:3 or 9:16
+/resize | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Resize photo to custom width & height
+/imgtosticker | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Convert replied photo into 512x512 WebP sticker
+/textonpic | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Render Royal Gold headline text onto photo
+/aiimg | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | AI photo editing & smart studio color grade
+/convertimg | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Convert image format (png/jpg/webp/avif)
+/grayscale | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Convert replied photo to monochrome grayscale
+/photostudio | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | Open KRISH PHOTO STUDIO PRO command hub
+/photosearch | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | Search licensed stock photos (Pexels/Unsplash/Pixabay)
+/searchphoto | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | Alias for /photosearch stock photo finder
+/psearch | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | Quick stock photo search alias
+/gallery | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | Browse your personal Photo Studio Pro gallery
+/favorites | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | View your saved favorite photos
+/favphotos | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | Alias for /favorites saved photos
+/photohistory | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | View your recent photo search history
+/aidescribe | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | AI Vision detailed description for replied photo
+/describe | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | Alias for /aidescribe photo analyzer
+/aicaption | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | AI Vision social captions & hashtags for photo
+/ocr | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | Extract printed or handwritten text from photo
+/welcomephoto | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | Inspect current group welcome photo configuration
+/grouplogo | Public User | WORKING | src/server/photo-studio-pro.ts -> handlePhotoStudioCommand | View current group logo record & instructions
+/editphoto | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | AI Photo Editor for replied photo
+/sticker | Public User | WORKING | src/server/emoji-system.ts -> handleEmojiSystemCommand | Photo-to-sticker maker or [Admin] sticker/animation studio
+/addtext | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Render Royal Gold headline text onto replied photo
+/convert | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Convert replied image format (png/jpg/webp/avif)
+/bgblur | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Studio portrait blur keeping subject sharp
+/bgcolor | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Replace image background with custom hex color
+/upscale | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Upscale photo 2x-4x with crisp detail recovery
+/denoise | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Cleanly remove grain & sensor noise from photo
+/sharpen | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Apply high-precision unsharp edge detail boost
+/restore | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Restore old/faded photo scratches & contrast
+/colorize | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Colorize photo with warm/vivid/natural tonal grade
+/cartoon | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Transform photo into cel-shaded cartoon ink art
+/logo | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Generate 1024x1024 vector brand logo crest
+/thumbnail | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Compose 1280x720 16:9 HD headline thumbnail
+/collage | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Create 1200x1200 2x2 studio lookbook collage
+/memegen | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Add classic top/bottom meme captions to photo
+/watermark | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Stamp luxury diagonal & corner brand watermark
+/compress | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Compress photo size preserving crisp perceptual quality
+/rotate | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Rotate photo cleanly by custom angle degrees
+/flipimg | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Flip image horizontally or vertically
+/border | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Add custom-hex solid outer border to photo
+/frame | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Apply royal gold, neon purple, or polaroid frame
+/shadow | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Add soft floating studio drop-shadow backdrop
+/brightness | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Adjust photo brightness multiplier (0.35-2.2)
+/contrast | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Adjust tonal contrast depth (0.5-2.2)
+/saturation | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Adjust color saturation intensity (0.0-2.5)
+/palette | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Extract top 6 dominant hex colors & swatch card
+/imginfo | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Inspect image resolution, format, DPI & metadata card
+/pichistory | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | View your recent PIC WORK BOT photo edits
+/picprojects | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | View your saved PIC WORK Studio templates
+/piclimits | Public User | WORKING | src/server/pic-work-bot.ts -> handlePicWorkBotCommand | Check your daily free PIC WORK Studio quota
+/editimg | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Edit a replied photo using AI instructions
+/rmbg | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Remove background from a replied photo (transparent PNG)
+/genvid | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Search indexed videos or inspect AI video studio status
+/stick | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Convert replied photo into a Telegram sticker
+/q | Public User | WORKING | src/server/quotly-pro.ts -> handleQuotlyProCommand | QuotLy Pro card/sticker generator (multi-msg, colors, media, reply, png)
+/gif | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Send live animated reaction or community SFW GIFs in chat
+/clips | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Browse and search public Video Center clips in PostgreSQL
+/memes | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Fetch a fresh SFW community meme photo or GIF in chat
+/kiss | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a live anime kiss reaction GIF to a member
+/cuddle | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a live anime cuddle reaction GIF to a member
+/dance | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a live anime dance reaction GIF in chat
+/cry | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a live anime cry reaction GIF in chat
+/wink | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a live anime wink reaction GIF to a member
+/bite | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a playful anime bite reaction GIF to a member
+/poke | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a playful anime poke reaction GIF to a member
+/highfive | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a live anime high-five reaction GIF to a member
+/wave | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a live anime wave greeting GIF in chat
+/blush | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a live anime blush reaction GIF in chat
+/smug | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a live anime smug reaction GIF in chat
+/baka | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a playful anime BAKA reaction GIF at a member
+/huggif | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a live anime hug reaction GIF to a member
+/patgif | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Send a live anime headpat reaction GIF to a member
+/pickup | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Short alias for /pickupline — playful witty pickup line generator
+/pickupline | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Generate a playful witty pickup line for a tagged or replied member
+/qrate | Public User | WORKING | src/server/quotly-pro.ts -> handleQuotlyProCommand | Save and vote on replied or saved QuotLy Pro quotes by ID
+/qrand | Public User | WORKING | src/server/quotly-pro.ts -> handleQuotlyProCommand | Display a random saved community quote card with interactive voting
+/qfind | Public User | WORKING | src/server/quotly-pro.ts -> handleQuotlyProCommand | Search saved quotes in PostgreSQL by keyword, author or Quote ID
+
+--- [11] AI FEATURES (42 commands) ---
+/ai | Public User | WORKING | src/server/ai-chatbot.ts -> handleIncomingAiChatMessage | Chat with the AI assistant in private or group chat
+/ask | Public User | WORKING | src/server/ai-chatbot.ts -> handleIncomingAiChatMessage | Ask the AI assistant a question (alias for /ai)
+/clearai | Public User | WORKING | src/server/ai-chatbot.ts -> handleIncomingAiChatMessage | Reset your AI assistant conversation history
+/reset | Public User | WORKING | src/server/ai-chatbot.ts -> handleIncomingAiChatMessage | Clear your Krish AI Chat conversation history
+/aichat | Public User | WORKING | src/server/ai-chatbot.ts -> handleIncomingAiChatMessage | View or toggle AI auto-reply mode (on/off/status)
+/chat | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Ask the Gemini AI assistant anything
+/translate | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | AI translate text to any language
+/summarize | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | AI summarize long text or replied message
+/grammar | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | AI grammar & spelling checker
+/caption | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Generate social media & Telegram captions
+/story | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Generate a creative AI short story
+/tr | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Translate text to target language (/tr hi Hello)
+/trlang | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Translate text or replied message across 100+ languages
+/detectlang | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Auto-detect language and translate to English
+/trcard | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | List popular supported translation language codes
+/aiinfo | Public User | WORKING | src/server/advanced-info-system.ts -> handleAdvancedInfoCommand | AI system name, provider, models & live connection info
+/aistats | Public User | WORKING | src/server/advanced-info-system.ts -> handleAdvancedInfoCommand | Real AI request volume, latency & token usage stats
+/image | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Generate AI images from a text prompt
+/getdraw | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Generate AI artwork or vector illustration from prompt
+/see | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Analyze a replied photo with Gemini Vision AI
+/geminivision | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Deep multimodal visual inspection with Gemini Vision
+/gpt | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Ask AI Assistant for structured answers & coding help
+/paal | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Web3, crypto & community AI assistant
+/paalx | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Web-grounded AI research assistant with live sources
+/claude | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Deep analytical & long-form AI reasoning assistant
+/web | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Live Google Search grounded web answer with source links
+/autosum | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Summarize recent group chat messages with Gemini AI
+/rewrite | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Rewrite or polish text clearly in natural style with AI
+/catchup | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | AI catch-up summary of recent recorded group conversations
+/recap | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Generate and archive an AI recap of recent group messages
+/recentrecaps | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Browse archived AI conversation recaps for this chat
+/aisummary | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Summarize recorded group discussions with Gemini AI
+/aiinsights | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Generate a visual AI analytics PNG card from live group data
+/adassistant | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Open AI Campaign Assistant for compliant ad copywriting
+/suggestad | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Draft an honest, policy-compliant Telegram ad with AI
+/rewritead | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Improve wording and formatting of an existing ad draft
+/campaignideas | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Get honest Telegram campaign planning ideas for your niche
+/aihelp | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Open the KRISH Gemini AI Center guide & commands
+/aigroupreport | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Generate a live Gemini AI executive report + PNG card for your group
+/aiassistant | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Ask KRISH Gemini AI Assistant any question directly
+/aicompanion | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Ask the Gemini-powered Community Assistant
+/askgroup | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Ask AI Community Assistant about group stats
+
+--- [12] GROUP ACTIVITY (42 commands) ---
+/growth | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show verified member growth & 7-day trend
+/activity | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show message & active member engagement stats
+/report | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Submit a spam or integrity report for a group
+/analytics | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show 7-day engagement & spam integrity analytics
+/groupactivity | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | View 7-day group message & participant activity
+/groupgrowth | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | View verified member joins, leaves & net growth
+/channelgrowth | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | View channel subscriber reach & delivery growth
+/dailyreport | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Verified Today (UTC) ranking & activity report
+/weeklyreport | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Verified 7-day platform & group performance report
+/monthlyreport | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Verified monthly ranking & growth performance report
+/securityreport | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Interactive group security dashboard & toggles
+/event | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Create an interactive group event with Join button
+/events | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | List active events, giveaways & polls in chat
+/challenge | Public User | WORKING | src/server/challenge-system.ts -> handleChallengeCommand | Create a custom community challenge
+/reportbug | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Log a persistent bug report ticket
+/eventstats | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | View categorized group event log breakdown
+/challengeinfo | Public User | WORKING | src/server/challenge-system.ts -> handleChallengeCommand | Show active group challenge details & progress
+/challengehistory | Public User | WORKING | src/server/challenge-system.ts -> handleChallengeCommand | View completed group challenges & winner archive
+/dailyactivity | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | Real 24-hour group message & participant analytics
+/weeklyactivity | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | Real 7-day group message & participant analytics
+/monthlyactivity | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | Real 30-day group message & participant analytics
+/eventlist | Public User | WORKING | src/server/community-upgrade-system.ts -> handleCommunityUpgradeCommand | View upcoming scheduled group community events
+/memberactivity | Public User | WORKING | src/server/advanced-info-system.ts -> handleAdvancedInfoCommand | View member daily/weekly/monthly contribution history
+/growthreport | Public User | WORKING | src/server/advanced-info-system.ts -> handleAdvancedInfoCommand | Comprehensive group & platform growth trend report
+/campaignreport | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | View full performance report for a campaign
+/deliveryreport | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | View per-destination delivery and failure logs
+/reportad | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Report a misleading, spam, or policy-violating ad
+/groupinsights | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Live group intelligence card with score, engagement & contributors
+/challengeuser | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Challenge another real member on XP, messages, or rep
+/acceptchallenge | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Accept a pending Friend Challenge by ID
+/eventcenter | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | List active community events in this chat
+/newevent | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Create a community event & share Event Card
+/joinevent | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | RSVP to an active community event
+/cancelevent | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Cancel a community event (creator or admin)
+/heatmap | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Render 7x24 UTC Activity Heatmap photo card
+/activityheatmap | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Alias for 7x24 Activity Heatmap generator
+/wrappedcard | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Render your Personal Wrapped photo card
+/groupwrapped | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Render Group Wrapped summary photo card
+/mywrapped | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | View your personal Wrapped summary photo card
+/arenaevents | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Inspect current Tournament Arena status
+/comparecard | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Render Smart Comparison photo card against a member or group
+/smartcompare | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Alias for Smart Comparison Report photo card
+
+--- [13] BROADCAST (28 commands) ---
+/promotion | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | Open the Telegram Promotion & Advertisement Center
+/packages | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | View genuine audience promotion packages (1K+ to 50K+)
+/mycampaigns | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | List your active and scheduled promotion campaigns
+/campaigninfo | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | View detailed schedule and delivery stats for a campaign
+/promotionhistory | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | View completed and archived promotion campaigns
+/promotionhelp | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | Complete guide to Telegram Ads & Promotion commands
+/ads | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | Open Advertisement Manager dashboard & quick stats
+/createad | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | Create a text, photo, or video advertisement for review
+/editad | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | Edit an existing advertisement field or template
+/deletead | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | Delete an advertisement and stop linked campaigns
+/pausead | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | Pause an advertisement and its active campaigns
+/resumead | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | Resume a paused approved advertisement
+/myads | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | List your advertisements with status and measured clicks
+/adstats | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | View real delivery, reach, click, and conversion stats for an ad
+/adpreview | Public User | WORKING | src/server/telegram-ads-system.ts -> handlePromoCoreCommand | Preview how your formatted advertisement looks in Telegram
+/admarket | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Open Smart Ad Marketplace for placements & requests
+/browseads | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Browse open Ad Marketplace listings
+/postad | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Post an advertiser campaign request to the marketplace
+/buyad | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Request a slot on an open marketplace listing
+/adrequests | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | View open advertiser campaign requests
+/adcategories | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Browse Ad Marketplace categories and listing counts
+/bookpromo | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Request a promotional slot in a verified channel
+/mybookings | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | View your promotion slot bookings and owner requests
+/bookingcalendar | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Check upcoming scheduled promotion slot bookings
+/cancelbooking | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Cancel a promotion slot booking
+/bookingstatus | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Check booking status and channel-owner approval controls
+/forecast | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | View historical activity forecast (explicitly labeled estimate)
+/activityforecast | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Alias for historical activity estimate report
+
+--- [14] ADMIN TOOLS (4 commands) ---
+/groupadmins | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | List live Telegram administrators of this group
+/admins | Public User | WORKING | src/server/group-management.ts -> handleGroupManagementUpgradeCommand | Show verified live Group Owner & Administrators
+/fedadmins | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | View or manage federation admins
+/admincheck | Public User | WORKING | src/server/advanced-protection-system.ts -> handleAdvancedProtectionCommand | Verify live Telegram bot admin rights and caller role
+
+--- [15] OWNER TOOLS (2 commands) ---
+/ownerinfo | Owner Only | WORKING | src/server/infinite-keyboard-and-explorer.ts -> handleCommandExplorerCallbackQuery | View verified Bot Owner information & contact link
+/owner | Owner Only | WORKING | src/server/infinite-keyboard-and-explorer.ts -> handleCommandExplorerCallbackQuery | View Bot Owner name, numeric ID, username & contact button
+
+--- [16] DATABASE & SYSTEM (13 commands) ---
+/health | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Run live bot permissions & anti-spam health check
+/addbot | Public User | WORKING | src/server/multi-bot.ts -> handleCloneBotCommand | Connect your own @BotFather bot via private DM
+/feedback | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Send feedback directly to KRISH GROUP RANKING PRO
+/grouphealth | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Run live group health score & diagnostics check
+/channelhealth | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Run live Telegram channel health & permission audit
+/systemhealth | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Live server runtime, poller & bot health summary
+/databasehealth | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Live PostgreSQL latency, schema & table counts
+/handbook | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Group ranking, XP, economy & game rules handbook
+/mycmdlogs | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | View your personal recent command activity logs
+/adbranding | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Configure custom business watermark and brand color
+/sendfeedback | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Submit persistent Community Feedback to feature_requests
+/feedbackbox | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | View recent Community Feedback submissions
+/healthcenter | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Probe PostgreSQL, Firebase, Gemini & Voice status live
+
+--- [17] UTILITY COMMANDS (87 commands) ---
+/font | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Convert text into stylish Unicode fonts
+/remove | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Remove filtered words from your quiz word filter list
+/calc | Public User | WORKING | src/server/utility-calc.ts -> handleUtilityCalcCommand | Safe recursive math calculator (zero eval)
+/scientific | Public User | WORKING | src/server/utility-calc.ts -> handleUtilityCalcCommand | Scientific math (sin, cos, sqrt, log, pi, ^)
+/reply | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Format and reply quoting target message
+/quote | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Quote replied message in a luxury card
+/msginfo | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Inspect message ID, sender ID & DB retention status
+/searchmsg | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Search retained bot-observed messages in this chat
+/editmsg | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Edit replied bot-sent message text (Telegram API rules)
+/msghistory | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | List recently retained bot-observed messages
+/bold | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Format text in Bold HTML
+/italic | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Format text in Italic HTML
+/underline | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Format text with Underline
+/strike | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Format text with Strikethrough
+/mono | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Format text in Inline Monospace
+/spoiler | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Hide text inside a Telegram Spoiler tag
+/markdown | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Preview Telegram formatting syntax reference
+/textstyle | Public User | WORKING | src/server/message-tools.ts -> handleMessageToolCommand | Convert plain text into luxury styled typography
+/remind | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Schedule a timed chat reminder (e.g. 30m, 2h, 1d)
+/delremind | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Cancel a scheduled reminder by ID
+/qrcode | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Generate crisp Royal Gold PNG QR code for text/URL
+/qrstyle | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Generate themed QR code (gold/purple/dark/classic)
+/base64 | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Encode or decode Base64 strings cleanly
+/hash | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Compute SHA-256, SHA-512, or MD5 cryptographic digest
+/passgen | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Generate cryptographically secure random password
+/colorhex | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Inspect RGB/HSL & render visual PNG color swatch
+/create | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | Create a private whisper for @user, ID, or reply
+/list | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | List your active & pending whisper messages
+/deletewhisper | Public User | WORKING | src/server/whisper-pro.ts -> handleWhisperProCommand | Delete a created whisper by token
+/toast | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Send a styled Royal Gold toast announcement card
+/crypto | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Live cryptocurrency price, 24h change & market cap
+/cx | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Quick live cryptocurrency market ticker lookup
+/xnews | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Live crypto, Web3 & X trending news headlines
+/insta | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Inspect public Instagram link metadata & preview
+/youtube | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Look up YouTube video metadata & preview
+/facebook | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Inspect public Facebook link metadata & preview
+/x | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Fetch X/Twitter post preview & author details
+/snap | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Inspect public Snapchat link metadata & preview
+/tiktok | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Fetch TikTok video info, creator & thumbnail preview
+/news | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Get live real-time news headlines with source links
+/weather | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Live weather forecast, temperature, humidity & wind
+/movie | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Live movie/series rating, cast, plot & release info
+/encrypt | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | AES-256-GCM authenticated encryption for text
+/decrypt | Public User | WORKING | src/server/advanced-commands-fix.ts -> handleAdvancedCommand | Decrypt AES-256-GCM or Base64 encrypted payload
+/replyinfo | Public User | WORKING | src/server/kawaii-upgrade-commands.ts -> handleAutomodCallbackQuery | Inspect metadata of the replied Telegram message & sender
+/time | Public User | WORKING | src/server/kawaii-upgrade-commands.ts -> handleAutomodCallbackQuery | Live UTC & global timezone clock
+/qr | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | Quick alias to generate crisp PNG QR code for text/URL
+/search | Public User | WORKING | src/server/arena-analytics-system.ts -> handlePhotoReportCommand | Search verified public groups and ranked users
+/adstudio | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Open KRISH Ad Design Studio for templates & PNG banners
+/adtemplates | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Browse Luxury, Kawaii, Business, and Standard ad templates
+/adimage | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Render a custom PNG ad banner via Telegram sendPhoto
+/adpolicy | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Read KRISH Advertising Quality & Safety Policy
+/appealad | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Submit an admin appeal for a rejected advertisement
+/username | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Privacy-safe public Telegram @username directory lookup
+/groupsearch | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Search active public tracked communities by topic or name
+/channelsearch | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Search registered public authorized channels
+/botsearch | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Search all live registered bot commands and suites
+/vehicleinfo | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Decode public Indian RTO state & district office prefix (no PII)
+/numinfo | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Analyze public ITU E.164 country prefix & format validity (no PII)
+/series | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | Search public web series & anime metadata
+/files | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | Search or index group-authorized files
+/searchfile | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | Search indexed authorized files inside this group
+/fileinfo | Public User | WORKING | src/server/advanced-group-management-module.ts -> handleAdvancedGroupManagementCommand | Inspect Telegram attachment or indexed file metadata
+/dailypuzzle | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | View today’s Daily Puzzle Arena challenge
+/puzzle | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Submit an answer to today’s Daily Puzzle
+/myavatar | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Render your customized Avatar Studio card
+/avatarcard | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Send your Avatar Studio photo card
+/creatorstudio | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | View your Content Creator Studio post drafts
+/draftpost | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Save a formatted Telegram post draft
+/ticket | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Inspect a Support Ticket by ID (owner or admin only)
+/tickets | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | List your Support Tickets (or chat tickets for admins)
+/newticket | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Open a new persistent Support Ticket
+/replyticket | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Reply to an open Support Ticket
+/closeticket | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Close a Support Ticket by ID
+/battlejoin | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Join an active Trivia Battle in chat
+/memberid | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Render your verified Digital Member ID photo card
+/digitalid | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Generate verified Digital Member ID card
+/tourney | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Manage or inspect Tournament Arena cup
+/tourneyjoin | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Enter the open Tournament Arena cup
+/uuid | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Generate a standard RFC 4122 random UUID v4 identifier
+/currency | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Convert currencies using live real-time foreign exchange rates
+/morse | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Encode plain text into Morse code or decode Morse code back to text
+/binary | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Convert UTF-8 text to 8-bit binary or decode binary back to text
+/reverse | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Reverse any text string cleanly inside a copyable block
+/mock | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Format text into alternating upper/lower mocking case
+/clap | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Add 👏 emphasis between every word in your phrase
+/countdown | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Calculate exact days, hours & minutes remaining until a target UTC date
+
+--- [18] OTHER EXISTING FEATURES (99 commands) ---
+/stats | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Show real verified group or platform statistics
+/feature_request | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | Submit a feature suggestion to the platform team
+/mybots | Public User | WORKING | src/server/multi-bot.ts -> handleCloneBotCommand | List your connected Telegram bots & health status
+/clones | Public User | WORKING | src/server/multi-bot.ts -> handleCloneBotCommand | Alias for /mybots — view connected bots
+/cloneinfo | Public User | WORKING | src/server/multi-bot.ts -> handleCloneBotCommand | Inspect connected bot identity, health & settings
+/setclone | Public User | WORKING | src/server/multi-bot.ts -> handleCloneBotCommand | Switch your active connected Telegram bot
+/removeclone | Public User | WORKING | src/server/multi-bot.ts -> handleCloneBotCommand | Disconnect a bot & delete its encrypted token
+/clonehelp | Public User | WORKING | src/server/multi-bot.ts -> handleCloneBotCommand | Multi-Bot setup guide (@BotFather) & clone commands
+/clonestats | Public User | WORKING | src/server/multi-bot.ts -> handleCloneBotCommand | Show groups, channels & broadcast stats for a bot
+/status | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Live bot, poller/webhook & database status
+/contact | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Official contact & administrator escalation info
+/changelog | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | View chronological release changelog
+/suggest | Public User | WORKING | src/server/bot-extended-commands.ts -> handleExtendedBotCommand | Submit a new feature or improvement suggestion
+/invite | Public User | WORKING | src/server/growth-module.ts -> handleGrowthBotCommand | Get the official Add-to-Group invitation link and button
+/define | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | AI dictionary definition & example
+/wiki | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Concise encyclopedia summary on any topic
+/code | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | AI code generator & programming helper
+/afk | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Set your AFK status with optional reason
+/suggestions | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | View or submit community suggestions
+/reminder | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Set a persistent timed reminder
+/reminders | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | List pending reminders & scheduled posts
+/uptime | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Live bot process uptime & memory health
+/privacy | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | View privacy & data storage policy
+/contactowner | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Contact the official bot owner & support
+/suggestfeature | Public User | WORKING | src/server/bot-ultimate-suite.ts -> handleUltimateSuiteCommand | Submit a persistent feature suggestion
+/promo | Public User | WORKING | src/server/promo-start-manager.ts -> handlePromoStartCommand | View premium digital solutions & promotional showcase
+/promohelp | Public User | WORKING | src/server/promo-start-manager.ts -> handlePromoStartCommand | View help guide for promotion commands
+/propose | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Propose marriage to a replied member
+/divorce | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Dissolve your current marriage record
+/marriage | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | View your persistent marriage certificate
+/flames | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Classic FLAMES compatibility calculator
+/luck | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Check your daily luck rating
+/mynameis | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Set your custom profile display name
+/pulse | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Live bot uptime, PostgreSQL latency & health pulse
+/age | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Estimate Telegram account creation era from ID
+/hs | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Personal XP, coins, Aura & streak highlight summary
+/save | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Save a persistent personal memo (/save key text)
+/memo | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Retrieve or list your saved memos
+/forget | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Delete a saved personal memo
+/hug | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Send a warm hug to a member
+/slap | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Send a playful slap to a member
+/bonk | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Bonk a replied member
+/pat | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Gently pat a replied member
+/mmf | Public User | WORKING | src/server/bot-krish-extra.ts -> handleKrishExtraCommand | Format meme caption text (/mmf TOP ; BOTTOM)
+/myscore | Public User | WORKING | src/server/bot-commands.ts -> handleTelegramCommandUpdate | View your personal verified ranking score
+/clonebot | Public User | WORKING | src/server/multi-bot.ts -> handleCloneBotCommand | Connect or manage your @BotFather clone bot
+/clonestatus | Public User | WORKING | src/server/multi-bot.ts -> handleCloneBotCommand | Check connected clone bot runtime & health status
+/cmdstats | Public User | WORKING | src/server/group-systems-expansion.ts -> handleExpansionCommand | View top executed bot commands analytics
+/userstats | Public User | WORKING | src/server/advanced-info-system.ts -> handleAdvancedInfoCommand | View user messages, commands, wallet & game totals
+/trackcampaign | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Track real deliveries, clicks, and duration for a campaign
+/clickstats | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | View measured redirect click statistics for an ad
+/conversionstats | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | View verified conversion counts and webhook setup
+/business | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | Open Business Advertiser Dashboard (campaigns, spend & reach)
+/businessstats | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | View aggregate ad performance metrics for your business
+/businessbilling | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | View confirmed Telegram Stars ad invoices and receipts
+/businesshistory | Public User | WORKING | src/server/telegram-ads-advanced.ts -> handlePromoAdvancedCommand | View combined campaign and booking history
+/memberhistory | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Inspect public member command, group & reward history
+/mysettings | Public User | WORKING | src/server/anime-mega-upgrade.ts -> handleAnimeMegaCommand | Manage your live notification & language preferences
+/roomscore | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Generate Live Quiz Room scoreboard photo card
+/vcstatus | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Inspect Telegram native voice call & audio worker capabilities
+/magazine | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Generate Group Magazine cover photo card from live highlights
+/groupmag | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Alias for Group Magazine cover generator
+/calendar | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | View 30-day Personal Activity Calendar photo card
+/calcard | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Render Activity Calendar PNG photo card
+/legacy | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | View chronological Legacy Timeline of real group events
+/timeline | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Alias for Legacy Timeline of group milestones
+/milestonecard | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Render Group Milestones PNG photo card
+/notifydigest | Public User | WORKING | src/server/expansion-level4.ts -> handleLevel4Command | Generate rate-limited Notification Summary photo card
+/feedcard | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Render Social Feed Highlights photo card
+/reputation | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | View your Reputation and Karma scores
+/predictor | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | View Rank & Level Predictor (labeled statistical estimate)
+/networkmap | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Render privacy-safe Community Network Map PNG
+/netmap | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Alias for Community Network Map PNG
+/worldmap | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Alias for Global Community Map country breakdown
+/servicestatus | Public User | WORKING | src/server/expansion-social-and-three.ts -> handleSocialAndExp3Command | Alias for live System Health Center diagnostics
+/quickstart | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | Launch the beginner Quick Start walkthrough
+/features | Public User | WORKING | src/server/viral-ux-engine.ts -> handleViralUxCommand | Explore live enabled bot features, popular tools & beginner picks
+/carry | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Start a 2-letter Word Carry Chain game
+/trace | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Start a scrambled Word Trace puzzle with clues
+/tps | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Run a timed Typing Speed (WPM) mini-challenge
+/pair | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Randomly pair two group members & roll chemistry match
+/realms | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Browse and pledge to an RPG Realm faction
+/realm | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Explore your pledged Realm for XP and coin spoils
+/court | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Open a group courtroom jury trial on a funny charge
+/sets | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Play interactive 3-tile Symbol Sets matching puzzle
+/calco | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Play fast mental math Calco quiz with clickable answers
+/cric | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Shortcut for interactive Cricket Match Tournament
+/focus | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Start a timed Focus Session and earn XP on completion
+/coffee | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Brew a virtual espresso or gift a coffee (25 Coins) to a friend
+/policy | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Read transparent bot data storage & bio inspection policy
+/terms | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Read bot fair-use & virtual economy terms of service
+/bond | Public User | WORKING | src/server/iris-expansion-engine.ts -> handleIncomingIrisWordMessage | Build and track friendship Bond Level with a group member
+/funfact | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Fetch a live random verified fun fact card
+/animequote | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Display an iconic anime quote card with character & series attribution
+/iq | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Check daily deterministic IQ meter score for yourself or a tagged member
+/simp | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Check daily Simp meter percentage for a member
+/cute | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Check daily Cuteness meter percentage for a member
+/chad | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Check daily GigaChad meter percentage for a member
+/respect | Public User | WORKING | src/server/extra-active-commands.ts -> handleExtraActiveCommand | Post an interactive Press F to Pay Respects tribute counter

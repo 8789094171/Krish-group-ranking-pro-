@@ -3205,7 +3205,340 @@ export const groupAiPools = pgTable('group_ai_pools', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+// ============================================================
+// KRISH QUOTELY PRO — QUOTES, VOTES, SETTINGS & MESSAGE BUFFER
+// ============================================================
+
+export const quotlyQuotes = pgTable(
+  'quotly_quotes',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    chatTitle: text('chat_title'),
+    originalMessageId: bigint('original_message_id', { mode: 'number' }),
+    authorTelegramId: text('author_telegram_id'),
+    authorName: text('author_name').notNull(),
+    authorUsername: text('author_username'),
+    requestedByTelegramId: text('requested_by_telegram_id').notNull(),
+    quoteText: text('quote_text').notNull(),
+    messageCount: integer('message_count').notNull().default(1),
+    messagesJson: jsonb('messages_json')
+      .$type<
+        Array<{
+          authorId?: string | null;
+          authorName: string;
+          authorUsername?: string | null;
+          text: string;
+          replyAuthor?: string | null;
+          replySnippet?: string | null;
+          mediaFileId?: string | null;
+          mediaType?: string | null;
+        }>
+      >()
+      .notNull()
+      .default([]),
+    themeColor: text('theme_color').notNull().default('#1b1429'),
+    themeLabel: text('theme_label').notNull().default('Dark'),
+    outputFormat: text('output_format').notNull().default('webp'),
+    includeMedia: boolean('include_media').notNull().default(true),
+    includeReply: boolean('include_reply').notNull().default(true),
+    cropMedia: boolean('crop_media').notNull().default(false),
+    mediaFileId: text('media_file_id'),
+    mediaType: text('media_type'),
+    stickerFileId: text('sticker_file_id'),
+    language: text('language').notNull().default('en'),
+    upvotes: integer('upvotes').notNull().default(0),
+    downvotes: integer('downvotes').notNull().default(0),
+    ratingScore: integer('rating_score').notNull().default(0),
+    isDeleted: boolean('is_deleted').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_quotly_quotes_chat_created').on(table.telegramChatId, table.createdAt),
+    index('idx_quotly_quotes_chat_rating').on(table.telegramChatId, table.ratingScore),
+    index('idx_quotly_quotes_rating').on(table.ratingScore, table.upvotes),
+    index('idx_quotly_quotes_author').on(table.authorTelegramId),
+  ]
+);
+
+export const quotlyVotes = pgTable(
+  'quotly_votes',
+  {
+    id: serial('id').primaryKey(),
+    quoteId: integer('quote_id')
+      .references(() => quotlyQuotes.id, { onDelete: 'cascade' })
+      .notNull(),
+    voterTelegramId: text('voter_telegram_id').notNull(),
+    voteValue: integer('vote_value').notNull(), // 1 upvote, -1 downvote
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_quotly_votes_quote_voter').on(table.quoteId, table.voterTelegramId),
+    index('idx_quotly_votes_voter').on(table.voterTelegramId),
+  ]
+);
+
+export const quotlyGroupSettings = pgTable('quotly_group_settings', {
+  telegramChatId: text('telegram_chat_id').primaryKey(),
+  groupId: integer('group_id').references(() => groups.id, { onDelete: 'set null' }),
+  quotesEnabled: boolean('quotes_enabled').notNull().default(true),
+  defaultColor: text('default_color').notNull().default('dark'),
+  mediaEnabled: boolean('media_enabled').notNull().default(true),
+  cropByDefault: boolean('crop_by_default').notNull().default(false),
+  privacyEnabled: boolean('privacy_enabled').notNull().default(false),
+  ratingEnabled: boolean('rating_enabled').notNull().default(true),
+  replyContextEnabled: boolean('reply_context_enabled').notNull().default(true),
+  defaultFormat: text('default_format').notNull().default('webp'),
+  language: text('language').notNull().default('en'),
+  groupPackName: text('group_pack_name'),
+  groupPackTitle: text('group_pack_title'),
+  updatedByTelegramId: text('updated_by_telegram_id'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const quotlyUserPrefs = pgTable('quotly_user_prefs', {
+  telegramUserId: text('telegram_user_id').primaryKey(),
+  language: text('language').notNull().default('en'),
+  personalPackName: text('personal_pack_name'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const quotlyMessageBuffer = pgTable(
+  'quotly_message_buffer',
+  {
+    id: serial('id').primaryKey(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    telegramMessageId: bigint('telegram_message_id', { mode: 'number' }).notNull(),
+    senderTelegramId: text('sender_telegram_id'),
+    senderName: text('sender_name').notNull().default('Member'),
+    senderUsername: text('sender_username'),
+    textContent: text('text_content').notNull().default(''),
+    replyAuthorName: text('reply_author_name'),
+    replySnippet: text('reply_snippet'),
+    mediaFileId: text('media_file_id'),
+    mediaType: text('media_type'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_quotly_msg_buf_chat_msg').on(table.telegramChatId, table.telegramMessageId),
+    index('idx_quotly_msg_buf_chat_msgid').on(table.telegramChatId, table.telegramMessageId),
+  ]
+);
+
+// ============================================================
+// KRISH 2FA VAULT PRO — ENCRYPTED TOTP KEYS, TRUSTED SHARES & WEB LOGIN
+// ============================================================
+
+export const totpVaultUsers = pgTable('totp_vault_users', {
+  telegramUserId: text('telegram_user_id').primaryKey(),
+  telegramUsername: text('telegram_username'),
+  displayName: text('display_name').notNull().default('Member'),
+  passwordHash: text('password_hash'),
+  sessionVersion: integer('session_version').notNull().default(1),
+  defaultPeriodSeconds: integer('default_period_seconds').notNull().default(30),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const totpVaultKeys = pgTable(
+  'totp_vault_keys',
+  {
+    id: serial('id').primaryKey(),
+    ownerTelegramId: text('owner_telegram_id').notNull(),
+    issuer: text('issuer').notNull(),
+    accountLabel: text('account_label').notNull().default(''),
+    encryptedSecret: text('encrypted_secret').notNull(),
+    digits: integer('digits').notNull().default(6),
+    period: integer('period').notNull().default(30),
+    algorithm: text('algorithm').notNull().default('SHA1'),
+    category: text('category').notNull().default('Personal'),
+    notes: text('notes').notNull().default(''),
+    useCount: integer('use_count').notNull().default(0),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    isDeleted: boolean('is_deleted').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_totp_vault_keys_owner').on(table.ownerTelegramId, table.isDeleted),
+    index('idx_totp_vault_keys_issuer').on(table.ownerTelegramId, table.issuer),
+  ]
+);
+
+export const totpVaultShares = pgTable(
+  'totp_vault_shares',
+  {
+    id: serial('id').primaryKey(),
+    keyId: integer('key_id')
+      .references(() => totpVaultKeys.id, { onDelete: 'cascade' })
+      .notNull(),
+    ownerTelegramId: text('owner_telegram_id').notNull(),
+    sharedWithTelegramId: text('shared_with_telegram_id').notNull(),
+    sharedWithUsername: text('shared_with_username'),
+    permission: text('permission').notNull().default('otp_only'),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_totp_vault_share_key_target').on(table.keyId, table.sharedWithTelegramId),
+    index('idx_totp_vault_shares_recipient').on(table.sharedWithTelegramId, table.isActive),
+  ]
+);
+
+export const totpVaultAuditLogs = pgTable(
+  'totp_vault_audit_logs',
+  {
+    id: serial('id').primaryKey(),
+    actorTelegramId: text('actor_telegram_id').notNull(),
+    keyId: integer('key_id').references(() => totpVaultKeys.id, { onDelete: 'set null' }),
+    action: text('action').notNull(),
+    detail: text('detail').notNull().default(''),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_totp_vault_audit_actor').on(table.actorTelegramId, table.createdAt),
+  ]
+);
+
+// ============================================================
+// KRISH SECURITY PRO TABLES (Moderation, NightMode, Filters, ForceSub, Recurring, Captcha)
+// ============================================================
+
+export const groupSecurityProConfigs = pgTable(
+  'group_security_pro_configs',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull().unique(),
+    warnThreshold: integer('warn_threshold').notNull().default(3),
+    warnAction: text('warn_action').notNull().default('mute'), // 'mute' | 'kick' | 'ban' | 'delete'
+    warnMuteMinutes: integer('warn_mute_minutes').notNull().default(60),
+    defaultMuteMinutes: integer('default_mute_minutes').notNull().default(60),
+    protectAdmins: boolean('protect_admins').notNull().default(true),
+    modLogNotifyAdmins: boolean('mod_log_notify_admins').notNull().default(true),
+    floodResponse: text('flood_response').notNull().default('mute'), // 'delete' | 'warn' | 'mute' | 'kick'
+    stickerSpamEnabled: boolean('sticker_spam_enabled').notNull().default(false),
+    stickerSpamMax: integer('sticker_spam_max').notNull().default(5),
+    stickerSpamWindowSeconds: integer('sticker_spam_window_seconds').notNull().default(10),
+    stickerSpamAction: text('sticker_spam_action').notNull().default('delete'),
+    nightModeEnabled: boolean('night_mode_enabled').notNull().default(false),
+    nightModeStart: text('night_mode_start').notNull().default('23:00'),
+    nightModeEnd: text('night_mode_end').notNull().default('07:00'),
+    nightModeTimezone: text('night_mode_timezone').notNull().default('UTC'),
+    nightModeMode: text('night_mode_mode').notNull().default('full_lock'), // 'full_lock' | 'media_lock'
+    nightModeIsLockedNow: boolean('night_mode_is_locked_now').notNull().default(false),
+    nightModeLastChangedAt: timestamp('night_mode_last_changed_at', { withTimezone: true }),
+    bannedStickerSets: jsonb('banned_sticker_sets').$type<string[]>().notNull().default([]),
+    blockAllCustomEmojis: boolean('block_all_custom_emojis').notNull().default(false),
+    maxCustomEmojis: integer('max_custom_emojis').notNull().default(0), // 0 = unlimited
+    bannedCustomEmojiSets: jsonb('banned_custom_emoji_sets').$type<string[]>().notNull().default([]),
+    customEmojiAction: text('custom_emoji_action').notNull().default('delete'),
+    shortNameFilterEnabled: boolean('short_name_filter_enabled').notNull().default(false),
+    minNameLength: integer('min_name_length').notNull().default(2),
+    shortNameAction: text('short_name_action').notNull().default('delete'),
+    missingUsernameFilterEnabled: boolean('missing_username_filter_enabled').notNull().default(false),
+    missingUsernameAction: text('missing_username_action').notNull().default('delete'),
+    missingPhotoFilterEnabled: boolean('missing_photo_filter_enabled').notNull().default(false),
+    missingPhotoAction: text('missing_photo_action').notNull().default('delete'),
+    checkProfileOnJoin: boolean('check_profile_on_join').notNull().default(true),
+    checkProfileOnMessage: boolean('check_profile_on_message').notNull().default(true),
+    joinCaptchaEnabled: boolean('join_captcha_enabled').notNull().default(false),
+    joinCaptchaMode: text('join_captcha_mode').notNull().default('button'),
+    joinCaptchaTimeoutSeconds: integer('join_captcha_timeout_seconds').notNull().default(120),
+    joinCaptchaFailAction: text('join_captcha_fail_action').notNull().default('kick'), // 'kick' | 'mute'
+    forceSubEnabled: boolean('force_sub_enabled').notNull().default(false),
+    forceSubDeleteMessage: boolean('force_sub_delete_message').notNull().default(true),
+    forceSubMuteUnverified: boolean('force_sub_mute_unverified').notNull().default(false),
+    forceSubExemptAdmins: boolean('force_sub_exempt_admins').notNull().default(true),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_secpro_cfg_group').on(table.groupId),
+    index('idx_secpro_cfg_night').on(table.nightModeEnabled),
+  ]
+);
+
+export const groupForceSubChannels = pgTable(
+  'group_force_sub_channels',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    channelChatId: text('channel_chat_id').notNull(),
+    channelUsername: text('channel_username'),
+    channelTitle: text('channel_title').notNull().default('Channel'),
+    inviteLink: text('invite_link'),
+    isPrivate: boolean('is_private').notNull().default(false),
+    addedByTelegramId: text('added_by_telegram_id').notNull().default('system'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('uq_group_fsub_chat_channel').on(table.telegramChatId, table.channelChatId),
+    index('idx_group_fsub_group').on(table.groupId),
+  ]
+);
+
+export const groupRecurringMessages = pgTable(
+  'group_recurring_messages',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    messageText: text('message_text').notNull(),
+    buttonsJson: jsonb('buttons_json')
+      .$type<Array<{ text: string; url: string }>>()
+      .notNull()
+      .default([]),
+    scheduleMode: text('schedule_mode').notNull().default('interval'), // 'interval' | 'every_n_messages'
+    intervalMinutes: integer('interval_minutes').notNull().default(60),
+    everyNMessages: integer('every_n_messages').notNull().default(0),
+    messagesSinceLast: integer('messages_since_last').notNull().default(0),
+    pinMessage: boolean('pin_message').notNull().default(false),
+    deletePrevious: boolean('delete_previous').notNull().default(false),
+    lastSentMessageId: integer('last_sent_message_id'),
+    isEnabled: boolean('is_enabled').notNull().default(true),
+    nextRunAt: timestamp('next_run_at', { withTimezone: true }).defaultNow().notNull(),
+    lastSentAt: timestamp('last_sent_at', { withTimezone: true }),
+    createdByTelegramId: text('created_by_telegram_id').notNull().default('system'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_recurring_due').on(table.isEnabled, table.scheduleMode, table.nextRunAt),
+    index('idx_recurring_chat').on(table.telegramChatId, table.isEnabled),
+  ]
+);
+
+export const groupPendingCaptchas = pgTable(
+  'group_pending_captchas',
+  {
+    id: serial('id').primaryKey(),
+    groupId: integer('group_id')
+      .references(() => groups.id, { onDelete: 'cascade' })
+      .notNull(),
+    telegramChatId: text('telegram_chat_id').notNull(),
+    targetTelegramUserId: text('target_telegram_user_id').notNull(),
+    targetName: text('target_name').notNull().default('Member'),
+    promptMessageId: integer('prompt_message_id'),
+    status: text('status').notNull().default('pending'), // 'pending' | 'verified' | 'timed_out'
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_pending_captcha_expiry').on(table.status, table.expiresAt),
+    index('idx_pending_captcha_lookup').on(table.telegramChatId, table.targetTelegramUserId, table.status),
+  ]
+);
+
 export * from './economy-repair-schema';
 export * from './promo-schema';
 export * from './fed-media-schema';
-

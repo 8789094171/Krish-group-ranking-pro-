@@ -413,9 +413,13 @@ export async function handlePhotoReportCommand(params: {
           },
         });
         return {
-          handled: true,
+          handled: delivery.ok,
           failed: !delivery.ok,
-          reason: delivery.usedPhoto ? 'rankings_photo_sent' : 'rankings_text_sent',
+          reason: delivery.ok
+            ? delivery.usedPhoto
+              ? 'rankings_photo_sent'
+              : 'rankings_text_sent'
+            : `rankings_send_failed:${delivery.error || 'unknown'}`,
           command,
           replyMessageId: delivery.messageId,
         };
@@ -460,9 +464,13 @@ export async function handlePhotoReportCommand(params: {
         }),
     });
     return {
-      handled: true,
+      handled: delivery.ok,
       failed: !delivery.ok,
-      reason: delivery.usedPhoto ? 'global_rankings_photo_sent' : 'global_rankings_text_sent',
+      reason: delivery.ok
+        ? delivery.usedPhoto
+          ? 'global_rankings_photo_sent'
+          : 'global_rankings_text_sent'
+        : `global_rankings_send_failed:${delivery.error || 'unknown'}`,
       command,
       replyMessageId: delivery.messageId,
     };

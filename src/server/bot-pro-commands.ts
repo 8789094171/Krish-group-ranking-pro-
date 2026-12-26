@@ -482,14 +482,18 @@ async function buildGroupRankingsView(
     });
   }
 
-  const navRow: Array<{ text: string; callback_data: string }> = [];
-  if (page > 1) {
-    navRow.push({ text: '⬅️ Prev', callback_data: `rk:period:${group.id}:${period}:${page - 1}` });
-  }
-  navRow.push({ text: `🔄 ${page}/${totalPages}`, callback_data: `rk:period:${group.id}:${period}:${page}` });
-  if (page < totalPages) {
-    navRow.push({ text: 'Next ➡️', callback_data: `rk:period:${group.id}:${period}:${page + 1}` });
-  }
+  const prevPage = page > 1 ? page - 1 : totalPages;
+  const nextPage = page < totalPages ? page + 1 : 1;
+  const navRow: Array<{ text: string; callback_data: string }> =
+    totalPages > 1
+      ? [
+          { text: '⏮ 1', callback_data: `rk:period:${group.id}:${period}:1` },
+          { text: `⬅️ ${prevPage}`, callback_data: `rk:period:${group.id}:${period}:${prevPage}` },
+          { text: `🔄 ${page}/${totalPages}`, callback_data: `rk:noop:${page}:${totalPages}` },
+          { text: `${nextPage} ➡️`, callback_data: `rk:period:${group.id}:${period}:${nextPage}` },
+          { text: `${totalPages} ⏭`, callback_data: `rk:period:${group.id}:${period}:${totalPages}` },
+        ]
+      : [{ text: `🔄 ${page}/${totalPages}`, callback_data: `rk:noop:${page}:${totalPages}` }];
 
   return {
     text: formatBotCard({
@@ -510,6 +514,10 @@ async function buildGroupRankingsView(
           { text: '🎮 Game Points', callback_data: `tg:page:${group.id}:1` },
           { text: '🌍 Top Groups', callback_data: 'tgrp:page:1' },
           { text: '👤 My Profile', callback_data: `rk:myprofile:${group.id}` },
+        ],
+        [
+          { text: '🏠 Main Menu', callback_data: 'home:main' },
+          { text: '✕ Close', callback_data: 'kui:close' },
         ],
       ],
     },
@@ -574,14 +582,18 @@ async function buildGroupGameLeaderboardView(group: GroupRow, pageInput: number)
     });
   }
 
-  const navRow: Array<{ text: string; callback_data: string }> = [];
-  if (page > 1) {
-    navRow.push({ text: '⬅️ Prev', callback_data: `tg:page:${group.id}:${page - 1}` });
-  }
-  navRow.push({ text: `🔄 ${page}/${totalPages}`, callback_data: `tg:page:${group.id}:${page}` });
-  if (page < totalPages) {
-    navRow.push({ text: 'Next ➡️', callback_data: `tg:page:${group.id}:${page + 1}` });
-  }
+  const prevPage = page > 1 ? page - 1 : totalPages;
+  const nextPage = page < totalPages ? page + 1 : 1;
+  const navRow: Array<{ text: string; callback_data: string }> =
+    totalPages > 1
+      ? [
+          { text: '⏮ 1', callback_data: `tg:page:${group.id}:1` },
+          { text: `⬅️ ${prevPage}`, callback_data: `tg:page:${group.id}:${prevPage}` },
+          { text: `🔄 ${page}/${totalPages}`, callback_data: `tg:noop:${page}:${totalPages}` },
+          { text: `${nextPage} ➡️`, callback_data: `tg:page:${group.id}:${nextPage}` },
+          { text: `${totalPages} ⏭`, callback_data: `tg:page:${group.id}:${totalPages}` },
+        ]
+      : [{ text: `🔄 ${page}/${totalPages}`, callback_data: `tg:noop:${page}:${totalPages}` }];
 
   return {
     text: lines.join('\n'),
@@ -591,6 +603,10 @@ async function buildGroupGameLeaderboardView(group: GroupRow, pageInput: number)
         [
           { text: '🏆 Group Rankings', callback_data: `rk:page:${group.id}:1` },
           { text: '🌍 Global Users', callback_data: 'tu:page:1' },
+        ],
+        [
+          { text: '🏠 Main Menu', callback_data: 'home:main' },
+          { text: '✕ Close', callback_data: 'kui:close' },
         ],
       ],
     },
@@ -656,14 +672,18 @@ async function buildGlobalTopUsersView(pageInput: number): Promise<{
     });
   }
 
-  const navRow: Array<{ text: string; callback_data: string }> = [];
-  if (page > 1) {
-    navRow.push({ text: '⬅️ Prev', callback_data: `tu:page:${page - 1}` });
-  }
-  navRow.push({ text: `🔄 ${page}/${totalPages}`, callback_data: `tu:page:${page}` });
-  if (page < totalPages) {
-    navRow.push({ text: 'Next ➡️', callback_data: `tu:page:${page + 1}` });
-  }
+  const prevPage = page > 1 ? page - 1 : totalPages;
+  const nextPage = page < totalPages ? page + 1 : 1;
+  const navRow: Array<{ text: string; callback_data: string }> =
+    totalPages > 1
+      ? [
+          { text: '⏮ 1', callback_data: 'tu:page:1' },
+          { text: `⬅️ ${prevPage}`, callback_data: `tu:page:${prevPage}` },
+          { text: `🔄 ${page}/${totalPages}`, callback_data: `tu:noop:${page}:${totalPages}` },
+          { text: `${nextPage} ➡️`, callback_data: `tu:page:${nextPage}` },
+          { text: `${totalPages} ⏭`, callback_data: `tu:page:${totalPages}` },
+        ]
+      : [{ text: `🔄 ${page}/${totalPages}`, callback_data: `tu:noop:${page}:${totalPages}` }];
 
   return {
     text: formatBotCard({
@@ -676,6 +696,10 @@ async function buildGlobalTopUsersView(pageInput: number): Promise<{
       inline_keyboard: [
         navRow,
         [{ text: '🌐 Global Top Groups', callback_data: 'tgrp:page:1' }],
+        [
+          { text: '🏠 Main Menu', callback_data: 'home:main' },
+          { text: '✕ Close', callback_data: 'kui:close' },
+        ],
       ],
     },
   };
@@ -723,14 +747,18 @@ async function buildGlobalTopGroupsView(pageInput: number): Promise<{
     });
   }
 
-  const navRow: Array<{ text: string; callback_data: string }> = [];
-  if (page > 1) {
-    navRow.push({ text: '⬅️ Prev', callback_data: `tgrp:page:${page - 1}` });
-  }
-  navRow.push({ text: `🔄 ${page}/${totalPages}`, callback_data: `tgrp:page:${page}` });
-  if (page < totalPages) {
-    navRow.push({ text: 'Next ➡️', callback_data: `tgrp:page:${page + 1}` });
-  }
+  const prevPage = page > 1 ? page - 1 : totalPages;
+  const nextPage = page < totalPages ? page + 1 : 1;
+  const navRow: Array<{ text: string; callback_data: string }> =
+    totalPages > 1
+      ? [
+          { text: '⏮ 1', callback_data: 'tgrp:page:1' },
+          { text: `⬅️ ${prevPage}`, callback_data: `tgrp:page:${prevPage}` },
+          { text: `🔄 ${page}/${totalPages}`, callback_data: `tgrp:noop:${page}:${totalPages}` },
+          { text: `${nextPage} ➡️`, callback_data: `tgrp:page:${nextPage}` },
+          { text: `${totalPages} ⏭`, callback_data: `tgrp:page:${totalPages}` },
+        ]
+      : [{ text: `🔄 ${page}/${totalPages}`, callback_data: `tgrp:noop:${page}:${totalPages}` }];
 
   return {
     text: formatBotCard({
@@ -743,6 +771,10 @@ async function buildGlobalTopGroupsView(pageInput: number): Promise<{
       inline_keyboard: [
         navRow,
         [{ text: '🌍 Global Top Users', callback_data: 'tu:page:1' }],
+        [
+          { text: '🏠 Main Menu', callback_data: 'home:main' },
+          { text: '✕ Close', callback_data: 'kui:close' },
+        ],
       ],
     },
   };
@@ -956,6 +988,7 @@ async function buildGroupSettingsPanel(
         ],
         [
           { text: '🛡️ Admin Permissions', callback_data: `gset:${group.id}:admin` },
+          { text: '🛡️ Security Pro Panel', callback_data: `secpro:nav:${group.id}:main` },
         ],
       ],
     },
@@ -2282,15 +2315,29 @@ export async function handleProCommandCallbackQuery(
   callback: TelegramCallbackQuery
 ): Promise<{ handled: boolean; failed?: boolean; reason: string }> {
   const data = callback.data || '';
-  const chatId = callback.message?.chat.id;
-  const messageId = callback.message?.message_id;
+  const chatId = callback.message?.chat.id ?? callback.from?.id;
+  const messageId = callback.message?.message_id ?? 0;
+  const inlineMessageId = callback.inline_message_id;
 
-  if (!chatId || !messageId) {
-    await answerTelegramCallbackQuery(callback.id, 'Invalid message context.', true);
-    return { handled: true, reason: 'pro_cb_missing_context' };
+  if (chatId === undefined && !inlineMessageId) {
+    await answerTelegramCallbackQuery(callback.id, 'Could not locate chat context.', false);
+    return { handled: true, reason: 'pro_cb_missing_chat' };
   }
 
   try {
+    if (
+      data.startsWith('rk:noop:') ||
+      data.startsWith('tg:noop:') ||
+      data.startsWith('tu:noop:') ||
+      data.startsWith('tgrp:noop:')
+    ) {
+      const parts = data.split(':');
+      const cur = parts[2] || '1';
+      const tot = parts[3] || '1';
+      await answerTelegramCallbackQuery(callback.id, `Page ${cur}/${tot}`);
+      return { handled: true, reason: 'pro_cb_noop' };
+    }
+
     // 1. /rankings pagination & period switching: rk:page:<groupId>:<page> or rk:period:<groupId>:<period>:<page>
     if (data.startsWith('rk:page:') || data.startsWith('rk:period:')) {
       const parts = data.split(':');
@@ -2313,13 +2360,17 @@ export async function handleProCommandCallbackQuery(
         return { handled: true, reason: 'rk_cross_group_denied' };
       }
       const view = await buildGroupRankingsView(group, page, period);
-      await editTelegramMessageText({
+      const edited = await editTelegramMessageText({
         chatId,
         messageId,
+        inlineMessageId,
         text: view.text,
         parseMode: 'HTML',
         replyMarkup: view.replyMarkup,
       });
+      if (!edited && chatId !== undefined) {
+        await sendTelegramMessage({ chatId, text: view.text, parseMode: 'HTML', replyMarkup: view.replyMarkup });
+      }
       await answerTelegramCallbackQuery(callback.id, `${period.toUpperCase()} · Page ${page}`);
       return { handled: true, reason: `rk_${period}:${page}` };
     }
@@ -2355,6 +2406,7 @@ export async function handleProCommandCallbackQuery(
       await editTelegramMessageText({
         chatId,
         messageId,
+        inlineMessageId,
         parseMode: 'HTML',
         text: [
           `👤 <b>My Ranking Profile — ${escapeHtml(displayName)}</b>`,
@@ -2394,13 +2446,16 @@ export async function handleProCommandCallbackQuery(
         return { handled: true, reason: 'tg_cross_group_denied' };
       }
       const view = await buildGroupGameLeaderboardView(group, page);
-      await editTelegramMessageText({
+      const edited = await editTelegramMessageText({
         chatId,
         messageId,
         text: view.text,
         parseMode: 'HTML',
         replyMarkup: view.replyMarkup,
       });
+      if (!edited) {
+        await sendTelegramMessage({ chatId, text: view.text, parseMode: 'HTML', replyMarkup: view.replyMarkup });
+      }
       await answerTelegramCallbackQuery(callback.id, `Game Points · Page ${page}`);
       return { handled: true, reason: `tg_page:${page}` };
     }
@@ -2409,13 +2464,16 @@ export async function handleProCommandCallbackQuery(
     if (data.startsWith('tu:page:')) {
       const page = Number(data.split(':')[2]) || 1;
       const view = await buildGlobalTopUsersView(page);
-      await editTelegramMessageText({
+      const edited = await editTelegramMessageText({
         chatId,
         messageId,
         text: view.text,
         parseMode: 'HTML',
         replyMarkup: view.replyMarkup,
       });
+      if (!edited) {
+        await sendTelegramMessage({ chatId, text: view.text, parseMode: 'HTML', replyMarkup: view.replyMarkup });
+      }
       await answerTelegramCallbackQuery(callback.id, `Global Users · Page ${page}`);
       return { handled: true, reason: `tu_page:${page}` };
     }
@@ -2424,13 +2482,16 @@ export async function handleProCommandCallbackQuery(
     if (data.startsWith('tgrp:page:')) {
       const page = Number(data.split(':')[2]) || 1;
       const view = await buildGlobalTopGroupsView(page);
-      await editTelegramMessageText({
+      const edited = await editTelegramMessageText({
         chatId,
         messageId,
         text: view.text,
         parseMode: 'HTML',
         replyMarkup: view.replyMarkup,
       });
+      if (!edited) {
+        await sendTelegramMessage({ chatId, text: view.text, parseMode: 'HTML', replyMarkup: view.replyMarkup });
+      }
       await answerTelegramCallbackQuery(callback.id, `Global Groups · Page ${page}`);
       return { handled: true, reason: `tgrp_page:${page}` };
     }
@@ -2643,6 +2704,7 @@ export async function handleProCommandCallbackQuery(
       await editTelegramMessageText({
         chatId,
         messageId,
+        inlineMessageId,
         text: panel.text,
         parseMode: 'HTML',
         replyMarkup: panel.replyMarkup,
@@ -2651,8 +2713,8 @@ export async function handleProCommandCallbackQuery(
       return { handled: true, reason: `gset:${section}:${action || 'view'}` };
     }
   } catch (err) {
-    console.error('[Pro Commands] Callback error:', err);
-    await answerTelegramCallbackQuery(callback.id, 'Failed to process action. Try again.', true);
+    console.error('[Pro Commands] Callback error:', err instanceof Error ? err.stack || err.message : err);
+    await answerTelegramCallbackQuery(callback.id, 'Your menu needs refreshing.', false).catch(() => {});
     return { handled: true, failed: true, reason: 'pro_cb_error' };
   }
 

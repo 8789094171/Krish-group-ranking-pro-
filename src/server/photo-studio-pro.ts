@@ -1298,12 +1298,33 @@ export async function handlePhotoStudioCommand(params: {
         },
       });
 
+    let finalOk = sentPhoto.ok;
+    let finalMsgId = sentPhoto.ok ? sentPhoto.messageId : undefined;
+    let finalReason = sentPhoto.ok ? 'photo_search_delivered' : `send_failed:photo_search:${sentPhoto.error || 'unknown'}`;
+
+    if (!sentPhoto.ok) {
+      const fbText = await sendTelegramMessage({
+        chatId,
+        parseMode: 'HTML',
+        replyToMessageId: replyToId,
+        text: `${caption}\n\n🔗 <a href="${escapeHtml(first.imageUrl)}">Open Photo</a>`,
+        replyMarkup,
+      });
+      if (fbText.ok) {
+        finalOk = true;
+        finalMsgId = fbText.messageId;
+        finalReason = 'photo_search_text_fallback';
+      } else {
+        finalReason = `send_failed:photo_search:${fbText.error || sentPhoto.error || 'unknown'}`;
+      }
+    }
+
     return {
-      handled: sentPhoto.ok,
-      failed: !sentPhoto.ok,
-      reason: 'photo_search_delivered',
+      handled: finalOk,
+      failed: !finalOk,
+      reason: finalReason,
       command: params.command,
-      replyMessageId: sentPhoto.ok ? sentPhoto.messageId : undefined,
+      replyMessageId: finalMsgId,
     };
   }
 

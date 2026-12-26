@@ -19,6 +19,7 @@ import { writeAuditLog } from '../db/users.ts';
 import { normalizeCloneModules, type CloneEnabledModules } from './bot-context.ts';
 import { escapeHtml } from './bot-leaderboard.ts';
 import { PLATFORM_VERSION, getTelegramMenuCommandsForScope } from './bot-registry.ts';
+import { applySmallCapsToTelegramPayload } from './bot-reply-formatter.ts';
 import {
   getTelegramActorContext,
   validateInlineButtons,
@@ -40,6 +41,7 @@ const TOKEN_FORMAT_REGEX = /^\d{6,16}:[A-Za-z0-9_-]{25,80}$/;
 export const CLONE_BOT_COMMAND_NAMES = new Set([
   'addbot',
   'clonebot',
+  'deploy',
   'mybots',
   'clones',
   'cloneinfo',
@@ -121,11 +123,12 @@ async function callCustomBotApi<T>(
 ): Promise<CustomBotApiResponse<T>> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
+  const styledPayload = payload ? applySmallCapsToTelegramPayload(method, payload) : undefined;
   try {
     const resp = await fetch(`${TELEGRAM_API_BASE}/bot${rawToken}/${method}`, {
-      method: payload ? 'POST' : 'GET',
-      headers: payload ? { 'Content-Type': 'application/json' } : undefined,
-      body: payload ? JSON.stringify(payload) : undefined,
+      method: styledPayload ? 'POST' : 'GET',
+      headers: styledPayload ? { 'Content-Type': 'application/json' } : undefined,
+      body: styledPayload ? JSON.stringify(styledPayload) : undefined,
       signal: controller.signal,
     });
     const data = (await resp.json()) as CustomBotApiResponse<T>;
@@ -1573,12 +1576,61 @@ export async function handleCloneBotCommand(params: {
         break;
       }
 
+      case 'deploy': {
+        if (!isPrivateChat) {
+          if (args[0] && TOKEN_FORMAT_REGEX.test(args[0].trim())) {
+            await deleteTelegramMessage({ chatId, messageId: message.message_id }).catch(() => {});
+          }
+          const botHandle = (process.env.BOT_USERNAME || 'cchatfightbot').replace(/^@/, '');
+          replyText = [
+            '<b>˹ᴅᴇᴘʟᴏʏ ʏᴏᴜʀ ᴏᴡɴ ʙᴏᴛ˼</b>',
+            '━━━━━━━━━━━━━━━━━━━━',
+            '❖ <i>ɴᴇᴠᴇʀ sᴇɴᴅ ᴀ ʙᴏᴛ ᴛᴏᴋᴇɴ ɪɴ ᴀ ᴘᴜʙʟɪᴄ ɢʀᴏᴜᴘ.</i>',
+            '❖ ᴏᴘᴇɴ ᴘʀɪᴠᴀᴛᴇ ᴅᴍ ᴀɴᴅ sᴇɴᴅ <code>/deploy &lt;bot_token&gt;</code> ᴛᴏ ᴠᴇʀɪғʏ &amp; ʟᴀᴜɴᴄʜ ʏᴏᴜʀ ʀᴇᴀʟ ᴄʟᴏɴᴇ ʙᴏᴛ.',
+            '❖ ᴀʟʟ ᴛᴏᴋᴇɴs ᴀʀᴇ ᴠᴇʀɪғɪᴇᴅ ᴠɪᴀ ᴛᴇʟᴇɢʀᴀᴍ <code>getMe</code> &amp; ᴇɴᴄʀʏᴘᴛᴇᴅ sᴇʀᴠᴇʀ-sɪᴅᴇ (AES-256-GCM).',
+          ].join('\n');
+          replyMarkup = {
+            inline_keyboard: [
+              [{ text: '⚔️ Deploy in Private DM', url: `https://t.me/${botHandle}?start=deploy` }],
+              ...(webUrl ? [[{ text: 'Open Clone Manager', url: `${webUrl}/bots` }]] : []),
+            ],
+          };
+          break;
+        }
+        if (!rawArgsText.trim()) {
+          const existingBots = await listBotsForActor(botActor).catch(() => []);
+          replyText = [
+            '<b>˹ᴋʀɪsʜ ʙᴏᴛ ᴅᴇᴘʟᴏʏ &amp; ʜᴏsᴛɪɴɢ˼</b>',
+            '━━━━━━━━━━━━━━━━━━━━',
+            `❖ ʏᴏᴜʀ ʟɪᴠᴇ ᴄʟᴏɴᴇ ʙᴏᴛs: <b>${existingBots.length}</b>`,
+            '',
+            '<b>ʜᴏᴡ ᴛᴏ ᴅᴇᴘʟᴏʏ ʏᴏᴜʀ ᴏᴡɴ ʀᴇᴀʟ ʙᴏᴛ:</b>',
+            '1. Open <b>@BotFather</b> → send <code>/newbot</code>',
+            '2. Copy your HTTP API bot token',
+            '3. Send here in DM: <code>/deploy &lt;bot_token&gt;</code>',
+            '',
+            '❖ <code>/mybots</code> — ʟɪsᴛ &amp; ᴍᴀɴᴀɢᴇ ʏᴏᴜʀ ᴄʟᴏɴᴇ ʙᴏᴛs',
+            '❖ <code>/clonestatus</code> — ʟɪᴠᴇ ʀᴜɴᴛɪᴍᴇ &amp; ʜᴇᴀʟᴛʜ',
+            '❖ <code>/removeclone &lt;id&gt;</code> — ᴅɪsᴄᴏɴɴᴇᴄᴛ &amp; ᴡɪᴘᴇ ᴛᴏᴋᴇɴ',
+            '',
+            '<i>Real Telegram Bot API hosting — zero fake or demo bots. Tokens are encrypted with AES-256-GCM.</i>',
+          ].join('\n');
+          if (webUrl) {
+            replyMarkup = {
+              inline_keyboard: [[{ text: 'Open Clone Manager', url: `${webUrl}/bots` }]],
+            };
+          }
+          break;
+        }
+        // Real token provided in private DM → falls through to real addbot verification & activation
+      }
+      // falls through to clonebot/addbot when token provided
       case 'clonebot':
         if (!rawArgsText.trim()) {
           replyText = [
             '<b>KRISH GROUP RANKING PRO — Clone Bot Studio</b>',
             '',
-            '• <code>/addbot &lt;bot_token&gt;</code> — Connect a new @BotFather bot (Private DM only)',
+            '• <code>/deploy &lt;bot_token&gt;</code> / <code>/addbot &lt;bot_token&gt;</code> — Connect a new @BotFather bot (Private DM only)',
             '• <code>/clonestatus [bot_id]</code> — Check live runtime, health &amp; delivery status',
             '• <code>/mybots</code> · <code>/clones</code> — List all connected bots',
             '• <code>/setclone &lt;id|@user&gt;</code> · <code>/removeclone &lt;id|@user&gt;</code>',

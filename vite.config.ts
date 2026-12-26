@@ -19,8 +19,8 @@ export default defineConfig(() => {
           short_name: 'KrishRank',
           description:
             'Real-time Telegram group ranking, verified activity analytics, and transparent leaderboard platform.',
-          theme_color: '#DC2626',
-          background_color: '#FAFAFA',
+          theme_color: '#050a18',
+          background_color: '#050a18',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -82,7 +82,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
+          enabled: false,
           type: 'module',
         },
       }),

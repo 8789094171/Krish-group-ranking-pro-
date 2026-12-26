@@ -2208,6 +2208,11 @@ export async function handleVoiceInviteCallbackQuery(params: {
   }
 
   if (action === 'log') {
+    if (arg1 === 'noop') {
+      const pg = parts[3] || '1';
+      await answerTelegramCallbackQuery(params.callbackId, `Voice Log Page ${pg}`);
+      return { handled: true, reason: 'vi_log_noop' };
+    }
     const pageIdx = Math.max(0, Number.parseInt(arg1 || '0', 10) || 0);
     const logRes = await renderVoiceLogMessageHtml({
       telegramChatId: arg2,
@@ -2215,21 +2220,33 @@ export async function handleVoiceInviteCallbackQuery(params: {
     });
     const navBtns: Array<{ text: string; callback_data: string }> = [];
     if (pageIdx > 0) {
+      navBtns.push({ text: '⏮ 1', callback_data: `vi:log:0:${arg2}` });
       navBtns.push({ text: '◀ Prev', callback_data: `vi:log:${pageIdx - 1}:${arg2}` });
     }
+    navBtns.push({ text: `📄 Page ${pageIdx + 1}`, callback_data: `vi:log:noop:${pageIdx + 1}` });
     if (logRes.hasMore) {
       navBtns.push({ text: 'Next ▶', callback_data: `vi:log:${pageIdx + 1}:${arg2}` });
     }
-    const markup = navBtns.length > 0 ? { inline_keyboard: [navBtns] } : undefined;
+    const markup = {
+      inline_keyboard: [
+        navBtns,
+        [
+          { text: '🏠 Main Menu', callback_data: 'home:main' },
+          { text: '✕ Close', callback_data: 'kui:close' },
+        ],
+      ],
+    };
+    let updated = false;
     if (params.messageId) {
-      await editTelegramMessageText({
+      updated = await editTelegramMessageText({
         chatId: params.chatId,
         messageId: params.messageId,
         text: logRes.text,
         parseMode: 'HTML',
         replyMarkup: markup,
       });
-    } else {
+    }
+    if (!updated) {
       await sendTelegramMessage({
         chatId: params.chatId,
         text: logRes.text,

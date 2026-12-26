@@ -269,14 +269,20 @@ function buildLedgerPagePayload(params: {
     footer: 'Every coin change is persisted atomically in PostgreSQL.',
   });
 
-  const navRow: Array<{ text: string; callback_data: string }> = [];
-  if (params.pageData.page > 1) {
-    navRow.push({ text: '⬅️ Prev', callback_data: `econ:tx:${params.filter}:${params.pageData.page - 1}` });
-  }
-  navRow.push({ text: `${params.pageData.page}/${params.pageData.totalPages}`, callback_data: `econ:tx:${params.filter}:${params.pageData.page}` });
-  if (params.pageData.page < params.pageData.totalPages) {
-    navRow.push({ text: 'Next ➡️', callback_data: `econ:tx:${params.filter}:${params.pageData.page + 1}` });
-  }
+  const curPg = params.pageData.page;
+  const totPg = params.pageData.totalPages;
+  const prevPg = curPg > 1 ? curPg - 1 : totPg;
+  const nextPg = curPg < totPg ? curPg + 1 : 1;
+  const navRow: Array<{ text: string; callback_data: string }> =
+    totPg > 1
+      ? [
+          { text: '⏮ 1', callback_data: `econ:tx:${params.filter}:1` },
+          { text: `⬅️ ${prevPg}`, callback_data: `econ:tx:${params.filter}:${prevPg}` },
+          { text: `📄 ${curPg}/${totPg}`, callback_data: `econ:tx:noop:${curPg}:${totPg}` },
+          { text: `${nextPg} ➡️`, callback_data: `econ:tx:${params.filter}:${nextPg}` },
+          { text: `${totPg} ⏭`, callback_data: `econ:tx:${params.filter}:${totPg}` },
+        ]
+      : [{ text: `📄 ${curPg}/${totPg}`, callback_data: `econ:tx:noop:${curPg}:${totPg}` }];
 
   const replyMarkup = AnimeInlineKeyboard(
     [
@@ -2078,11 +2084,12 @@ export async function handleEconomyRepairCallbackQuery(
     return { handled: false, reason: 'not_economy_repair_callback' };
   }
 
-  const chatId = callback.message?.chat.id;
+  const chatId = callback.message?.chat.id ?? callback.from?.id;
   const messageId = callback.message?.message_id;
-  if (!chatId || !messageId) {
-    await answerTelegramCallbackQuery(callback.id, 'Session expired — run the command again.', true).catch(() => {});
-    return { handled: true, reason: 'econ_missing_message' };
+  const inlineMessageId = callback.inline_message_id;
+  if (chatId === undefined && !inlineMessageId) {
+    await answerTelegramCallbackQuery(callback.id, 'Could not locate chat context.', false).catch(() => {});
+    return { handled: true, reason: 'econ_missing_chat' };
   }
 
   const from = callback.from;
@@ -2090,6 +2097,15 @@ export async function handleEconomyRepairCallbackQuery(
   const name = getDisplayName(from);
 
   const renderPanel = async (text: string, replyMarkup?: { inline_keyboard: Array<Array<Record<string, unknown>>> }) => {
+    if (inlineMessageId) {
+      await editTelegramMessageText({ inlineMessageId, parseMode: 'HTML', text, replyMarkup });
+      return;
+    }
+    if (chatId === undefined) return;
+    if (!messageId || messageId <= 0) {
+      await sendTelegramMessage({ chatId, parseMode: 'HTML', text, replyMarkup });
+      return;
+    }
     const edited = await editTelegramMessageText({
       chatId,
       messageId,
@@ -2108,6 +2124,14 @@ export async function handleEconomyRepairCallbackQuery(
       await answerTelegramCallbackQuery(callback.id, 'Wallet refreshed from live database!');
       await renderPanel(formatWalletProfileCard(snap), buildWalletKeyboard());
       return { handled: true, reason: 'econ_wallet_refreshed' };
+    }
+
+    if (data.startsWith('econ:tx:noop:')) {
+      const parts = data.split(':');
+      const cur = parts[3] || '1';
+      const tot = parts[4] || '1';
+      await answerTelegramCallbackQuery(callback.id, `Page ${cur}/${tot}`);
+      return { handled: true, reason: 'econ_tx_noop' };
     }
 
     if (data.startsWith('econ:tx:')) {
@@ -2368,8 +2392,8 @@ export async function handleEconomyRepairCallbackQuery(
 
     return { handled: false, reason: 'unknown_econ_callback' };
   } catch (err) {
-    await answerTelegramCallbackQuery(callback.id, 'Error loading economy panel.', true).catch(() => {});
-    console.error('[Economy Callback] Error:', err);
+    console.error('[Economy Callback] Error:', err instanceof Error ? err.stack || err.message : err);
+    await answerTelegramCallbackQuery(callback.id, 'Your menu needs refreshing.', false).catch(() => {});
     return { handled: true, reason: 'econ_callback_error' };
   }
 }

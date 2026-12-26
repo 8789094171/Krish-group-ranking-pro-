@@ -94,16 +94,24 @@ export async function handleUserInfoCallback(callback: TelegramCallbackQuery): P
   }
 
   const parts = data.split(':');
-  const tab = parts[1] || 'overview';
-  const targetUserId = parts[2] || '';
-  const page = parseInt(parts[3] || '1', 10);
-  const chatId = String(callback.message?.chat.id || '');
-  const messageId = callback.message?.message_id;
-  const requesterId = String(callback.from?.id || '0');
-  const isGroup = callback.message?.chat.type !== 'private';
+  if (parts[1] === 'noop') {
+    const cur = parts[2] || '1';
+    const tot = parts[3] || '1';
+    await answerTelegramCallbackQuery(callback.id, `Page ${cur}/${tot}`);
+    return { handled: true, reason: 'uinfo_noop' };
+  }
 
-  if (!targetUserId || !messageId) {
-    await answerTelegramCallbackQuery(callback.id, 'Invalid user session.', true);
+  const tab = parts[1] || 'overview';
+  const targetUserId = parts[2] || String(callback.from?.id || '');
+  const page = parseInt(parts[3] || '1', 10) || 1;
+  const chatId = String(callback.message?.chat.id ?? callback.from?.id ?? '');
+  const messageId = callback.message?.message_id ?? 0;
+  const inlineMessageId = callback.inline_message_id;
+  const requesterId = String(callback.from?.id || '0');
+  const isGroup = callback.message?.chat.type === 'group' || callback.message?.chat.type === 'supergroup';
+
+  if (!targetUserId || (!chatId && !inlineMessageId)) {
+    await answerTelegramCallbackQuery(callback.id, 'Could not locate user context.', false);
     return { handled: true, reason: 'invalid_callback_data' };
   }
 
@@ -116,15 +124,24 @@ export async function handleUserInfoCallback(callback: TelegramCallbackQuery): P
     page,
   });
 
-  await editTelegramMessageText({
+  const edited = await editTelegramMessageText({
     chatId,
     messageId,
+    inlineMessageId,
     parseMode: 'HTML',
     text: card.text,
     replyMarkup: card.replyMarkup,
   });
+  if (!edited && chatId) {
+    await sendTelegramMessage({
+      chatId,
+      parseMode: 'HTML',
+      text: card.text,
+      replyMarkup: card.replyMarkup,
+    });
+  }
 
-  await answerTelegramCallbackQuery(callback.id, `Loaded ${tab.toUpperCase()} tab.`);
+  await answerTelegramCallbackQuery(callback.id, `Loaded ${tab.toUpperCase()} (Page ${card.currentPage}/${card.totalPages})`);
   return { handled: true, reason: 'uinfo_callback_handled' };
 }
 
@@ -135,7 +152,12 @@ async function buildUserDashboardCard(params: {
   isGroup: boolean;
   tab: string;
   page: number;
-}): Promise<{ text: string; replyMarkup: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> } }> {
+}): Promise<{
+  text: string;
+  currentPage: number;
+  totalPages: number;
+  replyMarkup: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> };
+}> {
   const { targetUserId, chatId, requesterId, isGroup, tab, page } = params;
 
   const [tgUser] = await db
@@ -198,10 +220,24 @@ async function buildUserDashboardCard(params: {
 
   const lines: string[] = [];
 
+  let totalPages = 1;
+  if (tab === 'activity') {
+    totalPages = Math.max(1, Math.ceil(groupEvents.length / 5));
+  } else if (tab === 'ranking') {
+    totalPages = Math.max(1, Math.ceil(memberRows.length / 5));
+  } else if (tab === 'games') {
+    totalPages = Math.max(1, Math.ceil(gamesPlayed.length / 5));
+  } else if (tab === 'mod') {
+    totalPages = Math.max(1, Math.ceil(Math.max(warnings.length, bans.length, mutes.length) / 5));
+  } else if (tab === 'groups') {
+    totalPages = Math.max(1, Math.ceil(memberRows.length / 4));
+  }
+  const safePage = Math.max(1, Math.min(totalPages, Math.floor(page) || 1));
+
   lines.push('<blockquote>');
   lines.push(`👑 <b>USER DOSSIER &amp; HISTORY INSPECTOR</b>`);
   lines.push(`👤 <b>${escapeHtml(displayName)}</b> (<code>${targetUserId}</code>)`);
-  lines.push(`📂 Tab: <b>${tab.toUpperCase()}</b>`);
+  lines.push(`📂 Tab: <b>${tab.toUpperCase()}</b> · Page <b>${safePage}/${totalPages}</b>`);
   lines.push('────────────────────────');
 
   if (tab === 'overview') {
@@ -228,7 +264,7 @@ async function buildUserDashboardCard(params: {
       lines.push('<i>• No recorded activity events yet.</i>');
     } else {
       const pageSize = 5;
-      const start = (page - 1) * pageSize;
+      const start = (safePage - 1) * pageSize;
       const slice = groupEvents.slice(start, start + pageSize);
       for (const ev of slice) {
         const timeStr = new Date(ev.createdAt).toISOString().slice(0, 19).replace('T', ' ');
@@ -246,7 +282,8 @@ async function buildUserDashboardCard(params: {
     if (memberRows.length === 0) {
       lines.push('<i>• No ranking scores recorded in groups yet.</i>');
     } else {
-      for (const m of memberRows.slice(0, 5)) {
+      const start = (safePage - 1) * 5;
+      for (const m of memberRows.slice(start, start + 5)) {
         lines.push(`• Group <code>${m.groupId}</code>: <b>${m.messageCount} messages</b> · Last seen: <code>${new Date(m.lastSeenAt).toISOString().slice(0, 10)}</code>`);
       }
     }
@@ -259,7 +296,7 @@ async function buildUserDashboardCard(params: {
       lines.push('<i>• No game sessions recorded yet. Play Word Games or Rob/Kill!</i>');
     } else {
       const pageSize = 5;
-      const start = (page - 1) * pageSize;
+      const start = (safePage - 1) * pageSize;
       const slice = gamesPlayed.slice(start, start + pageSize);
       for (const g of slice) {
         lines.push(`• 🏆 <b>${escapeHtml(g.gameType.toUpperCase())}</b> — Reward: <code>+${g.rewardCoins} coins</code>`);
@@ -274,11 +311,12 @@ async function buildUserDashboardCard(params: {
     if (!isAdmin && !isOwner) {
       lines.push('<i>🔒 Detailed moderation logs and admin reasons are restricted to authorized group administrators.</i>');
     } else {
+      const start = (safePage - 1) * 5;
       lines.push('<b>Warnings Record:</b>');
       if (warnings.length === 0) {
         lines.push('• No warnings received.');
       } else {
-        for (const w of warnings.slice(0, 5)) {
+        for (const w of warnings.slice(start, start + 5)) {
           lines.push(`• [Group ${w.groupId}] Reason: <b>${escapeHtml(w.reason || 'Violation')}</b> · Active: ${w.isActive ? 'Yes' : 'Cleared'}`);
         }
       }
@@ -287,10 +325,10 @@ async function buildUserDashboardCard(params: {
       if (bans.length === 0 && mutes.length === 0) {
         lines.push('• No active or past bans/mutes recorded.');
       } else {
-        for (const b of bans.slice(0, 3)) {
+        for (const b of bans.slice(start, start + 3)) {
           lines.push(`• <b>BAN</b> in Group ${b.groupId}: ${escapeHtml(b.reason || 'No reason')}`);
         }
-        for (const m of mutes.slice(0, 3)) {
+        for (const m of mutes.slice(start, start + 3)) {
           lines.push(`• <b>MUTE</b> in Group ${m.groupId}: ${escapeHtml(m.reason || 'No reason')}`);
         }
       }
@@ -301,7 +339,7 @@ async function buildUserDashboardCard(params: {
       lines.push('<i>• No group interaction records found for this user.</i>');
     } else {
       const pageSize = 4;
-      const start = (page - 1) * pageSize;
+      const start = (safePage - 1) * pageSize;
       const slice = memberRows.slice(start, start + pageSize);
       for (const m of slice) {
         lines.push(`• Group ID: <code>${m.groupId}</code>`);
@@ -314,6 +352,22 @@ async function buildUserDashboardCard(params: {
 
   lines.push('</blockquote>');
 
+  const prevPage = safePage > 1 ? safePage - 1 : totalPages;
+  const nextPage = safePage < totalPages ? safePage + 1 : 1;
+  const pagerRow: Array<{ text: string; callback_data: string }> =
+    totalPages > 1
+      ? [
+          { text: '⏮ 1', callback_data: `uinfo:${tab}:${targetUserId}:1` },
+          { text: `◀️ ${prevPage}`, callback_data: `uinfo:${tab}:${targetUserId}:${prevPage}` },
+          { text: `📄 ${safePage}/${totalPages}`, callback_data: `uinfo:noop:${safePage}:${totalPages}` },
+          { text: `${nextPage} ▶️`, callback_data: `uinfo:${tab}:${targetUserId}:${nextPage}` },
+          { text: `${totalPages} ⏭`, callback_data: `uinfo:${tab}:${targetUserId}:${totalPages}` },
+        ]
+      : [
+          { text: `📄 ${safePage}/${totalPages}`, callback_data: `uinfo:noop:${safePage}:${totalPages}` },
+          { text: '🔄 Refresh', callback_data: `uinfo:${tab}:${targetUserId}:${safePage}` },
+        ];
+
   const kb = [
     [
       { text: tab === 'overview' ? '【 Overview 】' : 'Overview', callback_data: `uinfo:overview:${targetUserId}:1` },
@@ -325,12 +379,13 @@ async function buildUserDashboardCard(params: {
       { text: tab === 'mod' ? '【 Mod History 】' : 'Mod History', callback_data: `uinfo:mod:${targetUserId}:1` },
       { text: tab === 'groups' ? '【 Groups 】' : 'Groups', callback_data: `uinfo:groups:${targetUserId}:1` },
     ],
+    pagerRow,
     [
-      { text: '◀️ Prev', callback_data: `uinfo:${tab}:${targetUserId}:${Math.max(1, page - 1)}` },
-      { text: '🔄 Refresh', callback_data: `uinfo:${tab}:${targetUserId}:${page}` },
-      { text: 'Next ▶️', callback_data: `uinfo:${tab}:${targetUserId}:${page + 1}` },
+      { text: '🔄 Refresh', callback_data: `uinfo:${tab}:${targetUserId}:${safePage}` },
+      { text: '🏠 Main Menu', callback_data: 'home:main' },
+      { text: '✕ Close', callback_data: 'kui:close' },
     ],
   ];
 
-  return { text: lines.join('\n'), replyMarkup: { inline_keyboard: kb } };
+  return { text: lines.join('\n'), currentPage: safePage, totalPages, replyMarkup: { inline_keyboard: kb } };
 }

@@ -20,6 +20,7 @@ import { escapeHtml } from './bot-leaderboard.ts';
 import { formatBotCard } from './bot-reply-formatter.ts';
 import { isAuthorizedTelegramAdmin } from './broadcast.ts';
 import type { BroadcastCommandMessage } from './broadcast-commands.ts';
+import { markRetainedMessageDeleted } from './message-retention.ts';
 import { deleteTelegramMessage, isTelegramChatAdministrator } from './telegram.ts';
 
 export const AUTO_DELETE_COMMAND_NAMES = new Set<string>(['autodelete', 'cleanup']);
@@ -130,10 +131,11 @@ export async function runAutoDeleteCleanupTick(limit = 40): Promise<{
 
     for (const item of due) {
       processed++;
-      const ok = await deleteTelegramMessage({
+      const delRes = await deleteTelegramMessage({
         chatId: item.telegramChatId,
         messageId: item.telegramMessageId,
-      }).catch(() => false);
+      }).catch(() => ({ ok: false }));
+      const ok = Boolean(delRes && typeof delRes === 'object' && delRes.ok);
 
       await db
         .update(autoDeleteQueue)
@@ -143,7 +145,10 @@ export async function runAutoDeleteCleanupTick(limit = 40): Promise<{
         })
         .where(eq(autoDeleteQueue.id, item.id));
 
-      if (ok) deleted++;
+      if (ok) {
+        deleted++;
+        await markRetainedMessageDeleted(item.telegramChatId, item.telegramMessageId).catch(() => {});
+      }
     }
   } catch (err) {
     console.warn('[AutoDelete] Cleanup tick error:', err);
@@ -244,10 +249,11 @@ export async function handleAutoDeleteBotCommand(params: {
 
     let deletedCount = 0;
     for (const item of dueNow) {
-      const ok = await deleteTelegramMessage({
+      const delRes = await deleteTelegramMessage({
         chatId: chat.id,
         messageId: item.telegramMessageId,
-      }).catch(() => false);
+      }).catch(() => ({ ok: false }));
+      const ok = Boolean(delRes && typeof delRes === 'object' && delRes.ok);
       await db
         .update(autoDeleteQueue)
         .set({
@@ -255,7 +261,10 @@ export async function handleAutoDeleteBotCommand(params: {
           error: ok ? null : 'Unable to delete queued message.',
         })
         .where(eq(autoDeleteQueue.id, item.id));
-      if (ok) deletedCount++;
+      if (ok) {
+        deletedCount++;
+        await markRetainedMessageDeleted(String(chat.id), item.telegramMessageId).catch(() => {});
+      }
     }
 
     return {

@@ -23,7 +23,7 @@ import {
   getGroupProtectionConfig,
   verifyAndSyncBotGroupPermissions,
 } from './advanced-protection-system.ts';
-import { logModerationAction } from './message-retention.ts';
+import { logModerationAction, markRetainedMessagesDeletedBatch } from './message-retention.ts';
 import { getOrCreateGroupSettings } from './platform.ts';
 import {
   banTelegramChatMember,
@@ -45,9 +45,6 @@ export const GROUP_MGMT_UPGRADE_COMMAND_NAMES = new Set([
   'promote',
   'demote',
   'adminhelp',
-  'kick',
-  'ban',
-  'unban',
   'resetwarn',
   'purge',
   'pin',
@@ -730,6 +727,7 @@ export async function handleGroupManagementUpgradeCommand(params: {
           ].join('\n');
           break;
         }
+        await markRetainedMessagesDeletedBatch(chatId, idsToDelete).catch(() => {});
         await logModerationAction({
           groupId: (await ensureGroupRegistered(chatId))?.id ?? null,
           telegramChatId: chatId,

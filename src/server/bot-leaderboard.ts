@@ -5,6 +5,7 @@ import {
   answerTelegramCallbackQuery,
   editTelegramMessageText,
   getPublicWebsiteUrl,
+  sendTelegramMessage,
 } from './telegram.ts';
 import type { TelegramCallbackQuery } from './broadcast-commands.ts';
 import { formatBotCard, resolveEmojiSlot } from './bot-reply-formatter.ts';
@@ -326,15 +327,34 @@ export async function buildLeaderboardView(params: {
     },
   ]);
 
-  // ROW 3: View Complete Leaderboard | Open in Arena
+  // ROW 3: Infinite Pagination Controls (when more than 1 page)
+  if (totalPages > 1) {
+    const prevPage = safePage > 1 ? safePage - 1 : totalPages;
+    const nextPage = safePage < totalPages ? safePage + 1 : 1;
+    keyboard.push([
+      { text: '⏮ 1', callback_data: cb(params.period, params.limit, 1) },
+      { text: `◀ ${prevPage}`, callback_data: cb(params.period, params.limit, prevPage) },
+      { text: `📄 ${safePage}/${totalPages}`, callback_data: `lb:noop:${safePage}:${totalPages}` },
+      { text: `${nextPage} ▶`, callback_data: cb(params.period, params.limit, nextPage) },
+      { text: `${totalPages} ⏭`, callback_data: cb(params.period, params.limit, totalPages) },
+    ]);
+  }
+
+  // ROW 4: View Complete Leaderboard | Open in Arena
   keyboard.push([
     { text: 'View Complete Leaderboard', callback_data: cb(params.period, 50, 1) },
     { text: 'Open in Arena', callback_data: 'arena:home' },
   ]);
 
-  // ROW 4: Activate AI Summary
+  // ROW 5: Activate AI Summary
   keyboard.push([
     { text: 'Activate AI Summary', callback_data: 'ai:summary:leaderboard' },
+  ]);
+
+  // ROW 6: Main Menu | Close
+  keyboard.push([
+    { text: '🏠 Main Menu', callback_data: 'home:main' },
+    { text: '✕ Close', callback_data: 'kui:close' },
   ]);
 
   return {
@@ -357,7 +377,7 @@ export function parseLeaderboardCallbackData(data: string): {
   page?: number;
   countryCode?: string;
 } {
-  if (data === 'lb:noop') {
+  if (data === 'lb:noop' || data.startsWith('lb:noop:')) {
     return { valid: true, noop: true };
   }
   const parts = data.split(':');
@@ -486,9 +506,12 @@ export async function handleLeaderboardCallbackQuery(
     return { handled: true, reason: 'leaderboard_noop' };
   }
 
-  if (!chatId || !messageId) {
-    await answerTelegramCallbackQuery(callback.id, 'Message is no longer editable.', false);
-    return { handled: true, reason: 'leaderboard_missing_message' };
+  const targetChatId = chatId ?? callback.from?.id;
+  const inlineMessageId = callback.inline_message_id;
+
+  if (targetChatId === undefined && !inlineMessageId) {
+    await answerTelegramCallbackQuery(callback.id, 'Could not locate chat context.', false);
+    return { handled: true, reason: 'leaderboard_missing_chat' };
   }
 
   const view = await buildLeaderboardView({
@@ -498,17 +521,41 @@ export async function handleLeaderboardCallbackQuery(
     countryCode: parsed.countryCode,
   });
 
-  await editTelegramMessageText({
-    chatId,
-    messageId,
-    text: view.text,
-    parseMode: 'HTML',
-    replyMarkup: view.replyMarkup,
-  });
+  if (inlineMessageId) {
+    await editTelegramMessageText({
+      inlineMessageId,
+      text: view.text,
+      parseMode: 'HTML',
+      replyMarkup: view.replyMarkup,
+    });
+  } else if (!messageId || messageId <= 0) {
+    await sendTelegramMessage({
+      chatId: targetChatId!,
+      text: view.text,
+      parseMode: 'HTML',
+      replyMarkup: view.replyMarkup,
+    });
+  } else {
+    const edited = await editTelegramMessageText({
+      chatId: targetChatId!,
+      messageId,
+      text: view.text,
+      parseMode: 'HTML',
+      replyMarkup: view.replyMarkup,
+    });
+    if (!edited) {
+      await sendTelegramMessage({
+        chatId: targetChatId!,
+        text: view.text,
+        parseMode: 'HTML',
+        replyMarkup: view.replyMarkup,
+      });
+    }
+  }
 
   await answerTelegramCallbackQuery(
     callback.id,
-    `Leaderboard updated (${view.period.replace('_', ' ')})`
+    `Leaderboard updated (${view.period.replace('_', ' ')} · p${view.page}/${view.totalPages})`
   );
   return { handled: true, reason: `leaderboard_updated:${view.period}:${view.limit}:p${view.page}` };
 }

@@ -58,100 +58,125 @@ import { AndroidAppPage } from './pages/AndroidAppPage';
 import { MessageControlCenterPage } from './pages/MessageControlCenterPage';
 import { GroupLinksPage } from './pages/GroupLinksPage';
 import { InfoAnalyticsHubPage, type InfoHubTab } from './pages/InfoAnalyticsHubPage';
+import { UserDetailPage } from './pages/UserDetailPage';
+import { SearchPage } from './pages/SearchPage';
+import { TodayActivityPage } from './pages/TodayActivityPage';
+import { GlobalStatsPage } from './pages/GlobalStatsPage';
+import { AiActivityRecapsPage } from './pages/AiActivityRecapsPage';
+import { ProFeaturesPage } from './pages/ProFeaturesPage';
 
 function parseLocation(): {
   route: RouteKey;
   groupId: number | null;
   channelId: number | null;
+  userId: string | null;
+  searchQuery: string;
 } {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
-  if (path === '/') return { route: 'home', groupId: null, channelId: null };
-  if (path === '/dashboard') return { route: 'dashboard', groupId: null, channelId: null };
-  if (path === '/leaderboard') return { route: 'leaderboard', groupId: null, channelId: null };
-  if (path === '/top-3') return { route: 'top3', groupId: null, channelId: null };
-  if (path === '/top-10') return { route: 'top10', groupId: null, channelId: null };
-  if (path === '/top-20') return { route: 'top20', groupId: null, channelId: null };
-  if (path === '/top-50') return { route: 'top50', groupId: null, channelId: null };
-  if (path === '/top-100') return { route: 'top100', groupId: null, channelId: null };
-  if (path === '/groups') return { route: 'groups', groupId: null, channelId: null };
-  if (path === '/my-groups') return { route: 'my-groups', groupId: null, channelId: null };
-  if (path === '/my-channels') return { route: 'my-channels', groupId: null, channelId: null };
-  if (path === '/growth-center') return { route: 'growth-center', groupId: null, channelId: null };
-  if (path === '/promotion-center') return { route: 'promotion-center', groupId: null, channelId: null };
-  if (path === '/xp-levels') return { route: 'xp-levels', groupId: null, channelId: null };
-  if (path === '/tournament-center') return { route: 'tournament-center', groupId: null, channelId: null };
-  if (path === '/automation-center') return { route: 'automation-center', groupId: null, channelId: null };
-  if (path === '/command-center') return { route: 'command-center', groupId: null, channelId: null };
-  if (path === '/security-center') return { route: 'security-center', groupId: null, channelId: null };
+  const searchQuery = new URLSearchParams(window.location.search).get('q') ?? '';
+  if (path === '/') return { route: 'home', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/dashboard') return { route: 'dashboard', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/leaderboard') return { route: 'leaderboard', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/top-3') return { route: 'top3', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/top-10') return { route: 'top10', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/top-20') return { route: 'top20', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/top-50') return { route: 'top50', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/top-100') return { route: 'top100', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/groups') return { route: 'groups', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/users') return { route: 'users', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/today') return { route: 'today', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/global-stats') return { route: 'global-stats', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/ai-recaps') return { route: 'ai-recaps', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/pro') return { route: 'pro', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/search') return { route: 'search', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/my-groups') return { route: 'my-groups', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/my-channels') return { route: 'my-channels', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/growth-center') return { route: 'growth-center', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/promotion-center') return { route: 'promotion-center', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/xp-levels') return { route: 'xp-levels', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/tournament-center') return { route: 'tournament-center', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/automation-center') return { route: 'automation-center', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/command-center') return { route: 'command-center', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/security-center') return { route: 'security-center', groupId: null, channelId: null, userId: null, searchQuery };
   if (path === '/all-free') {
     const qGroup = new URLSearchParams(window.location.search).get('groupId');
     const parsedG = qGroup && /^\d+$/.test(qGroup) ? Number(qGroup) : null;
-    return { route: 'all-free', groupId: parsedG, channelId: null };
+    return { route: 'all-free', groupId: parsedG, channelId: null, userId: null, searchQuery };
   }
-  if (path === '/system-health') return { route: 'system-health', groupId: null, channelId: null };
-  if (path === '/ai-assistant') return { route: 'ai-assistant', groupId: null, channelId: null };
-  if (path === '/gaming-center') return { route: 'gaming-center', groupId: null, channelId: null };
-  if (path === '/couple' || path === '/couple-zone') return { route: 'couple-zone', groupId: null, channelId: null };
-  if (path === '/members') return { route: 'members', groupId: null, channelId: null };
-  if (path === '/arena') return { route: 'arena', groupId: null, channelId: null };
-  if (path === '/arena/missions') return { route: 'arena-missions', groupId: null, channelId: null };
-  if (path === '/arena/trophies') return { route: 'arena-trophies', groupId: null, channelId: null };
-  if (path === '/arena/shop') return { route: 'arena-shop', groupId: null, channelId: null };
-  if (path === '/arena/public') return { route: 'arena-public', groupId: null, channelId: null };
-  if (path === '/arena/games') return { route: 'arena-games', groupId: null, channelId: null };
-  if (path === '/arena/recap') return { route: 'arena-recap', groupId: null, channelId: null };
-  if (path === '/analytics') return { route: 'analytics', groupId: null, channelId: null };
-  if (path === '/admin/database-health') return { route: 'database-health', groupId: null, channelId: null };
-  if (path === '/reports') return { route: 'reports', groupId: null, channelId: null };
-  if (path === '/broadcast') return { route: 'broadcast', groupId: null, channelId: null };
-  if (path === '/bots') return { route: 'bots', groupId: null, channelId: null };
-  if (path === '/telegram-settings') return { route: 'telegram-settings', groupId: null, channelId: null };
-  if (path === '/ai-studio') return { route: 'ai-studio', groupId: null, channelId: null };
-  if (path === '/bot-logs') return { route: 'bot-logs', groupId: null, channelId: null };
-  if (path === '/updates') return { route: 'updates', groupId: null, channelId: null };
-  if (path === '/profile') return { route: 'profile', groupId: null, channelId: null };
-  if (path === '/settings') return { route: 'settings', groupId: null, channelId: null };
+  if (path === '/system-health') return { route: 'system-health', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/ai-assistant') return { route: 'ai-assistant', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/gaming-center') return { route: 'gaming-center', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/couple' || path === '/couple-zone') return { route: 'couple-zone', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/members') return { route: 'members', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/arena') return { route: 'arena', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/arena/missions') return { route: 'arena-missions', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/arena/trophies') return { route: 'arena-trophies', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/arena/shop') return { route: 'arena-shop', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/arena/public') return { route: 'arena-public', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/arena/games') return { route: 'arena-games', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/arena/recap') return { route: 'arena-recap', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/analytics') return { route: 'analytics', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/admin/database-health') return { route: 'database-health', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/reports') return { route: 'reports', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/broadcast') return { route: 'broadcast', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/bots') return { route: 'bots', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/telegram-settings') return { route: 'telegram-settings', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/ai-studio') return { route: 'ai-studio', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/bot-logs') return { route: 'bot-logs', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/updates') return { route: 'updates', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/profile') return { route: 'profile', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/settings') return { route: 'settings', groupId: null, channelId: null, userId: null, searchQuery };
   if (path === '/help' || path === '/setup') {
-    return { route: 'help', groupId: null, channelId: null };
+    return { route: 'help', groupId: null, channelId: null, userId: null, searchQuery };
   }
-  if (path === '/video-center') return { route: 'video-center', groupId: null, channelId: null };
-  if (path === '/sticker-tools') return { route: 'sticker-tools', groupId: null, channelId: null };
-  if (path === '/auto-delete') return { route: 'auto-delete', groupId: null, channelId: null };
-  if (path === '/donations') return { route: 'donations', groupId: null, channelId: null };
-  if (path === '/subscriptions') return { route: 'subscriptions', groupId: null, channelId: null };
-  if (path === '/pic-work') return { route: 'pic-work', groupId: null, channelId: null };
-  if (path === '/android-app') return { route: 'android-app', groupId: null, channelId: null };
+  if (path === '/video-center') return { route: 'video-center', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/sticker-tools') return { route: 'sticker-tools', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/auto-delete') return { route: 'auto-delete', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/donations') return { route: 'donations', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/subscriptions') return { route: 'subscriptions', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/pic-work') return { route: 'pic-work', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/android-app') return { route: 'android-app', groupId: null, channelId: null, userId: null, searchQuery };
   if (path === '/messages' || path === '/message-control') {
-    return { route: 'message-control', groupId: null, channelId: null };
+    return { route: 'message-control', groupId: null, channelId: null, userId: null, searchQuery };
   }
   if (path === '/group-links') {
-    return { route: 'group-links', groupId: null, channelId: null };
+    return { route: 'group-links', groupId: null, channelId: null, userId: null, searchQuery };
   }
-  if (path === '/ai-info') return { route: 'ai-info', groupId: null, channelId: null };
-  if (path === '/member-info') return { route: 'member-info', groupId: null, channelId: null };
-  if (path === '/user-info') return { route: 'user-info', groupId: null, channelId: null };
-  if (path === '/group-growth') return { route: 'group-growth', groupId: null, channelId: null };
-  if (path === '/owner') return { route: 'owner-panel', groupId: null, channelId: null };
-  if (path === '/admin') return { route: 'admin', groupId: null, channelId: null };
-  if (path === '/login') return { route: 'login', groupId: null, channelId: null };
-  if (path === '/signup') return { route: 'signup', groupId: null, channelId: null };
+  if (path === '/ai-info') return { route: 'ai-info', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/member-info') return { route: 'member-info', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/user-info') return { route: 'user-info', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/group-growth') return { route: 'group-growth', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/owner') return { route: 'owner-panel', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/admin') return { route: 'admin', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/login') return { route: 'login', groupId: null, channelId: null, userId: null, searchQuery };
+  if (path === '/signup') return { route: 'signup', groupId: null, channelId: null, userId: null, searchQuery };
   if (path === '/forgot-password') {
-    return { route: 'forgot-password', groupId: null, channelId: null };
+    return { route: 'forgot-password', groupId: null, channelId: null, userId: null, searchQuery };
   }
 
   const groupMatch = path.match(/^\/groups\/(\d+)$/);
   if (groupMatch) {
-    return { route: 'group-detail', groupId: Number(groupMatch[1]), channelId: null };
+    return { route: 'group-detail', groupId: Number(groupMatch[1]), channelId: null, userId: null, searchQuery };
+  }
+  const userMatch = path.match(/^\/users\/([0-9]{2,30})$/);
+  if (userMatch) {
+    return { route: 'user-detail', groupId: null, channelId: null, userId: userMatch[1], searchQuery };
   }
   const channelMatch = path.match(/^\/channels\/(\d+)$/);
   if (channelMatch) {
-    return { route: 'channel-detail', groupId: null, channelId: Number(channelMatch[1]) };
+    return { route: 'channel-detail', groupId: null, channelId: Number(channelMatch[1]), userId: null, searchQuery };
   }
 
-  return { route: 'home', groupId: null, channelId: null };
+  return { route: 'home', groupId: null, channelId: null, userId: null, searchQuery };
 }
 
-function routeToPath(route: RouteKey, groupId: number | null, channelId: number | null): string {
+function routeToPath(
+  route: RouteKey,
+  groupId: number | null,
+  channelId: number | null,
+  userId: string | null = null,
+  searchQuery: string = ''
+): string {
   switch (route) {
     case 'home':
       return '/';
@@ -171,8 +196,22 @@ function routeToPath(route: RouteKey, groupId: number | null, channelId: number 
       return '/top-100';
     case 'groups':
       return '/groups';
+    case 'users':
+      return '/users';
+    case 'user-detail':
+      return userId ? `/users/${userId}` : '/users';
+    case 'today':
+      return '/today';
+    case 'global-stats':
+      return '/global-stats';
+    case 'ai-recaps':
+      return '/ai-recaps';
+    case 'pro':
+      return '/pro';
+    case 'search':
+      return searchQuery.trim() ? `/search?q=${encodeURIComponent(searchQuery.trim())}` : '/search';
     case 'group-detail':
-      return groupId ? `/groups/${groupId}` : '/my-groups';
+      return groupId ? `/groups/${groupId}` : '/groups';
     case 'channel-detail':
       return channelId ? `/channels/${channelId}` : '/my-channels';
     case 'my-groups':
@@ -294,8 +333,15 @@ const BREADCRUMBS: Record<RouteKey, string> = {
   top20: 'Top 20 Leaderboard',
   top50: 'Top 50 Leaderboard',
   top100: 'Top 100 Leaderboard',
-  groups: 'All Verified Groups',
-  'group-detail': 'Group Details & Management',
+  groups: 'Active Telegram Groups',
+  users: 'User Leaderboard',
+  'user-detail': 'Member Details & Ranking',
+  today: "Today's Activity",
+  'global-stats': 'Global Statistics',
+  'ai-recaps': 'AI Activity Recaps',
+  pro: 'KRISH PRO Features',
+  search: 'Search Groups & Users',
+  'group-detail': 'Group Details & Activity',
   'channel-detail': 'Channel Details',
   'my-groups': 'My Groups',
   'my-channels': 'My Channels',
@@ -356,7 +402,8 @@ const AppShell: React.FC = () => {
   const [route, setRoute] = useState<RouteKey>(initial.route);
   const [selectedGroupId, setSelectedGroupId] = useState<number | null>(initial.groupId);
   const [selectedChannelId, setSelectedChannelId] = useState<number | null>(initial.channelId);
-  const [globalSearch, setGlobalSearch] = useState('');
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(initial.userId);
+  const [globalSearch, setGlobalSearch] = useState(initial.searchQuery);
 
   const [connectModalOpen, setConnectModalOpen] = useState(false);
   const [connectMode, setConnectMode] = useState<'group' | 'channel'>('group');
@@ -452,25 +499,38 @@ const AppShell: React.FC = () => {
       setRoute(next.route);
       setSelectedGroupId(next.groupId);
       setSelectedChannelId(next.channelId);
+      setSelectedUserId(next.userId);
+      setGlobalSearch(next.searchQuery);
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
 
   const navigate = useCallback(
-    (nextRoute: RouteKey, opts?: { groupId?: number | null; channelId?: number | null }) => {
+    (
+      nextRoute: RouteKey,
+      opts?: {
+        groupId?: number | null;
+        channelId?: number | null;
+        userId?: string | null;
+        searchQuery?: string;
+      }
+    ) => {
       const gId = opts?.groupId ?? null;
       const cId = opts?.channelId ?? null;
+      const uId = opts?.userId ?? null;
+      const qVal = opts?.searchQuery ?? (nextRoute === 'search' ? globalSearch : '');
       setRoute(nextRoute);
       setSelectedGroupId(gId);
       setSelectedChannelId(cId);
-      const nextPath = routeToPath(nextRoute, gId, cId);
-      if (window.location.pathname !== nextPath) {
+      setSelectedUserId(uId);
+      const nextPath = routeToPath(nextRoute, gId, cId, uId, qVal);
+      if (`${window.location.pathname}${window.location.search}` !== nextPath) {
         window.history.pushState({}, '', nextPath);
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    []
+    [globalSearch]
   );
 
   const openConnect = useCallback((mode: 'group' | 'channel' = 'group') => {
@@ -481,7 +541,7 @@ const AppShell: React.FC = () => {
   const handleGlobalSearch = useCallback(
     (query: string) => {
       setGlobalSearch(query);
-      navigate('leaderboard');
+      navigate('search', { searchQuery: query });
     },
     [navigate]
   );
@@ -516,6 +576,8 @@ const AppShell: React.FC = () => {
             refreshingIntegration={refreshingIntegration}
             onRefreshDashboard={loadDashboard}
             onSelectGroup={(id) => navigate('group-detail', { groupId: id })}
+            onSelectUser={(uid) => navigate('user-detail', { userId: uid })}
+            onGlobalSearch={handleGlobalSearch}
             onNavigate={(r) => navigate(r)}
             onOpenConnect={openConnect}
           />
@@ -542,11 +604,53 @@ const AppShell: React.FC = () => {
           />
         )}
 
+        {(route === 'users' || route === 'members') && (
+          <MemberRankingsPage
+            initialSearch={globalSearch}
+            onSelectUser={(uid) => navigate('user-detail', { userId: uid })}
+          />
+        )}
+
+        {route === 'user-detail' && selectedUserId && (
+          <UserDetailPage
+            telegramUserId={selectedUserId}
+            onBack={() => navigate('users')}
+            onSelectGroup={(id) => navigate('group-detail', { groupId: id })}
+          />
+        )}
+
+        {route === 'search' && (
+          <SearchPage
+            initialQuery={globalSearch}
+            onSelectGroup={(id) => navigate('group-detail', { groupId: id })}
+            onSelectUser={(uid) => navigate('user-detail', { userId: uid })}
+          />
+        )}
+
+        {route === 'today' && (
+          <TodayActivityPage
+            onSelectGroup={(id) => navigate('group-detail', { groupId: id })}
+            onSelectUser={(uid) => navigate('user-detail', { userId: uid })}
+          />
+        )}
+
+        {route === 'global-stats' && <GlobalStatsPage />}
+
+        {route === 'ai-recaps' && (
+          <AiActivityRecapsPage
+            onSelectGroup={(id) => navigate('group-detail', { groupId: id })}
+            onSelectUser={(uid) => navigate('user-detail', { userId: uid })}
+          />
+        )}
+
+        {route === 'pro' && <ProFeaturesPage onNavigate={(r) => navigate(r)} />}
+
         {route === 'group-detail' && selectedGroupId !== null && (
           <GroupDetailPage
             groupId={selectedGroupId}
-            onBack={() => navigate('my-groups')}
+            onBack={() => navigate('groups')}
             onOpenAllFree={(id) => navigate('all-free', { groupId: id })}
+            onSelectUser={(uid) => navigate('user-detail', { userId: uid })}
           />
         )}
 
@@ -631,7 +735,6 @@ const AppShell: React.FC = () => {
 
         {route === 'bot-logs' && <BotLogsPage />}
 
-        {route === 'members' && <MemberRankingsPage />}
         {route === 'arena' && <ArenaDashboard />}
         {route === 'arena-missions' && <ArenaMissionsPage />}
         {route === 'arena-trophies' && <TrophyCasePage />}

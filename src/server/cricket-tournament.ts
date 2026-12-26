@@ -160,7 +160,7 @@ async function playCricketBall(params: {
           { text: '🔄 Refresh', callback_data: 'cricket:score' },
           { text: '🏆 Champions', callback_data: 'cricket:top' },
         ],
-        [{ text: '🏠 Home', callback_data: 'menu:open' }],
+        [{ text: '🏠 Home', callback_data: 'home:main' }],
       ],
     },
   });
@@ -212,7 +212,7 @@ export async function handleCricketCommand(params: {
               { text: '🏏 Start Match', callback_data: 'cricket:start' },
               { text: '🏆 Leaderboard', callback_data: 'cricket:top' },
             ],
-            [{ text: '🏠 Home', callback_data: 'menu:open' }],
+            [{ text: '🏠 Home', callback_data: 'home:main' }],
           ],
         },
       });

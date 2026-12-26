@@ -20,6 +20,7 @@ import {
   Square,
   Trash2,
   Users,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/api';
@@ -71,6 +72,38 @@ interface AutoPromoButton {
   url: string;
 }
 
+interface AutoPromoValidationResult {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  checkedAt: string;
+}
+
+interface ExecutedCampaignStat {
+  campaignId: string;
+  title: string;
+  sent: number;
+  failed: number;
+  skipped: number;
+  pending: number;
+}
+
+type AutoPromoHaltCode =
+  | 'none'
+  | 'no_campaigns'
+  | 'pending_approval'
+  | 'all_paused'
+  | 'all_rejected'
+  | 'future_scheduled'
+  | 'all_expired'
+  | 'campaign_not_found'
+  | 'emergency_stop'
+  | 'scheduler_disabled'
+  | 'bot_offline'
+  | 'cycle_in_flight'
+  | 'lock_busy'
+  | 'no_eligible_groups';
+
 interface AutoPromoCampaign {
   id: string;
   title: string;
@@ -79,13 +112,18 @@ interface AutoPromoCampaign {
   buttons: AutoPromoButton[];
   categoryFilter: string;
   targetGroupIds: number[];
-  status: 'draft' | 'pending_approval' | 'active' | 'paused' | 'expired';
+  status: 'draft' | 'pending_approval' | 'active' | 'paused' | 'rejected' | 'expired';
   approvedByOwner: boolean;
   approvedAt: string | null;
   approvedBy: string | null;
+  rejectedAt?: string | null;
+  rejectedBy?: string | null;
+  rejectionReason?: string | null;
   startAt: string | null;
   expiresAt: string | null;
-  source: 'manual' | 'ai_draft' | 'telegram';
+  source: 'manual' | 'ai_draft' | 'telegram' | 'legacy_setpromo';
+  legacySourceHash?: string | null;
+  validation?: AutoPromoValidationResult;
   createdBy: string;
   sentCount: number;
   failedCount: number;
@@ -115,6 +153,9 @@ interface AutoPromoConfig {
     failed: number;
     skipped: number;
     pending: number;
+    campaignIds?: string[];
+    executedCampaigns?: ExecutedCampaignStat[];
+    haltCode?: AutoPromoHaltCode;
     finishedAt: string;
     note?: string;
   } | null;
@@ -171,13 +212,19 @@ interface AutoPromoDiagnostics {
   eligibleCount: number;
   totalCampaigns: number;
   pendingApprovalCount: number;
+  pendingApprovalIds?: string[];
   futureScheduledCount: number;
   pausedCount: number;
+  pausedIds?: string[];
+  rejectedCount?: number;
   expiredCount: number;
   earliestFutureStartAt: string | null;
   hasLegacyPromoTemplate: boolean;
   legacyPromoPreview: string | null;
+  legacyMigratedCampaignId?: string | null;
+  haltCode?: AutoPromoHaltCode;
   haltReason: string | null;
+  actionableHint?: string | null;
 }
 
 interface AutoPromoStateResponse {
@@ -195,6 +242,7 @@ interface AutoPromoStateResponse {
     eligibleRightNowCampaigns?: number;
     futureScheduledCampaigns?: number;
     pendingApprovalCampaigns: number;
+    rejectedCampaigns?: number;
     totalConnectedGroups: number;
     eligibleGroups: number;
     optedOutGroups: number;
@@ -354,8 +402,9 @@ export const PromotionCenterPage: React.FC = () => {
   const [cSource, setCSource] = useState<'manual' | 'ai_draft'>('manual');
   const [cApproveAndActivate, setCApproveAndActivate] = useState(false);
 
-  // Preview Modal
+  // Preview & Approval/Rejection Modal
   const [previewCampaign, setPreviewCampaign] = useState<AutoPromoCampaign | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   // AI Draft Generator State
   const [aiTopic, setAiTopic] = useState('');
@@ -503,9 +552,9 @@ export const PromotionCenterPage: React.FC = () => {
     }
   };
 
-  const handleRunNow = async () => {
+  const handleRunNow = async (campaignId?: string) => {
     if (!user || !isOwner) return;
-    setBusyAction('runnow');
+    setBusyAction(campaignId ? `runnow:${campaignId}` : 'runnow');
     setError(null);
     setNotice(null);
     try {
@@ -516,14 +565,50 @@ export const PromotionCenterPage: React.FC = () => {
         failed: number;
         skipped: number;
         pending: number;
+        campaignIds?: string[];
         note: string;
-      }>('/api/auto-promo/run-now', { method: 'POST', token });
+        actionableHint?: string;
+      }>('/api/auto-promo/run-now', {
+        method: 'POST',
+        token,
+        body: campaignId ? { campaignId } : {},
+      });
+      const idText =
+        res.campaignIds && res.campaignIds.length > 0
+          ? `Campaign ID(s): ${res.campaignIds.join(', ')} · `
+          : '';
       setNotice(
-        `Cycle finished — Sent: ${res.sent}, Failed: ${res.failed}, Skipped: ${res.skipped}, Pending Retry: ${res.pending}. ${res.note}`
+        `${idText}Sent: ${res.sent}, Failed: ${res.failed}, Skipped: ${res.skipped}, Pending: ${res.pending}. ${res.note}`
       );
       await loadAll(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Manual cycle failed.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleProcessRetries = async () => {
+    if (!user || !isOwner) return;
+    setBusyAction('retries');
+    setError(null);
+    setNotice(null);
+    try {
+      const token = await getIdToken();
+      const res = await apiRequest<{
+        ok: boolean;
+        processed: number;
+        sent: number;
+        failed: number;
+        rescheduled: number;
+        skipped: number;
+      }>('/api/auto-promo/retries/process', { method: 'POST', token });
+      setNotice(
+        `Flood Retry Queue processed (${res.processed}) — Sent: ${res.sent}, Failed: ${res.failed}, Rescheduled: ${res.rescheduled}, Skipped: ${res.skipped}.`
+      );
+      await loadAll(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to process pending retries.');
     } finally {
       setBusyAction(null);
     }
@@ -649,7 +734,7 @@ export const PromotionCenterPage: React.FC = () => {
 
   const handleCampaignAction = async (
     id: string,
-    action: 'approve' | 'pause' | 'resume' | 'delete'
+    action: 'approve' | 'approve_paused' | 'pause' | 'resume' | 'delete'
   ) => {
     if (!user) return;
     setBusyAction(`${action}:${id}`);
@@ -658,15 +743,49 @@ export const PromotionCenterPage: React.FC = () => {
     try {
       const token = await getIdToken();
       const endpoint =
-        action === 'approve'
+        action === 'approve' || action === 'approve_paused'
           ? `/api/auto-promo/campaigns/${id}/approve`
           : `/api/auto-promo/campaigns/${id}/${action}`;
-      await apiRequest(endpoint, { method: 'POST', token, body: { activate: true } });
-      setNotice(`Campaign ${action} action completed.`);
+      await apiRequest(endpoint, {
+        method: 'POST',
+        token,
+        body: { activate: action !== 'approve_paused' },
+      });
+      setNotice(
+        action === 'approve'
+          ? `Campaign ${id} validated, approved & activated. Ready for /promonow or scheduled delivery.`
+          : action === 'approve_paused'
+            ? `Campaign ${id} validated & approved (kept paused until resumed).`
+            : `Campaign ${id} ${action} action completed.`
+      );
       setPreviewCampaign(null);
+      setRejectReason('');
       await loadAll(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : `Failed to ${action} campaign.`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRejectCampaign = async (id: string, reason: string) => {
+    if (!user || !isOwner) return;
+    setBusyAction(`reject:${id}`);
+    setError(null);
+    setNotice(null);
+    try {
+      const token = await getIdToken();
+      await apiRequest(`/api/auto-promo/campaigns/${id}/reject`, {
+        method: 'POST',
+        token,
+        body: { reason: reason.trim() },
+      });
+      setNotice(`Campaign ${id} rejected${reason.trim() ? `: ${reason.trim()}` : '.'}`);
+      setPreviewCampaign(null);
+      setRejectReason('');
+      await loadAll(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reject campaign.');
     } finally {
       setBusyAction(null);
     }
@@ -901,7 +1020,7 @@ export const PromotionCenterPage: React.FC = () => {
                 <button
                   type="button"
                   disabled={busyAction === 'runnow' || cfg.emergencyStop}
-                  onClick={handleRunNow}
+                  onClick={() => void handleRunNow()}
                   className="glass-btn-neon-blue inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold whitespace-nowrap disabled:opacity-50"
                 >
                   <Send className="h-3.5 w-3.5" />
@@ -1054,39 +1173,73 @@ export const PromotionCenterPage: React.FC = () => {
       {tab === 'campaigns' && autoState && (
         <div className="space-y-6">
           {(autoState.diagnostics?.haltReason ||
-            (cfg?.lastRunSummary?.sent === 0 && cfg.lastRunSummary?.note)) && (
-            <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-5 py-4 text-xs text-amber-100 sm:flex-row sm:items-center">
-              <div className="space-y-1">
-                <p className="font-bold text-amber-300 uppercase">
-                  Scheduler Diagnostic Status
-                </p>
-                <p className="text-zinc-200">
-                  {autoState.diagnostics?.haltReason || cfg?.lastRunSummary?.note}
-                </p>
-                {autoState.diagnostics && (
-                  <p className="font-mono text-[11px] text-zinc-400">
-                    Ready now: {autoState.diagnostics.eligibleCount} · Scheduled:{' '}
-                    {autoState.diagnostics.futureScheduledCount} · Pending Approval:{' '}
-                    {autoState.diagnostics.pendingApprovalCount} · Paused:{' '}
-                    {autoState.diagnostics.pausedCount} · Expired:{' '}
-                    {autoState.diagnostics.expiredCount}
-                  </p>
-                )}
-              </div>
-              {autoState.diagnostics?.hasLegacyPromoTemplate &&
-                autoState.campaigns.length === 0 &&
-                canManageCampaigns && (
-                  <button
-                    type="button"
-                    disabled={busyAction === 'import_legacy'}
-                    onClick={() => void handleImportLegacyPromo()}
-                    className="glass-btn-primary shrink-0 rounded-xl px-4 py-2 text-xs font-bold whitespace-nowrap disabled:opacity-50"
-                  >
-                    {busyAction === 'import_legacy'
-                      ? 'Importing...'
-                      : 'Import /setpromo as Pending Draft'}
-                  </button>
-                )}
+            cfg?.lastRunSummary) && (
+            <div className="space-y-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-5 py-4 text-xs text-amber-100">
+              {autoState.diagnostics?.haltReason && (
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                  <div className="space-y-1">
+                    <p className="font-bold text-amber-300 uppercase">
+                      {autoState.diagnostics.haltCode === 'no_campaigns'
+                        ? 'No Promotion Campaign Configured'
+                        : autoState.diagnostics.haltCode === 'pending_approval'
+                          ? 'Campaign Awaiting Admin Approval'
+                          : autoState.diagnostics.haltCode === 'all_paused'
+                            ? 'Approved Campaign Is Paused'
+                            : autoState.diagnostics.haltCode === 'all_rejected'
+                              ? 'Campaign Needs Revision After Rejection'
+                              : autoState.diagnostics.haltCode === 'future_scheduled'
+                                ? 'Campaign Scheduled for Future Window'
+                                : autoState.diagnostics.haltCode === 'all_expired'
+                                  ? 'All Campaigns Expired'
+                                  : 'Campaign Readiness Status'}
+                    </p>
+                    <p className="text-zinc-200">{autoState.diagnostics.haltReason}</p>
+                    {autoState.diagnostics.actionableHint && (
+                      <p className="text-amber-200">{autoState.diagnostics.actionableHint}</p>
+                    )}
+                    <p className="font-mono text-[11px] text-zinc-400">
+                      Ready now: {autoState.diagnostics.eligibleCount} · Pending Approval:{' '}
+                      {autoState.diagnostics.pendingApprovalCount} · Paused:{' '}
+                      {autoState.diagnostics.pausedCount} · Rejected:{' '}
+                      {autoState.diagnostics.rejectedCount ?? 0} · Scheduled:{' '}
+                      {autoState.diagnostics.futureScheduledCount} · Expired:{' '}
+                      {autoState.diagnostics.expiredCount}
+                    </p>
+                  </div>
+                  {autoState.diagnostics.hasLegacyPromoTemplate &&
+                    !autoState.diagnostics.legacyMigratedCampaignId &&
+                    canManageCampaigns && (
+                      <button
+                        type="button"
+                        disabled={busyAction === 'import_legacy'}
+                        onClick={() => void handleImportLegacyPromo()}
+                        className="glass-btn-primary shrink-0 rounded-xl px-4 py-2 text-xs font-bold whitespace-nowrap disabled:opacity-50"
+                      >
+                        {busyAction === 'import_legacy'
+                          ? 'Importing...'
+                          : 'Import /setpromo Template'}
+                      </button>
+                    )}
+                </div>
+              )}
+
+              {cfg?.lastRunSummary && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-400/20 pt-2.5 font-mono text-[11px] text-zinc-300">
+                  <span>
+                    Last Run ({formatInTz(cfg.lastRunSummary.finishedAt, activeTz)}):{' '}
+                    {cfg.lastRunSummary.campaignIds && cfg.lastRunSummary.campaignIds.length > 0
+                      ? `IDs [${cfg.lastRunSummary.campaignIds.join(', ')}] · `
+                      : ''}
+                    Sent <strong className="text-emerald-400">{cfg.lastRunSummary.sent}</strong> · Failed{' '}
+                    <strong className="text-rose-400">{cfg.lastRunSummary.failed}</strong> · Skipped{' '}
+                    <strong className="text-amber-300">{cfg.lastRunSummary.skipped}</strong> · Pending{' '}
+                    <strong className="text-sky-300">{cfg.lastRunSummary.pending}</strong>
+                  </span>
+                  {cfg.lastRunSummary.note && (
+                    <span className="text-zinc-400">{cfg.lastRunSummary.note}</span>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1096,24 +1249,36 @@ export const PromotionCenterPage: React.FC = () => {
             <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-bold text-white">
-                  Auto Promotion Campaigns &amp; Rotation
+                  Auto Promotion Campaigns &amp; Approval Queue
                 </h2>
                 <p className="mt-0.5 text-xs text-zinc-400">
-                  Approved active campaigns rotate automatically across eligible groups without repeating consecutive duplicates.
+                  Saved /setpromo templates auto-migrate for review. Only validated, Owner-approved active campaigns deliver via /promonow or scheduler.
                 </p>
               </div>
-              {!isOwner && (
-                <span className="font-mono text-[11px] text-amber-300 uppercase">
-                  {canManageCampaigns ? 'Admin Editor Enabled' : 'Read Only'}
-                </span>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {autoState.diagnostics?.hasLegacyPromoTemplate && canManageCampaigns && (
+                  <button
+                    type="button"
+                    disabled={busyAction === 'import_legacy'}
+                    onClick={() => void handleImportLegacyPromo()}
+                    className="glass-btn-secondary rounded-xl px-3 py-1.5 text-[11px] font-semibold whitespace-nowrap disabled:opacity-50"
+                  >
+                    {busyAction === 'import_legacy' ? 'Importing...' : 'Sync /setpromo'}
+                  </button>
+                )}
+                {!isOwner && (
+                  <span className="font-mono text-[11px] text-amber-300 uppercase">
+                    {canManageCampaigns ? 'Admin Editor Enabled' : 'Read Only'}
+                  </span>
+                )}
+              </div>
             </div>
 
             {autoState.campaigns.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-amber-400/25 p-8 text-center">
                 <p className="text-sm font-semibold text-white">No Auto Promotion campaigns yet</p>
                 <p className="mt-1 text-xs text-zinc-400">
-                  Create a template manually or generate one with Gemini AI on the right, then preview and approve it.
+                  Create a template manually, sync your saved /setpromo template, or generate a draft with AI on the right, then preview and approve it.
                 </p>
               </div>
             ) : (
@@ -1125,12 +1290,18 @@ export const PromotionCenterPage: React.FC = () => {
                       camp.startAt &&
                       Date.parse(camp.startAt) > Date.now()
                   );
+                  const isEligibleToRun =
+                    camp.status === 'active' && camp.approvedByOwner && !isFutureStart;
+                  const validationOk = camp.validation ? camp.validation.valid : true;
                   return (
                   <div key={camp.id} className="space-y-3 py-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
                           <h3 className="truncate text-sm font-bold text-white">{camp.title}</h3>
+                          <span className="rounded bg-black/50 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                            {camp.id}
+                          </span>
                           <span
                             className={`font-mono text-[11px] font-bold uppercase ${
                               isFutureStart
@@ -1139,23 +1310,47 @@ export const PromotionCenterPage: React.FC = () => {
                                   ? 'text-emerald-400'
                                   : camp.status === 'pending_approval'
                                     ? 'text-amber-300'
-                                    : camp.status === 'expired'
-                                      ? 'text-zinc-500'
-                                      : 'text-purple-300'
+                                    : camp.status === 'rejected'
+                                      ? 'text-rose-400'
+                                      : camp.status === 'expired'
+                                        ? 'text-zinc-500'
+                                        : 'text-purple-300'
                             }`}
                           >
                             {isFutureStart ? 'scheduled' : camp.status.replace('_', ' ')}
                           </span>
-                          <span className="font-mono text-[11px] text-zinc-400">
-                            {camp.approvedByOwner ? 'Owner Approved' : 'Needs Owner Approval'} · Cat:{' '}
-                            {camp.categoryFilter}
+                          <span className="font-mono text-[10px] text-zinc-400 uppercase">
+                            {camp.source === 'legacy_setpromo'
+                              ? 'Legacy /setpromo'
+                              : camp.source === 'ai_draft'
+                                ? 'AI Draft'
+                                : camp.source}
+                          </span>
+                          <span
+                            className={`font-mono text-[10px] font-semibold uppercase ${
+                              validationOk ? 'text-emerald-400' : 'text-rose-400'
+                            }`}
+                          >
+                            {validationOk ? 'Valid' : 'Validation Failed'}
                           </span>
                         </div>
                         <p className="line-clamp-2 font-mono text-xs text-zinc-300">{camp.text}</p>
+                        {camp.validation && !camp.validation.valid && (
+                          <p className="text-[11px] text-rose-300">
+                            Validation issue: {camp.validation.errors.join(' · ')}
+                          </p>
+                        )}
+                        {camp.status === 'rejected' && camp.rejectionReason && (
+                          <p className="text-[11px] text-rose-300">
+                            Rejected{camp.rejectedBy ? ` by ${camp.rejectedBy}` : ''}: {camp.rejectionReason}
+                          </p>
+                        )}
                         <p className="font-mono text-[11px] text-zinc-400 tabular-nums">
                           Sent: <strong className="text-emerald-400">{camp.sentCount}</strong> · Failed:{' '}
                           <strong className="text-rose-400">{camp.failedCount}</strong> · Skipped:{' '}
-                          {camp.skippedCount} · Buttons: {camp.buttons.length}
+                          <strong className="text-amber-300">{camp.skippedCount}</strong> · Pending:{' '}
+                          <strong className="text-sky-300">{camp.pendingCount}</strong> · Cat: {camp.categoryFilter}
+                          {camp.buttons.length > 0 ? ` · Buttons: ${camp.buttons.length}` : ''}
                           {camp.startAt ? ` · Starts ${formatInTz(camp.startAt, activeTz)}` : ''}
                           {camp.expiresAt ? ` · Expires ${formatInTz(camp.expiresAt, activeTz)}` : ''}
                         </p>
@@ -1164,23 +1359,53 @@ export const PromotionCenterPage: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setPreviewCampaign(camp)}
+                          onClick={() => {
+                            setRejectReason('');
+                            setPreviewCampaign(camp);
+                          }}
                           className="glass-btn-secondary inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap"
                         >
                           <Eye className="h-3.5 w-3.5 text-sky-300" />
-                          Preview
+                          Review
                         </button>
 
-                        {isOwner && !camp.approvedByOwner && camp.status !== 'expired' && (
+                        {isOwner && isEligibleToRun && !cfg?.emergencyStop && (
                           <button
                             type="button"
-                            disabled={busyAction === `approve:${camp.id}`}
-                            onClick={() => void handleCampaignAction(camp.id, 'approve')}
-                            className="glass-btn-primary inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap"
+                            disabled={busyAction === `runnow:${camp.id}`}
+                            onClick={() => void handleRunNow(camp.id)}
+                            className="glass-btn-neon-blue inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap disabled:opacity-50"
                           >
-                            <ShieldCheck className="h-3.5 w-3.5" />
-                            Approve &amp; Activate
+                            <Send className="h-3.5 w-3.5" />
+                            {busyAction === `runnow:${camp.id}` ? 'Sending...' : 'Run Now'}
                           </button>
+                        )}
+
+                        {isOwner && !camp.approvedByOwner && camp.status !== 'expired' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyAction === `approve:${camp.id}` || !validationOk}
+                              onClick={() => void handleCampaignAction(camp.id, 'approve')}
+                              className="glass-btn-primary inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap disabled:opacity-50"
+                            >
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                              Approve &amp; Activate
+                            </button>
+                            {camp.status !== 'rejected' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRejectReason('');
+                                  setPreviewCampaign(camp);
+                                }}
+                                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/20"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                Reject
+                              </button>
+                            )}
+                          </>
                         )}
 
                         {canManageCampaigns && (
@@ -1568,12 +1793,28 @@ export const PromotionCenterPage: React.FC = () => {
       {tab === 'history' && autoState && (
         <div className="grid gap-6 lg:grid-cols-2">
           <section className="glass-panel rounded-3xl p-6">
-            <h2 className="mb-1 font-display text-base font-bold text-white">
-              Delivery History ({autoState.history.length})
-            </h2>
-            <p className="mb-4 text-xs text-zinc-400">
-              Verified per-group delivery ledger: sent, failed, skipped, and Telegram 429 flood retry queue.
-            </p>
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="mb-1 font-display text-base font-bold text-white">
+                  Delivery History ({autoState.history.length})
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Verified per-group delivery ledger: sent, failed, skipped, Campaign ID, and Telegram 429 flood retry queue.
+                </p>
+              </div>
+              {isOwner && (analytics?.pendingRetries ?? 0) > 0 && (
+                <button
+                  type="button"
+                  disabled={busyAction === 'retries'}
+                  onClick={() => void handleProcessRetries()}
+                  className="glass-btn-secondary shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold text-sky-200 disabled:opacity-50"
+                >
+                  {busyAction === 'retries'
+                    ? 'Processing...'
+                    : `Process Due Retries (${analytics?.pendingRetries ?? 0})`}
+                </button>
+              )}
+            </div>
             {autoState.history.length === 0 ? (
               <p className="py-6 text-center text-xs text-zinc-400">
                 No Auto Promotion deliveries logged yet.
@@ -1601,8 +1842,11 @@ export const PromotionCenterPage: React.FC = () => {
                       </span>
                     </div>
                     <p className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                      {new Date(h.createdAt).toLocaleString()} · {h.triggerType} · Attempt #{h.attempt}
+                      ID: {h.campaignId} · {new Date(h.createdAt).toLocaleString()} · {h.triggerType} · Attempt #{h.attempt}
                       {h.telegramMessageId ? ` · Msg #${h.telegramMessageId}` : ''}
+                      {h.status === 'pending' && h.retryAfterAt
+                        ? ` · Retry after ${formatInTz(h.retryAfterAt, activeTz)}`
+                        : ''}
                     </p>
                     {h.errorMessage && (
                       <p className="text-[11px] text-zinc-300">{h.errorMessage}</p>
@@ -1795,22 +2039,59 @@ export const PromotionCenterPage: React.FC = () => {
         </section>
       )}
 
-      {/* PREVIEW & OWNER APPROVAL MODAL */}
+      {/* PREVIEW, VALIDATION & OWNER APPROVAL / REJECTION MODAL */}
       {previewCampaign && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
           <div className="glass-panel max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl p-6">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-bold text-white">
-                Campaign Preview — {previewCampaign.title}
-              </h3>
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <h3 className="font-display text-lg font-bold text-white">
+                  Campaign Review — {previewCampaign.title}
+                </h3>
+                <p className="font-mono text-[11px] text-sky-300">
+                  ID: {previewCampaign.id} · Status: {previewCampaign.status.replace('_', ' ').toUpperCase()} · Source: {previewCampaign.source}
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setPreviewCampaign(null)}
+                onClick={() => {
+                  setPreviewCampaign(null);
+                  setRejectReason('');
+                }}
                 className="text-sm font-bold text-zinc-400 hover:text-white"
               >
                 ✕
               </button>
             </div>
+
+            {previewCampaign.validation && (
+              <div
+                className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                  previewCampaign.validation.valid
+                    ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                    : 'border-rose-500/40 bg-rose-500/10 text-rose-200'
+                }`}
+              >
+                <p className="font-bold">
+                  {previewCampaign.validation.valid
+                    ? 'Validation Passed — Safe for Telegram Delivery'
+                    : 'Validation Failed — Fix Before Approving'}
+                </p>
+                {previewCampaign.validation.errors.length > 0 && (
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px]">
+                    {previewCampaign.validation.errors.map((err, i) => (
+                      <li key={i}>{err}</li>
+                    ))}
+                  </ul>
+                )}
+                {previewCampaign.validation.warnings.length > 0 && (
+                  <p className="mt-1 text-[11px] text-amber-200">
+                    Notes: {previewCampaign.validation.warnings.join(' · ')}
+                  </p>
+                )}
+              </div>
+            )}
+
             {previewCampaign.imageUrl && (
               <div className="overflow-hidden rounded-xl border border-amber-400/25 bg-black/40">
                 <img
@@ -1839,24 +2120,83 @@ export const PromotionCenterPage: React.FC = () => {
               Category: {previewCampaign.categoryFilter} · Targets:{' '}
               {previewCampaign.targetGroupIds.length === 0
                 ? 'All Eligible Matching Groups'
-                : `${previewCampaign.targetGroupIds.length} selected groups`}
+                : `${previewCampaign.targetGroupIds.length} selected groups`}{' '}
+              · Sent: {previewCampaign.sentCount} · Failed: {previewCampaign.failedCount} · Skipped: {previewCampaign.skippedCount} · Pending: {previewCampaign.pendingCount}
             </p>
-            <div className="flex items-center justify-end gap-2.5 pt-2">
+
+            {isOwner && !previewCampaign.approvedByOwner && previewCampaign.status !== 'expired' && (
+              <div className="space-y-2 rounded-xl border border-amber-400/20 bg-black/30 p-3">
+                <label className="block text-[11px] font-semibold text-zinc-300 uppercase">
+                  Rejection Reason (Optional — required only if rejecting)
+                </label>
+                <input
+                  type="text"
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  placeholder="e.g. Update CTA link or shorten promo copy"
+                  className="glass-input w-full rounded-lg px-3 py-1.5 text-xs"
+                />
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setPreviewCampaign(null)}
+                onClick={() => {
+                  setPreviewCampaign(null);
+                  setRejectReason('');
+                }}
                 className="glass-btn-secondary rounded-xl px-4 py-2 text-xs font-semibold"
               >
                 Close
               </button>
-              {isOwner && !previewCampaign.approvedByOwner && (
+              {isOwner && previewCampaign.approvedByOwner && previewCampaign.status === 'active' && !cfg?.emergencyStop && (
                 <button
                   type="button"
-                  onClick={() => void handleCampaignAction(previewCampaign.id, 'approve')}
-                  className="glass-btn-primary rounded-xl px-5 py-2 text-xs font-bold"
+                  disabled={busyAction === `runnow:${previewCampaign.id}`}
+                  onClick={() => {
+                    const id = previewCampaign.id;
+                    setPreviewCampaign(null);
+                    void handleRunNow(id);
+                  }}
+                  className="glass-btn-neon-blue rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50"
                 >
-                  Approve &amp; Activate
+                  Run /promonow Now
                 </button>
+              )}
+              {isOwner && !previewCampaign.approvedByOwner && previewCampaign.status !== 'expired' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busyAction === `reject:${previewCampaign.id}`}
+                    onClick={() => void handleRejectCampaign(previewCampaign.id, rejectReason)}
+                    className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2 text-xs font-bold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+                  >
+                    Reject
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      busyAction === `approve_paused:${previewCampaign.id}` ||
+                      previewCampaign.validation?.valid === false
+                    }
+                    onClick={() => void handleCampaignAction(previewCampaign.id, 'approve_paused')}
+                    className="glass-btn-secondary rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-50"
+                  >
+                    Approve (Paused)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={
+                      busyAction === `approve:${previewCampaign.id}` ||
+                      previewCampaign.validation?.valid === false
+                    }
+                    onClick={() => void handleCampaignAction(previewCampaign.id, 'approve')}
+                    className="glass-btn-primary rounded-xl px-5 py-2 text-xs font-bold disabled:opacity-50"
+                  >
+                    Approve &amp; Activate
+                  </button>
+                </>
               )}
             </div>
           </div>

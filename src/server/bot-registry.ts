@@ -1593,12 +1593,13 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   },
   {
     command: 'ownerinfo',
-    category: 'admin',
-    description: '[Admin] View owner configuration, bot identity & security',
-    access: 'admin',
-    showInUserMenu: false,
-    showInGroupMenu: false,
-    showInGroupAdminMenu: false,
+    category: 'basic',
+    description: 'View verified Bot Owner information & contact link',
+    usage: '/ownerinfo',
+    access: 'public',
+    showInUserMenu: true,
+    showInGroupMenu: true,
+    showInGroupAdminMenu: true,
     showInAdminMenu: true,
   },
   {
@@ -2310,6 +2311,14 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   { command: 'promogroups', category: 'admin', description: '[Owner] Inspect eligible, opted-out & permission-checked groups', usage: '/promogroups [verify]', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'promosettings', category: 'admin', description: '[Owner] Open Auto Promotion Pro inline control settings', usage: '/promosettings', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'promologs', category: 'admin', description: '[Owner] View recent real Auto Promotion delivery & retry logs', usage: '/promologs', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'promocampaigns', category: 'admin', description: '[Owner] List all Auto Promotion Pro campaigns with IDs, status & stats', usage: '/promocampaigns', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'promoinfo', category: 'admin', description: '[Owner] Inspect campaign details, validation & inline controls', usage: '/promoinfo <campaign_id>', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'promoapprove', category: 'admin', description: '[Owner] Validate, approve & activate a pending promotion campaign', usage: '/promoapprove <campaign_id>', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'promoreject', category: 'admin', description: '[Owner] Reject a pending promotion campaign with a reason', usage: '/promoreject <campaign_id> [reason]', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'promopause', category: 'admin', description: '[Owner] Pause an active Auto Promotion Pro campaign', usage: '/promopause <campaign_id>', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'promoresume', category: 'admin', description: '[Owner] Resume a paused approved Auto Promotion Pro campaign', usage: '/promoresume <campaign_id>', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'promoimport', category: 'admin', description: '[Owner] Import saved /setpromo template into Auto Promotion Pro', usage: '/promoimport', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'promoretries', category: 'admin', description: '[Owner] View or process queued Telegram 429 flood-limit retries', usage: '/promoretries [run]', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'promooptout', category: 'group', description: '[Group Admin] Opt this group out of automated promotions', usage: '/promooptout', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'promooptin', category: 'group', description: '[Group Admin] Re-enable automated promotions for this group', usage: '/promooptin', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
 
@@ -2608,7 +2617,7 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   { command: 'setscore', category: 'admin', description: '[Admin] Set group score transactionally', usage: '/setscore <group|pts> [pts]', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'resetscore', category: 'admin', description: '[Admin] Reset group score to 0.00 (with CONFIRM)', usage: '/resetscore <group> CONFIRM', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'editphoto', category: 'ai', description: 'AI Photo Editor for replied photo', usage: '/editphoto <instruction>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
-  { command: 'sticker', category: 'sticker', description: 'Photo-to-sticker maker or [Admin] sticker/animation studio', usage: '/sticker [round | add|anim|send|pack|remove|list]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'sticker', category: 'sticker', description: 'NSFW/Sticker guard toggle, photo-to-sticker maker, or [Admin] sticker studio', usage: '/sticker [on|off|status | round | add|anim|send|pack|remove|list]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
   { command: 'emoji', category: 'sticker', description: '[Admin] Open Premium Emoji & Sticker Control Studio', usage: '/emoji', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'emojistatus', category: 'sticker', description: '[Admin] Verify custom emoji API eligibility & fallback telemetry', usage: '/emojistatus', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'emojiset', category: 'sticker', description: '[Admin] Bind verified Telegram custom_emoji_id or emoji pack', usage: '/emojiset <slot|pack|mode> <id_or_pack> [fallback]', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
@@ -2623,6 +2632,7 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   { command: 'channelbroadcast', category: 'broadcast', description: '[Admin] Broadcast message to connected Telegram channels', usage: '/channelbroadcast <message>', access: 'broadcast_user', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'clonebot', category: 'bots', description: 'Connect or manage your @BotFather clone bot', usage: '/clonebot [token]', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'clonestatus', category: 'bots', description: 'Check connected clone bot runtime & health status', usage: '/clonestatus [bot_id]', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'deploy', category: 'bots', description: 'Deploy & host your own real clone bot securely via @BotFather token (DM only)', usage: '/deploy [bot_token]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
   { command: 'systemstatus', category: 'admin', description: '[Admin] View system uptime, DB latency & table counts', usage: '/systemstatus', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'apistatus', category: 'admin', description: '[Admin] Check live Telegram, SQL, Firebase, Gemini & VC APIs', usage: '/apistatus', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
 
@@ -2858,7 +2868,7 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   { command: 'whispersystemaudit', category: 'admin', description: '[Admin] Audit Whisper PostgreSQL, Firestore & Bot API', usage: '/whispersystemaudit', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'whisperhelp', category: 'basic', description: 'Guide for Whisper, Member & Forum Topic tools', usage: '/whisperhelp', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'whisperprivacy', category: 'settings', description: 'Configure private whisper read notifications', usage: '/whisperprivacy', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
-  { command: 'lang', category: 'settings', description: 'Select preferred bot interface language', usage: '/lang', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'lang', category: 'settings', description: 'Select English or Hindi (हिंदी) language for QuotLy Pro & Whisper', usage: '/lang [en|hi]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'membercount', category: 'group', description: 'Show real Telegram total vs bot-known members', usage: '/membercount', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'memberinfo', category: 'group', description: 'Inspect member profile, status & ranking points', usage: '/memberinfo [reply|@user|id]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'onlinecount', category: 'group', description: 'View active members in last 15m, 24h & 7d', usage: '/onlinecount', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
@@ -3105,11 +3115,11 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   { command: 'mysettings', category: 'basic', description: 'Manage your live notification & language preferences', usage: '/mysettings', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
   // Smart Help Center (3)
   { command: 'allcommands', category: 'basic', description: 'Browse paginated index of all live registered bot commands', usage: '/allcommands [page]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
-  { command: 'category', category: 'basic', description: 'Open the 10-Suite Anime Help Center or jump to a category', usage: '/category [name|1-10]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'category', category: 'basic', description: 'Open the 20-Category Help Center or jump to a category', usage: '/category [name|1-20]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
   { command: 'searchcommand', category: 'basic', description: 'Search registered commands by name, description or category', usage: '/searchcommand <keyword>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
   // Owner & Admin Control Panel (3)
   { command: 'adminpanel', category: 'admin', description: '[Admin] Open the live Owner & Admin Control Deck', usage: '/adminpanel', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
-  { command: 'commandstats', category: 'admin', description: '[Admin] View live command execution counts & top commands', usage: '/commandstats', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'commandstats', category: 'admin', description: 'View live command registry stats, counts & top executed commands (Owner/Public scoped)', usage: '/commandstats', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
   { command: 'featurestatus', category: 'admin', description: '[Admin] Run live health check across DB, Bot, AI & PNG Cards', usage: '/featurestatus', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
   // Live Wallet Ledger, Opt-In Rob History, Non-Graphic Anime Duels & Economy Admin (18)
   { command: 'mybalance', category: 'rewards', description: 'View your live database wallet profile, earnings, rank & level', usage: '/mybalance', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
@@ -3340,7 +3350,366 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   { command: 'cert', category: 'rewards', description: 'Alias for Achievement Certificate Studio', usage: '/cert', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
   { command: 'healthcenter', category: 'reports', description: 'Probe PostgreSQL, Firebase, Gemini & Voice status live', usage: '/healthcenter', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: true },
   { command: 'servicestatus', category: 'reports', description: 'Alias for live System Health Center diagnostics', usage: '/servicestatus', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: true },
+
+  // VIRAL GROWTH, SMART ONBOARDING, GROUP BATTLES & ENGAGEMENT COMMANDS (17)
+  { command: 'guide', category: 'basic', description: 'Open the step-by-step interactive Quick Guide', usage: '/guide [1-4]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'quickstart', category: 'basic', description: 'Launch the beginner Quick Start walkthrough', usage: '/quickstart', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'features', category: 'basic', description: 'Explore live enabled bot features, popular tools & beginner picks', usage: '/features [1-3]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'myprogress', category: 'rewards', description: 'View your daily challenge, weekly mission, streak & claimable rewards', usage: '/myprogress', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'levelinfo', category: 'rewards', description: 'Inspect your real XP level curve, progress bar & unlocked badges', usage: '/levelinfo', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'groupbattle', category: 'ranking', description: 'View live weekly Group vs Group Battle standings', usage: '/groupbattle', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'joinbattle', category: 'ranking', description: 'Enroll this verified group into the current weekly Group Battle', usage: '/joinbattle', access: 'group_admin', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'battlestats', category: 'ranking', description: 'View verified Group Battle stats & weekly score breakdown', usage: '/battlestats', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'battlehistory', category: 'ranking', description: 'View past weekly Group Battle champions & recorded history', usage: '/battlehistory', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'refer', category: 'rewards', description: 'Get your personal referral link & Add-to-Group deep link', usage: '/refer', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'refstats', category: 'rewards', description: 'View your verified user & group installation referral stats', usage: '/refstats', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'topreferrers', category: 'ranking', description: 'Leaderboard of top verified referrers & group promoters', usage: '/topreferrers', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'weeklywinners', category: 'ranking', description: 'Weekly Hall of Fame: Top Groups, Top Members & Top Streak Leaders', usage: '/weeklywinners', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'notifyoff', category: 'settings', description: 'Opt out of optional daily engagement alerts', usage: '/notifyoff', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'notifyon', category: 'settings', description: 'Re-enable optional daily engagement alerts', usage: '/notifyon', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'growthpanel', category: 'admin', description: '[Owner] Open Growth Engine control panel & live MAU/DAU/WAU analytics', usage: '/growthpanel', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'growthsettings', category: 'admin', description: '[Owner] Configure Growth Engine toggles, XP/coin rewards & anti-abuse limits', usage: '/growthsettings [key value]', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+
+  // ALEXA-STYLE BIO LINK PROTECTION, ANTI-FRAUD REFERRALS & GROUP PROMOTION (6)
+  { command: 'bioprotection', category: 'group', description: '[Group Admin] Open Alexa-style Bio Link Protection settings panel', usage: '/bioprotection [on|off]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'biostatus', category: 'group', description: '[Group Admin] View real Bio Link Protection status & privacy-honest counters', usage: '/biostatus', access: 'group_admin', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'biosettings', category: 'group', description: '[Group Admin] Configure bio violation action (Warn/Mute/Ban) & mute duration', usage: '/biosettings', access: 'group_admin', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'referralhelp', category: 'rewards', description: 'View verified referral rules & anti-fraud eligibility criteria', usage: '/referralhelp', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'promotionstatus', category: 'group', description: 'Check group promotion submission status (/done requests)', usage: '/promotionstatus [pending|all]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
+  { command: 'promotionrules', category: 'group', description: 'Read official group promotion verification & approval rules', usage: '/promotionrules', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // IRIS-STYLE COMMAND EXPANSION (54)
+  { command: 'offrules', category: 'group', description: '[Group Admin] Disable and clear custom group rules display', usage: '/offrules', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'steal', category: 'rewards', description: 'Attempt an opt-in coin heist against a group member (shield & cooldown guarded)', usage: '/steal @user', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'duelboard', category: 'ranking', description: 'View global top Anime Duelists leaderboard', usage: '/duelboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'duelshop', category: 'rewards', description: 'Buy Duel Charms, 24h Steal Shields & Luck Relics with coins', usage: '/duelshop', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'task', category: 'rewards', description: 'View and claim verified daily missions & task rewards', usage: '/task', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'chainboard', category: 'ranking', description: 'View top Word Chain players leaderboard', usage: '/chainboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'grid', category: 'basic', description: 'Start a 4x4 Word Grid hunt puzzle in chat', usage: '/grid', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'gridboard', category: 'ranking', description: 'View top Word Grid solvers leaderboard', usage: '/gridboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'carry', category: 'basic', description: 'Start a 2-letter Word Carry Chain game', usage: '/carry', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'carryboard', category: 'ranking', description: 'View top Word Carry Chain leaderboard', usage: '/carryboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'guessboard', category: 'ranking', description: 'View top Guess Word / Number leaderboard', usage: '/guessboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'trace', category: 'basic', description: 'Start a scrambled Word Trace puzzle with clues', usage: '/trace', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'traceboard', category: 'ranking', description: 'View top Word Trace puzzle leaderboard', usage: '/traceboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'tps', category: 'basic', description: 'Run a timed Typing Speed (WPM) mini-challenge', usage: '/tps', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'pair', category: 'basic', description: 'Randomly pair two group members & roll chemistry match', usage: '/pair [@u1 @u2]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'toss', category: 'rewards', description: 'Flip a fair coin with optional coin wager', usage: '/toss [heads|tails] [amount]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'realms', category: 'basic', description: 'Browse and pledge to an RPG Realm faction', usage: '/realms', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'realm', category: 'basic', description: 'Explore your pledged Realm for XP and coin spoils', usage: '/realm', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'solar', category: 'rewards', description: 'Claim daily Solar Zenith alignment blessing', usage: '/solar', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'lunar', category: 'rewards', description: 'Claim daily Lunar Eclipse alignment blessing', usage: '/lunar', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'court', category: 'basic', description: 'Open a group courtroom jury trial on a funny charge', usage: '/court @user <charge>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'courtboard', category: 'ranking', description: 'View Group Courtroom verdict leaderboard', usage: '/courtboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'sets', category: 'basic', description: 'Play interactive 3-tile Symbol Sets matching puzzle', usage: '/sets', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'setsboard', category: 'ranking', description: 'View Symbol Sets puzzle leaderboard', usage: '/setsboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'calco', category: 'basic', description: 'Play fast mental math Calco quiz with clickable answers', usage: '/calco', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'calcoboard', category: 'ranking', description: 'View Calco speed math leaderboard', usage: '/calcoboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'uno', category: 'basic', description: 'Play an interactive UNO Quick Arena card round', usage: '/uno', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'boost', category: 'rewards', description: 'View or activate a 2-hour Personal XP Booster', usage: '/boost [buy]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'slot', category: 'rewards', description: 'Spin the 3-reel Lucky Slot machine with coins', usage: '/slot [bet]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'cric', category: 'basic', description: 'Shortcut for interactive Cricket Match Tournament', usage: '/cric', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'quizboard', category: 'ranking', description: 'View live Quiz Arena winners leaderboard', usage: '/quizboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'triviaboard', category: 'ranking', description: 'View live Trivia Masters leaderboard', usage: '/triviaboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'drop', category: 'rewards', description: 'Drop a claimable Coin Gift chest in a group chat', usage: '/drop [amount]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'switch', category: 'settings', description: 'Cycle personal bot display mode (Balanced/Compact/Focus)', usage: '/switch', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'focus', category: 'basic', description: 'Start a timed Focus Session and earn XP on completion', usage: '/focus [minutes] [topic]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'panic', category: 'group', description: '[Group Admin] Emergency chat lockdown blocking all member messages', usage: '/panic', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'coffee', category: 'basic', description: 'Brew a virtual espresso or gift a coffee (25 Coins) to a friend', usage: '/coffee [@user]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'privacyon', category: 'settings', description: 'Enable Privacy Mode to opt out of /steal targeting', usage: '/privacyon', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'privacyoff', category: 'settings', description: 'Disable Privacy Mode and restore interactive targeting', usage: '/privacyoff', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'policy', category: 'basic', description: 'Read transparent bot data storage & bio inspection policy', usage: '/policy', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'terms', category: 'basic', description: 'Read bot fair-use & virtual economy terms of service', usage: '/terms', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'addmod', category: 'group', description: '[Group Admin] Grant or remove custom bot moderator rights in group', usage: '/addmod [@user|remove @user]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'tmod', category: 'group', description: '[Group Admin] Grant temporary timed bot moderator role (e.g. 1h, 1d)', usage: '/tmod @user <duration>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'mods', category: 'group', description: 'List group Telegram admins and custom bot moderators', usage: '/mods', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'modlist', category: 'group', description: 'Alias for /mods — view group admins and custom bot moderators', usage: '/modlist', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'bond', category: 'basic', description: 'Build and track friendship Bond Level with a group member', usage: '/bond @user', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'stick', category: 'sticker', description: 'Convert replied photo into a Telegram sticker', usage: '/stick (reply to photo)', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'q', category: 'sticker', description: 'QuotLy Pro card/sticker generator (multi-msg, colors, media, reply, png)', usage: '/q [2-5|color|#HEX|m|crop|text|r|i|rate]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'ly', category: 'basic', description: 'Short alias for /lyrics — live verified song lyrics search', usage: '/ly <song>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'lyrics', category: 'basic', description: 'Search and read verified song lyrics for any track or artist', usage: '/lyrics <song>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'gif', category: 'sticker', description: 'Send live animated reaction or community SFW GIFs in chat', usage: '/gif [reaction|query]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'clips', category: 'video', description: 'Browse and search public Video Center clips in PostgreSQL', usage: '/clips [topic]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'memes', category: 'basic', description: 'Fetch a fresh SFW community meme photo or GIF in chat', usage: '/memes [subreddit]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'song', category: 'basic', description: 'Music status notice (Music system intentionally disabled/removed)', usage: '/song', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'music', category: 'basic', description: 'Music system availability notice (Disabled by Bot Owner)', usage: '/music', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'owner', category: 'basic', description: 'View Bot Owner name, numeric ID, username & contact button', usage: '/owner', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
+  { command: 'competition', category: 'ranking', description: 'Open Weekly Group Battles, Hall of Fame & Competition Arena', usage: '/competition', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
+  { command: 'statistics', category: 'ranking', description: 'View real live PostgreSQL group & global platform statistics', usage: '/statistics', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
+  { command: 'keyboard', category: 'basic', description: 'Pin or refresh the 12-button Infinite Bottom Keyboard menu', usage: '/keyboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
+  { command: 'setlinks', category: 'admin', description: '[Owner] Configure official Updates Channel & Support Group URLs', usage: '/setlinks updates|support <https://t.me/...>', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+
+  // COMMUNITY PRO INTERACTIVE FEATURES (8)
+  { command: 'rain', category: 'rewards', description: 'Drop an escrowed Coin Rain in group chat for members to catch live', usage: '/rain <amount> [slots]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'mysterybox', category: 'rewards', description: 'Open Bronze (100), Silver (300) or Gold (750) Anime Mystery Boxes', usage: '/mysterybox [bronze|silver|gold]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'boxes', category: 'rewards', description: 'View Anime Mystery Box tiers, rewards & your unboxing stats', usage: '/boxes', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'bounty', category: 'rewards', description: 'Post an escrowed coin bounty for a group task or challenge', usage: '/bounty <coins> <task>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'bounties', category: 'rewards', description: 'List open group bounties and claim available tasks', usage: '/bounties', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'claimbounty', category: 'rewards', description: 'Submit a claim on an open group bounty by ID', usage: '/claimbounty <bounty_id>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'luckynumber', category: 'rewards', description: 'Pick a lucky number (1-10) for instant 5x coin jackpot & XP', usage: '/luckynumber [1-10]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'confess', category: 'group', description: 'Post a safe anonymous note/confession in group with live reactions', usage: '/confess <message>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // COMMAND DISCOVERY, INVENTORY, AUDIT & EXPORT INTERFACE (7)
+  { command: 'commandlist', category: 'basic', description: 'Browse paginated live registry commands with role-scoped visibility', usage: '/commandlist [page]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'commandsearch', category: 'basic', description: 'Search live registered commands by name, description or category', usage: '/commandsearch <keyword>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'activecommands', category: 'basic', description: 'Browse verified active working commands across permitted categories', usage: '/activecommands [page]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'commandcategories', category: 'basic', description: 'Browse all active 18 command categories and open commands by category', usage: '/commandcategories', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'brokencommands', category: 'admin', description: '[Owner] Inspect disabled, missing-dependency or broken command audit findings', usage: '/brokencommands [page]', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'exportcommands', category: 'admin', description: '[Owner] Export full verified command inventory matrix as CSV or TXT document', usage: '/exportcommands [csv|txt]', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'auditcommands', category: 'admin', description: '[Owner] Run live automated command, handler, DB, callback & formatter audit', usage: '/auditcommands', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+
+  // EXTRA ACTIVE COMMANDS EXPANSION (47)
+  // Profile & Ranking Live Shortcuts (4)
+  { command: 'myprofile', category: 'ranking', description: 'View your live member profile card, XP, wallet & group stats', usage: '/myprofile [reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'rankcard', category: 'ranking', description: 'View your formatted member ranking, level, XP & active groups summary', usage: '/rankcard [reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'leaderboardtoday', category: 'ranking', description: 'View today’s live UTC active group leaderboard rankings', usage: '/leaderboardtoday', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'topactive', category: 'ranking', description: 'View top active members over the last 7 days in this group or globally', usage: '/topactive', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Interactive Party & Social Games (9)
+  { command: 'roll', category: 'basic', description: 'Roll custom dice such as d6, d20 or 2d6 cleanly in chat', usage: '/roll [NdM|sides]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'spin', category: 'basic', description: 'Spin a random selector wheel across comma-separated options', usage: '/spin <opt1, opt2, ...>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'tod', category: 'basic', description: 'Short alias for /truthordare — play interactive Truth or Dare', usage: '/tod [truth|dare]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'truthordare', category: 'basic', description: 'Play interactive Truth or Dare with live Next Truth/Dare buttons', usage: '/truthordare [truth|dare]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wouldyourather', category: 'basic', description: 'Launch a live interactive Would You Rather poll with real-time votes', usage: '/wouldyourather', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wyr', category: 'basic', description: 'Short alias for /wouldyourather live group voting poll', usage: '/wyr', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'neverhaveiever', category: 'basic', description: 'Launch an interactive Never Have I Ever prompt with live chat voting', usage: '/neverhaveiever', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'nhie', category: 'basic', description: 'Short alias for /neverhaveiever interactive voting prompt', usage: '/nhie', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'compat', category: 'basic', description: 'Calculate compatibility percentage & chemistry verdict between two members', usage: '/compat <@user1> [@user2]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Live Anime Reaction GIFs (14)
+  { command: 'kiss', category: 'sticker', description: 'Send a live anime kiss reaction GIF to a member', usage: '/kiss [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'cuddle', category: 'sticker', description: 'Send a live anime cuddle reaction GIF to a member', usage: '/cuddle [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'dance', category: 'sticker', description: 'Send a live anime dance reaction GIF in chat', usage: '/dance [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'cry', category: 'sticker', description: 'Send a live anime cry reaction GIF in chat', usage: '/cry [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wink', category: 'sticker', description: 'Send a live anime wink reaction GIF to a member', usage: '/wink [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'bite', category: 'sticker', description: 'Send a playful anime bite reaction GIF to a member', usage: '/bite [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'poke', category: 'sticker', description: 'Send a playful anime poke reaction GIF to a member', usage: '/poke [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'highfive', category: 'sticker', description: 'Send a live anime high-five reaction GIF to a member', usage: '/highfive [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wave', category: 'sticker', description: 'Send a live anime wave greeting GIF in chat', usage: '/wave [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'blush', category: 'sticker', description: 'Send a live anime blush reaction GIF in chat', usage: '/blush [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'smug', category: 'sticker', description: 'Send a live anime smug reaction GIF in chat', usage: '/smug [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'baka', category: 'sticker', description: 'Send a playful anime BAKA reaction GIF at a member', usage: '/baka [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'huggif', category: 'sticker', description: 'Send a live anime hug reaction GIF to a member', usage: '/huggif [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'patgif', category: 'sticker', description: 'Send a live anime headpat reaction GIF to a member', usage: '/patgif [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Daily Knowledge, Quotes & Inspiration (6)
+  { command: 'funfact', category: 'basic', description: 'Fetch a live random verified fun fact card', usage: '/funfact', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'animequote', category: 'basic', description: 'Display an iconic anime quote card with character & series attribution', usage: '/animequote', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'motivate', category: 'rewards', description: 'Receive a daily motivational boost & streak encouragement card', usage: '/motivate', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'affirmation', category: 'rewards', description: 'Receive a calming daily positive affirmation card', usage: '/affirmation', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'pickup', category: 'basic', description: 'Short alias for /pickupline — playful witty pickup line generator', usage: '/pickup [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'pickupline', category: 'basic', description: 'Generate a playful witty pickup line for a tagged or replied member', usage: '/pickupline [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Real Utilities & Live Currency Converter (9)
+  { command: 'password', category: 'utility', description: 'Generate a cryptographically random password locally (8-64 chars)', usage: '/password [length]', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'uuid', category: 'utility', description: 'Generate a standard RFC 4122 random UUID v4 identifier', usage: '/uuid', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'currency', category: 'utility', description: 'Convert currencies using live real-time foreign exchange rates', usage: '/currency <amount> <FROM> <TO>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'morse', category: 'utility', description: 'Encode plain text into Morse code or decode Morse code back to text', usage: '/morse <encode|decode> <text>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'binary', category: 'utility', description: 'Convert UTF-8 text to 8-bit binary or decode binary back to text', usage: '/binary <encode|decode> <text>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'reverse', category: 'utility', description: 'Reverse any text string cleanly inside a copyable block', usage: '/reverse <text>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'mock', category: 'utility', description: 'Format text into alternating upper/lower mocking case', usage: '/mock <text>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'clap', category: 'utility', description: 'Add 👏 emphasis between every word in your phrase', usage: '/clap <text>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'countdown', category: 'utility', description: 'Calculate exact days, hours & minutes remaining until a target UTC date', usage: '/countdown <YYYY-MM-DD> [title]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // Community Entertainment Meters (5)
+  { command: 'iq', category: 'basic', description: 'Check daily deterministic IQ meter score for yourself or a tagged member', usage: '/iq [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'simp', category: 'basic', description: 'Check daily Simp meter percentage for a member', usage: '/simp [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'cute', category: 'basic', description: 'Check daily Cuteness meter percentage for a member', usage: '/cute [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'chad', category: 'basic', description: 'Check daily GigaChad meter percentage for a member', usage: '/chad [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'respect', category: 'basic', description: 'Post an interactive Press F to Pay Respects tribute counter', usage: '/respect [@user|topic]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // QUOTELY PRO COMMUNITY, SETTINGS & STICKER PACK MANAGEMENT (8)
+  { command: 'qrate', category: 'sticker', description: 'Save and vote on replied or saved QuotLy Pro quotes by ID', usage: '/qrate [quote_id] | /q rate', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'qrand', category: 'sticker', description: 'Display a random saved community quote card with interactive voting', usage: '/qrand', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'qtop', category: 'ranking', description: 'View top-rated community quote leaderboard sorted by votes', usage: '/qtop [page]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'qfind', category: 'sticker', description: 'Search saved quotes in PostgreSQL by keyword, author or Quote ID', usage: '/qfind <query|#id>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'qsettings', category: 'settings', description: '[Group Admin] Interactive QuotLy Pro color, media, privacy & language panel', usage: '/qsettings', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'qs', category: 'sticker', description: '[Group Admin/DM] Save replied quote or sticker into Telegram sticker pack', usage: '/qs [emoji] (reply)', access: 'group_admin', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'qd', category: 'sticker', description: '[Group Admin/DM] Delete replied sticker from bot-managed quote sticker pack', usage: '/qd (reply to sticker)', access: 'group_admin', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'qpos', category: 'sticker', description: '[Group Admin/DM] Move replied sticker to a specific pack position', usage: '/qpos <n> (reply to sticker)', access: 'group_admin', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+
+  // KRISH 2FA VAULT PRO — Encrypted TOTP Manager, QR Scanner & Trusted Shares (8)
+  { command: '2fa', category: 'utility', description: 'Open encrypted KRISH 2FA Authenticator Vault Hub (QR & Live OTP)', usage: '/2fa', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'add2fa', category: 'utility', description: '[Private DM] Save an encrypted TOTP secret key or otpauth:// URI', usage: '/add2fa <issuer> <secret> [account] | otpauth://...', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: '2faqr', category: 'utility', description: '[Private DM] Scan an uploaded or replied 2FA QR image into your encrypted vault', usage: '/2faqr (send or reply to QR photo)', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'otp', category: 'utility', description: '[Private DM] Generate live 6/8-digit TOTP verification codes anytime', usage: '/otp [key_id_or_service]', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: '2fakeys', category: 'utility', description: '[Private DM] List & search your owned and shared 2FA keys with live timers', usage: '/2fakeys [search]', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'share2fa', category: 'utility', description: '[Private DM] Share a 2FA key with a trusted user (otp_only or view_details)', usage: '/share2fa <key_id> <@user|tg_id> [otp_only|view_details]', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'revoke2fa', category: 'utility', description: '[Private DM] Revoke shared 2FA key access from a trusted user or all recipients', usage: '/revoke2fa <key_id> <@user|tg_id|all>', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: '2fadel', category: 'utility', description: '[Private DM] Permanently remove an owned 2FA key and revoke its shares', usage: '/2fadel <key_id_or_name> [confirm]', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // KRISH SECURITY PRO — Moderation Thresholds, Night Mode, Filters, ForceSub, Recurring & Kawaii Settings (23)
+  { command: 'secsettings', category: 'settings', description: '[Group Admin] Open Kawaii 10-module Security Pro settings dashboard', usage: '/secsettings', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'securitypro', category: 'settings', description: '[Group Admin] Open interactive KRISH SECURITY PRO admin panel', usage: '/securitypro', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'protectmenu', category: 'settings', description: '[Group Admin] Interactive protection, anti-flood, night mode & filter menu', usage: '/protectmenu', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'warnlimit', category: 'group', description: '[Group Admin] Configure automatic warning threshold and punishment action', usage: '/warnlimit <count> <mute|kick|ban|delete>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'useractivity', category: 'ranking', description: 'Inspect a member’s group messages, XP, warnings & ranking score', usage: '/useractivity [@user|id|reply]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'nightmode', category: 'group', description: '[Group Admin] Configure scheduled Night Mode locks (UTC/timezone & mode)', usage: '/nightmode <on|off|HH:MM HH:MM|tz Zone|full_lock|media_lock>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'banstickerset', category: 'group', description: '[Group Admin] Ban a Telegram sticker pack by set_name or replied sticker', usage: '/banstickerset [set_name] (or reply to sticker)', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'unbanstickerset', category: 'group', description: '[Group Admin] Remove a sticker pack from the group’s banned set list', usage: '/unbanstickerset <set_name>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'stickerfilter', category: 'group', description: '[Group Admin] View banned sticker sets and toggle sticker spam guard', usage: '/stickerfilter [on|off|limit <max> <sec>|action <del|warn|mute|kick>]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'banemojiset', category: 'group', description: '[Group Admin] Ban a custom emoji pack using set_name or replied custom emoji', usage: '/banemojiset [set_name] (or reply to custom emoji)', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'unbanemojiset', category: 'group', description: '[Group Admin] Unban a custom emoji set_name in this group', usage: '/unbanemojiset <set_name>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'emojiprotect', category: 'group', description: '[Group Admin] Configure premium/custom emoji protection limits & actions', usage: '/emojiprotect [blockall on|off | max <n> | action <delete|warn|mute|kick>]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'shortnamefilter', category: 'group', description: '[Group Admin] Require minimum display name length on join or message', usage: '/shortnamefilter <on|off|min <n>|action <delete|warn|mute|kick>>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'usernamefilter', category: 'group', description: '[Group Admin] Require a public Telegram @username for members', usage: '/usernamefilter <on|off|action <delete|warn|mute|kick>>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'photofilter', category: 'group', description: '[Group Admin] Require a visible profile photo via getUserProfilePhotos check', usage: '/photofilter <on|off|action <delete|warn|mute|kick>>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'fsub', category: 'group', description: '[Group Admin] Enable, disable, or inspect Force Subscribe requirements', usage: '/fsub [on|off|add ...|del ...|list]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'addfsub', category: 'group', description: '[Group Admin] Require subscription to a public or private channel', usage: '/addfsub <@channel|-100channel_id> [invite_link]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'delfsub', category: 'group', description: '[Group Admin] Remove a required Force Subscribe channel or clear all', usage: '/delfsub <@channel|-100channel_id|all>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'fsublist', category: 'group', description: 'List required Force Subscribe channels in the current group', usage: '/fsublist', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'recurring', category: 'group', description: '[Group Admin] List configured scheduled & every-N-messages notices', usage: '/recurring', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'addrecurring', category: 'group', description: '[Group Admin] Create a recurring message with timer/count, buttons, pin & delprev', usage: '/addrecurring <60m|20msgs> <text> [| Btn :: https://url] [--pin] [--delprev]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'delrecurring', category: 'group', description: '[Group Admin] Delete a recurring message rule by ID', usage: '/delrecurring <id>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'togglerecurring', category: 'group', description: '[Group Admin] Pause or resume a recurring message rule by ID', usage: '/togglerecurring <id>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // KRISH IRIS SUITE — REALM LIMITS, BONDS, STREAKS, TOOLS, GAMES & EVENTS (25)
+  { command: 'realmlimits', category: 'basic', description: 'View Mortal to Divine Realm daily Give, Steal, Tip, Duel & Slot limits', usage: '/realmlimits', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'clip', category: 'video', description: 'Find a public video clip in the Video Center', usage: '/clip [topic]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'kangpacks', category: 'sticker', description: 'Choose and manage your saved kang sticker packs in DM', usage: '/kangpacks', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'kangpack', category: 'sticker', description: 'Open sticker pack controls in DM', usage: '/kangpack', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'arcana', category: 'basic', description: 'Open your daily 22-card Major Arcana Tarot draw in DM', usage: '/arcana', access: 'public', showInUserMenu: true, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'curse', category: 'basic', description: 'Reply to another member to pass the group curse', usage: '/curse (reply)', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'shout', category: 'basic', description: 'Send private feedback or bug report to the developer', usage: '/shout <message>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'bonds', category: 'basic', description: 'Alias for /bond — manage roles, invites & relationships', usage: '/bonds [list|check|relations|dissolve]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'relation', category: 'basic', description: 'Alias for /bond — view and send relationship invites', usage: '/relation [@user role]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'relationship', category: 'basic', description: 'Alias for /bond — manage bonds and roles', usage: '/relationship [@user role]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'streaks', category: 'basic', description: 'Open your shared Bond Streaks dashboard', usage: '/streaks', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'scores', category: 'ranking', description: 'View your game records across all KRISH games', usage: '/scores', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'ww', category: 'basic', description: 'Play Werewolf (5–35 players, 43 roles, secret DM roles & day votes)', usage: '/ww [new|join|start|players|roles|role <name>|stats|achievements|end]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'wwboard', category: 'ranking', description: 'View Werewolf Group / World standings', usage: '/wwboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'chomp', category: 'basic', description: 'Play variable-board poison Chomp strategy game (20 Aura base win)', usage: '/chomp [stats]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'chompboard', category: 'ranking', description: 'View Chomp standings leaderboard', usage: '/chompboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'order', category: 'basic', description: 'Play 6x6 Order & Chaos (50–400 stake, 90s turn timer, 18% pool cut)', usage: '/order [50-400|stats]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'orderboard', category: 'ranking', description: 'View Order & Chaos standings leaderboard', usage: '/orderboard', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'trapword', category: 'basic', description: 'Secret-trap team clue game for 4–10 players', usage: '/trapword [join|start|guess <word>]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'keynes', category: 'basic', description: 'Sealed 0–100 Keynes beauty-contest pool for 2–20 players', usage: '/keynes <stake>|pick <0-100>|close', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'ghost', category: 'basic', description: 'Play Word Ghost (90s per turn, 50–400 Aura stake)', usage: '/ghost [stake|letter]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'pass', category: 'basic', description: 'Pass a color chit (RED/BLUE/GOLD/GREEN) in Sets passing game', usage: '/pass <COLOR>', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'magician', category: 'basic', description: 'Run a 30s 3-cup Magician event (+120 Aura)', usage: '/magician', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'hotpotato', category: 'basic', description: 'Start a live Hot Potato group event (5–12 pass fuse, 4m round)', usage: '/hotpotato', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'keynesevent', category: 'basic', description: 'Trigger a 600 Aura Keynes Group Drop event', usage: '/keynesevent', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // SECURITY GUARD, EDIT PROTECTION, USER TOOLS, COUPLE & TAG EXTENSIONS (16)
+  { command: 'nolinks', category: 'group', description: '[Group Admin] Block unauthorized links & auto-delete link edits', usage: '/nolinks [on|off|status]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'noswear', category: 'group', description: '[Group Admin] Block swear/abusive words & auto-delete swear edits', usage: '/noswear [on|off|status]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'nofont', category: 'group', description: '[Group Admin] Block decorative Unicode font spam & edits', usage: '/nofont [on|off|status]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'channelprotect', category: 'group', description: '[Channel Admin] Enable/disable channel protection from private DM', usage: '/channelprotect @channel <on|off|status>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'user_stats', category: 'ranking', description: 'View personal stats (ID, coins, XP, level, group messages & couple status)', usage: '/user_stats [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'pcouple', category: 'group', description: '[Group Admin] Propose a permanent group couple with Confirm button', usage: '/pcouple @user (or reply)', access: 'group_admin', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'breakup', category: 'group', description: 'End the current group couple (couple members, admin, or owner)', usage: '/breakup', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'mycouple', category: 'group', description: 'View the current active couple in this group', usage: '/mycouple', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'flirt', category: 'basic', description: 'Send a random cute or flirty line to a member', usage: '/flirt [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'call', category: 'group', description: 'Call all members (admin) or /call admin (anyone)', usage: '/call [admin] [text]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'call-admin', category: 'group', description: 'Call all group admins with bold message', usage: '/call-admin [text]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'call_admin', category: 'group', description: 'Call all group admins with bold message', usage: '/call_admin [text]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'utag', category: 'group', description: '[Group Admin] Mention all tracked active group members', usage: '/utag [text]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'aitag', category: 'group', description: '[Group Admin] Mention all active group members', usage: '/aitag [text]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'atag', category: 'group', description: 'Mention all group admins (available to everyone)', usage: '/atag [text]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'speed', category: 'group', description: '[Group Admin] Tag speed panel (turbo 1s, fast 2s, normal 3s, slow 5s)', usage: '/speed [turbo|fast|normal|slow|1-10|reset]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+
+  // ABUSE, APPROVAL ALIAS, HASHTAG & BOT PROMO BLOCK (4)
+  { command: 'noabuse', category: 'group', description: '[Group Admin] Enable/disable abuse & swear word detection', usage: '/noabuse [on|off|status]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'disapprove', category: 'group', description: '[Group Admin] Alias for /unapprove — remove trusted approval status', usage: '/disapprove [@user|ID|reply]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'nohashtag', category: 'group', description: '[Group Admin] Block all #hashtags with 8s auto-delete warning', usage: '/nohashtag [on|off|status]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'nobotpromo', category: 'group', description: '[Group Admin] Block @...bot, t.me/...bot & promo spam keywords', usage: '/nobotpromo [on|off|status]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+
+  // MESSAGE DELETE SYSTEM, BIOLINK GUARD & PHONE BLOCK (5)
+  { command: 'nophone', category: 'group', description: '[Group Admin] Block phone numbers in messages (all formats)', usage: '/nophone [on|off|status]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'noforward', category: 'group', description: '[Group Admin] Block forwarded messages from external chats', usage: '/noforward [on|off|status]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'longmode', category: 'group', description: '[Group Admin] Delete messages exceeding configurable char limit', usage: '/longmode [on|off|status] [limit]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'nomedia', category: 'group', description: '[Group Admin] Block specific media types (all/photos/videos/stickers/gifs/docs/voice)', usage: '/nomedia [all|photos|videos|stickers|gifs|docs|voice] [on|off]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'biolink', category: 'group', description: '[Group Admin] Auto-delete messages from users whose Telegram bio contains a link', usage: '/biolink [on|off|status]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'nsfw', category: 'group', description: '[Group Admin] Block only explicit NSFW/abusive stickers, photos, videos & GIFs (normal allowed)', usage: '/nsfw [on|off|status|action|stickers|photos|videos|gifs|scan]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'sg', category: 'group', description: 'Check real name & username change history (SangMata tracker)', usage: '/sg [@user|ID|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'sangmata', category: 'group', description: 'Name/username history tracker & [Admin] live change alerts', usage: '/sangmata [alerts on|off | @user|ID|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'namehistory', category: 'group', description: 'View recorded Telegram name & username changes for a member', usage: '/namehistory [@user|ID|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'autoreact', category: 'settings', description: '[Group Admin] Real Telegram auto-reactions on messages/media/commands', usage: '/autoreact [on|off|mode|emoji|cooldown|status]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'react', category: 'group', description: 'React to a replied message with an emoji or open Auto-React panel', usage: '/react <emoji> (reply) or /react', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'snipe', category: 'group', description: 'View recently deleted messages logged by bot moderation & auto-delete', usage: '/snipe [number | on|off | adminonly on|off]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'editsnipe', category: 'group', description: 'View recently edited messages with exact Before → After diff', usage: '/editsnipe [number]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'anime', category: 'utility', description: 'Live SFW anime search with poster, score, episodes & MyAnimeList link', usage: '/anime <title>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'manga', category: 'utility', description: 'Live SFW manga search with cover poster, chapters, score & AniList link', usage: '/manga <title>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'character', category: 'utility', description: 'Live SFW anime/manga character bio, portrait & favorites count', usage: '/character <name>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'github', category: 'utility', description: 'Live GitHub repository stats (stars, forks, issues, language & links)', usage: '/github <owner/repo or search>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'star', category: 'group', description: 'Reply to any message to nominate/star it for the Group Starboard', usage: '/star (reply)', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'starboard', category: 'group', description: 'View top starred group messages or [Admin] toggle/reset Starboard', usage: '/starboard [on|off|reset]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'counting', category: 'group', description: 'Group counting streak game & leaderboard ([Admin] on|off|reset|solo)', usage: '/counting [on|off|reset|solo on|off]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'vs', category: 'basic', description: 'Start an interactive head-to-head Versus Battle poll with live bars', usage: '/vs <Option A> vs <Option B>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'versus', category: 'basic', description: 'Alias for /vs — start a live 2-option head-to-head battle poll', usage: '/versus <Option A> vs <Option B>', access: 'public', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+
+  // ADVANCED, BASIC & EXPERT COMMANDS SUITE (14)
+  { command: 'delwarn', category: 'group', description: '[Group Admin] Delete the replied message and add a warn to the user', usage: '/delwarn [reason] (reply)', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'logdel', category: 'group', description: '[Group Admin] Delete the replied message and forward details to Log Channel', usage: '/logdel [reason] (reply)', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'me', category: 'basic', description: 'Send your info, group info, warns, rules & banned words in private chat', usage: '/me', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'send', category: 'group', description: '[Group Admin] Send an HTML post in the group through the Bot', usage: '/send <HTML message>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'intervention', category: 'group', description: '[Group Admin] Request Official Bot Support intervention for this group', usage: '/intervention [reason]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'infopvt', category: 'group', description: '[Group Admin] Like /info, sends user details privately to your DM', usage: '/infopvt [@user|ID|reply]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'geturl', category: 'utility', description: 'Reply to a message to receive its direct Telegram link', usage: '/geturl (reply)', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'inactives', category: 'group', description: '[Group Admin] List inactive members in DM with Kick/Mute options', usage: '/inactives [days]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'editpin', category: 'group', description: '[Group Admin] Edit the current pinned message (if sent by the Bot)', usage: '/editpin <new message>', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'delpin', category: 'group', description: '[Group Admin] Remove the current pinned message', usage: '/delpin', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'repin', category: 'group', description: '[Group Admin] Unpin and re-pin the current pinned message with notification', usage: '/repin', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'pinned', category: 'group', description: 'Refer directly to the current pinned message with link', usage: '/pinned', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'graphic', category: 'reports', description: '[Group Admin] Send a 14-day visual PNG trend graph of group members', usage: '/graphic', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'trend', category: 'reports', description: '[Group Admin] Send detailed group growth & activity statistics', usage: '/trend', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
 ] as const;
+
+export const UNAVAILABLE_API_COMMANDS: ReadonlySet<string> = new Set([
+  'song',
+  'music',
+]);
+
+export interface AuditedCommandRecord {
+  command: string;
+  description: string;
+  requiredPermission: 'Public' | 'Group Admin / Mod' | 'Platform Admin / Owner';
+  chatType: 'Private & Group' | 'Group Only' | 'Private Only';
+  dbDependency: string;
+  implementationStatus: 'working' | 'repaired' | 'new' | 'unavailable_missing_api';
+}
+
+const REPAIRED_COMMANDS_SET = new Set([
+  'unwarn',
+  'dban',
+  'dwarn',
+  'ban',
+  'kick',
+  'mute',
+  'unmute',
+  'warn',
+  'lock',
+  'unlock',
+  'promote',
+  'done',
+  'start',
+]);
+
+export function getAuditedCommandRegistryReport(): AuditedCommandRecord[] {
+  return BOT_COMMAND_REGISTRY.map((spec) => ({
+    command: spec.command,
+    description: spec.description,
+    requiredPermission:
+      spec.access === 'admin'
+        ? 'Platform Admin / Owner'
+        : spec.access === 'group_admin'
+          ? 'Group Admin / Mod'
+          : 'Public',
+    chatType:
+      spec.showInGroupMenu && !spec.showInUserMenu
+        ? 'Group Only'
+        : !spec.showInGroupMenu && spec.showInUserMenu
+          ? 'Private Only'
+          : 'Private & Group',
+    dbDependency: 'PostgreSQL (Drizzle ORM)',
+    implementationStatus: UNAVAILABLE_API_COMMANDS.has(spec.command)
+      ? 'unavailable_missing_api'
+      : REPAIRED_COMMANDS_SET.has(spec.command)
+        ? 'repaired'
+        : 'working',
+  }));
+}
 
 export const ALL_BOT_COMMAND_NAMES: ReadonlySet<string> = new Set(
   BOT_COMMAND_REGISTRY.map((c) => c.command)
@@ -3352,7 +3721,11 @@ export const ADMIN_COMMAND_NAMES: ReadonlySet<string> = new Set(
 
 const OWNER_COMMAND_SET = new Set([
   'ownerpanel',
+  'growthpanel',
+  'growthsettings',
+  'owner',
   'ownerinfo',
+  'setlinks',
   'ownerstats',
   'botstats',
   'broadcastowner',
@@ -3377,6 +3750,14 @@ const OWNER_COMMAND_SET = new Set([
   'promogroups',
   'promosettings',
   'promologs',
+  'promocampaigns',
+  'promoinfo',
+  'promoapprove',
+  'promoreject',
+  'promopause',
+  'promoresume',
+  'promoimport',
+  'promoretries',
   'campaign',
   'campaignlist',
   'campaignpause',
@@ -3593,6 +3974,22 @@ const PRIORITY_MENU_COMMANDS: ReadonlySet<string> = new Set([
   'link',
   'linkstats',
   'linkqr',
+  'q',
+  'qrand',
+  'qtop',
+  'qfind',
+  'qsettings',
+  'qs',
+  'lang',
+  '2fa',
+  'add2fa',
+  '2faqr',
+  'otp',
+  '2fakeys',
+  'secsettings',
+  'nightmode',
+  'fsub',
+  'recurring',
 ]);
 
 export function getTelegramMenuCommandsForScope(

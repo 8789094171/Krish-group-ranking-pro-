@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
   GitCompare,
   Minus,
   Search,
@@ -9,8 +13,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { BOT_ADD_TO_GROUP_URL } from '../components/Layout';
 import { apiRequest } from '../lib/api';
-import type { GroupCompareItem, LeaderboardResponse } from '../types/api';
+import type { GroupCompareItem, LiveGroupsResponse } from '../types/api';
 
 interface LeaderboardPageProps {
   initialTier?: 'all' | 'top3' | 'top10' | 'top20' | 'top50' | 'top100';
@@ -19,26 +24,25 @@ interface LeaderboardPageProps {
   onOpenConnect: () => void;
 }
 
-const PERIOD_OPTIONS: Array<{ value: 'all_time' | 'daily' | 'weekly' | 'monthly'; label: string }> = [
+const PERIOD_OPTIONS: Array<{
+  value: 'all_time' | 'daily' | 'weekly' | 'monthly';
+  label: string;
+}> = [
   { value: 'all_time', label: 'All-Time' },
   { value: 'daily', label: 'Daily' },
   { value: 'weekly', label: 'Weekly' },
   { value: 'monthly', label: 'Monthly' },
 ];
 
-const TIER_OPTIONS: Array<{ value: 'all' | 'top10' | 'top20' | 'top50' | 'top100'; label: string }> = [
-  { value: 'all', label: 'All Groups' },
-  { value: 'top10', label: 'Top 10' },
-  { value: 'top20', label: 'Top 20' },
-  { value: 'top50', label: 'Top 50' },
-  { value: 'top100', label: 'Top 100' },
-];
-
-const SORT_OPTIONS: Array<{ value: 'score' | 'growth' | 'activity' | 'rising'; label: string }> = [
-  { value: 'score', label: 'Group Score' },
-  { value: 'growth', label: 'Member Growth' },
-  { value: 'activity', label: 'Activity Ranking' },
-  { value: 'rising', label: 'Rising Groups' },
+const SORT_OPTIONS: Array<{
+  value: 'score' | 'today' | 'week' | 'members' | 'growth';
+  label: string;
+}> = [
+  { value: 'score', label: 'Activity Score' },
+  { value: 'week', label: 'Messages This Week' },
+  { value: 'today', label: 'Messages Today' },
+  { value: 'members', label: 'Member Count' },
+  { value: 'growth', label: 'Net Member Growth' },
 ];
 
 export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
@@ -51,10 +55,12 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
   const [tier, setTier] = useState<'all' | 'top3' | 'top10' | 'top20' | 'top50' | 'top100'>(
     initialTier
   );
-  const [sort, setSort] = useState<'score' | 'growth' | 'activity' | 'rising'>('score');
+  const [sort, setSort] = useState<'score' | 'today' | 'week' | 'members' | 'growth'>('score');
   const [country, setCountry] = useState('');
   const [search, setSearch] = useState(initialSearch);
-  const [data, setData] = useState<LeaderboardResponse | null>(null);
+  const [page, setPage] = useState(1);
+
+  const [data, setData] = useState<LiveGroupsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,11 +71,16 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
 
   useEffect(() => {
     setTier(initialTier);
+    setPage(1);
   }, [initialTier]);
 
   useEffect(() => {
     setSearch(initialSearch);
+    setPage(1);
   }, [initialSearch]);
+
+  const resolvedPageSize =
+    tier === 'top3' ? 3 : tier === 'top10' ? 10 : tier === 'top20' ? 20 : 15;
 
   const loadLeaderboard = useCallback(async () => {
     setLoading(true);
@@ -77,20 +88,21 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
     try {
       const params = new URLSearchParams({
         period,
-        tier,
         sort,
+        page: String(page),
+        pageSize: String(resolvedPageSize),
       });
       if (country) params.set('country', country);
       if (search.trim()) params.set('search', search.trim());
 
-      const res = await apiRequest<LeaderboardResponse>(`/api/leaderboard?${params.toString()}`);
+      const res = await apiRequest<LiveGroupsResponse>(`/api/live/groups?${params.toString()}`);
       setData(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load leaderboard.');
+      setError(err instanceof Error ? err.message : 'Unable to load group leaderboard.');
     } finally {
       setLoading(false);
     }
-  }, [period, tier, sort, country, search]);
+  }, [period, sort, country, search, page, resolvedPageSize]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -127,14 +139,16 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-bold tracking-wider text-red-600 uppercase">
-            Verified Ranking Engine
+          <p className="font-mono text-xs font-bold tracking-wider text-amber-300 uppercase">
+            ୨୧ KRISH GROUP ୨୧ · Verified Group Leaderboard
           </p>
-          <h1 className="font-display text-2xl font-bold text-neutral-900">
-            Global Telegram Leaderboard
+          <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
+            Telegram Groups Leaderboard
           </h1>
-          <p className="text-xs text-neutral-500">
-            {data ? `${data.totalCount} verified groups · Period: ${data.periodKey}` : 'Loading rankings…'}
+          <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
+            {data
+              ? `${data.totalCount.toLocaleString()} active verified groups · Period: ${data.periodKey}`
+              : 'Loading verified Telegram group standings…'}
           </p>
         </div>
 
@@ -144,7 +158,7 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
               type="button"
               onClick={runCompare}
               disabled={comparing}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+              className="glass-btn-neon-blue inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold"
             >
               <GitCompare className="h-3.5 w-3.5" />
               {comparing ? 'Comparing…' : `Compare (${compareIds.length})`}
@@ -153,27 +167,39 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
           <button
             type="button"
             onClick={onOpenConnect}
-            className="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700"
+            className="glass-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
           >
-            + Add Bot to Group
+            Connect Group ID
           </button>
+          <a
+            href={BOT_ADD_TO_GROUP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="glass-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            ADD KRISH TO YOUR GROUP
+          </a>
         </div>
       </div>
 
-      {/* Filters Bar */}
-      <div className="space-y-3 rounded-xl border border-neutral-200 bg-white p-4">
+      {/* Filters & Search */}
+      <div className="glass-panel space-y-3 rounded-2xl p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Period Tabs */}
-          <div className="flex flex-wrap gap-1 rounded-lg bg-neutral-100 p-1">
+          <div className="flex flex-wrap gap-1 rounded-xl border border-sky-400/20 bg-[#081024] p-1">
             {PERIOD_OPTIONS.map((p) => (
               <button
                 key={p.value}
                 type="button"
-                onClick={() => setPeriod(p.value)}
-                className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                onClick={() => {
+                  setPeriod(p.value);
+                  setPage(1);
+                }}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                   period === p.value
-                    ? 'bg-red-600 text-white shadow-xs'
-                    : 'text-neutral-600 hover:text-neutral-900'
+                    ? 'bg-sky-500/25 text-amber-300'
+                    : 'text-slate-400 hover:text-white'
                 }`}
               >
                 {p.label}
@@ -181,17 +207,27 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
             ))}
           </div>
 
-          {/* Tier Tabs */}
-          <div className="flex flex-wrap gap-1">
-            {TIER_OPTIONS.map((t) => (
+          {/* View Cap */}
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { value: 'all', label: 'Paginated (15/pg)' },
+                { value: 'top10', label: 'Top 10' },
+                { value: 'top20', label: 'Top 20' },
+                { value: 'top50', label: 'Top 50' },
+              ] as const
+            ).map((t) => (
               <button
                 key={t.value}
                 type="button"
-                onClick={() => setTier(t.value)}
+                onClick={() => {
+                  setTier(t.value);
+                  setPage(1);
+                }}
                 className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   tier === t.value
-                    ? 'border-red-600 bg-red-50 text-red-700'
-                    : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
+                    ? 'border-amber-400/60 bg-amber-400/15 text-amber-300'
+                    : 'border-sky-400/20 bg-[#091228] text-slate-400 hover:text-white'
                 }`}
               >
                 {t.label}
@@ -203,20 +239,26 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
         {/* Search + Country + Sort */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
           <div className="relative md:col-span-2">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by group title, @username, chat ID, or category…"
-              className="w-full rounded-lg border border-neutral-300 bg-white py-2 pr-3 pl-9 text-xs text-neutral-900 focus:border-red-600 focus:outline-none"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search by group name, @username, or Telegram chat ID…"
+              className="glass-input w-full rounded-xl py-2.5 pr-3 pl-10 text-xs"
             />
           </div>
 
           <select
             value={country}
-            onChange={(e) => setCountry(e.target.value)}
-            className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-medium text-neutral-800 focus:border-red-600 focus:outline-none"
+            onChange={(e) => {
+              setCountry(e.target.value);
+              setPage(1);
+            }}
+            className="glass-input rounded-xl px-3 py-2.5 text-xs font-medium"
           >
             <option value="">All Countries</option>
             {(data?.availableCountries || []).map((cc) => (
@@ -228,8 +270,11 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
 
           <select
             value={sort}
-            onChange={(e) => setSort(e.target.value as 'score' | 'growth' | 'activity' | 'rising')}
-            className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-xs font-medium text-neutral-800 focus:border-red-600 focus:outline-none"
+            onChange={(e) => {
+              setSort(e.target.value as 'score' | 'today' | 'week' | 'members' | 'growth');
+              setPage(1);
+            }}
+            className="glass-input rounded-xl px-3 py-2.5 text-xs font-medium"
           >
             {SORT_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -242,18 +287,18 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
 
       {/* Group Comparison Panel */}
       {compareData && compareData.length >= 2 && (
-        <div className="rounded-xl border border-red-200 bg-white p-5">
+        <div className="glass-panel rounded-2xl border border-amber-400/35 p-5">
           <div className="mb-4 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <GitCompare className="h-4.5 w-4.5 text-red-600" />
-              <h2 className="font-display text-base font-bold text-neutral-900">
+              <GitCompare className="h-4.5 w-4.5 text-amber-400" />
+              <h2 className="font-display text-base font-bold text-white">
                 Side-by-Side Group Comparison
               </h2>
             </div>
             <button
               type="button"
               onClick={() => setCompareData(null)}
-              className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700"
+              className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -261,69 +306,61 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-neutral-200 text-neutral-500">
+                <tr className="border-b border-sky-400/20 text-slate-400">
                   <th className="py-2 pr-4 font-semibold">Metric</th>
                   {compareData.map((g) => (
-                    <th key={g.id} className="px-3 py-2 font-bold text-neutral-900">
+                    <th key={g.id} className="px-3 py-2 font-bold text-white">
                       {g.title}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-neutral-100 tabular-nums">
+              <tbody className="divide-y divide-white/[0.06] tabular-nums">
                 <tr>
-                  <td className="py-2 pr-4 font-medium text-neutral-500">Global Rank</td>
+                  <td className="py-2 pr-4 font-medium text-slate-400">Global Rank</td>
                   {compareData.map((g) => (
-                    <td key={g.id} className="px-3 py-2 font-bold text-red-700">
+                    <td key={g.id} className="px-3 py-2 font-bold text-amber-300">
                       {g.allTimeRank ? `#${g.allTimeRank}` : '—'}
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-2 pr-4 font-medium text-neutral-500">All-Time Score</td>
+                  <td className="py-2 pr-4 font-medium text-slate-400">All-Time Score</td>
                   {compareData.map((g) => (
-                    <td key={g.id} className="px-3 py-2 font-semibold text-neutral-900">
+                    <td key={g.id} className="px-3 py-2 font-semibold text-white">
                       {g.allTimeScore.toFixed(2)} pts
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-2 pr-4 font-medium text-neutral-500">Verified Members</td>
+                  <td className="py-2 pr-4 font-medium text-slate-400">Member Count</td>
                   {compareData.map((g) => (
-                    <td key={g.id} className="px-3 py-2">
+                    <td key={g.id} className="px-3 py-2 text-slate-200">
                       {g.memberCount.toLocaleString()}
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-2 pr-4 font-medium text-neutral-500">XP & Level</td>
+                  <td className="py-2 pr-4 font-medium text-slate-400">XP &amp; Level</td>
                   {compareData.map((g) => (
-                    <td key={g.id} className="px-3 py-2">
+                    <td key={g.id} className="px-3 py-2 text-sky-300">
                       Lv.{g.level} ({g.xp.toLocaleString()} XP)
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-2 pr-4 font-medium text-neutral-500">Verified Events</td>
+                  <td className="py-2 pr-4 font-medium text-slate-400">Verified Events</td>
                   {compareData.map((g) => (
-                    <td key={g.id} className="px-3 py-2">
+                    <td key={g.id} className="px-3 py-2 text-slate-200">
                       {g.totalVerifiedEvents.toLocaleString()}
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="py-2 pr-4 font-medium text-neutral-500">Net Member Growth</td>
+                  <td className="py-2 pr-4 font-medium text-slate-400">Net Member Growth</td>
                   {compareData.map((g) => (
-                    <td key={g.id} className="px-3 py-2">
+                    <td key={g.id} className="px-3 py-2 text-emerald-300">
                       {g.netGrowth >= 0 ? `+${g.netGrowth}` : g.netGrowth}
-                    </td>
-                  ))}
-                </tr>
-                <tr>
-                  <td className="py-2 pr-4 font-medium text-neutral-500">Achievement Badges</td>
-                  {compareData.map((g) => (
-                    <td key={g.id} className="px-3 py-2">
-                      {g.badgeCount} unlocked
                     </td>
                   ))}
                 </tr>
@@ -334,48 +371,50 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
       )}
 
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+        <div className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
           {error}
         </div>
       )}
 
       {/* Leaderboard Table */}
-      <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+      <div className="glass-panel overflow-hidden rounded-2xl">
         {loading && !data ? (
-          <div className="p-8 text-center text-xs text-neutral-500">Loading verified leaderboard…</div>
+          <div className="p-10 text-center text-xs text-slate-400">
+            Loading verified group leaderboard…
+          </div>
         ) : !data || data.entries.length === 0 ? (
           <div className="p-10 text-center">
-            <Users className="mx-auto h-8 w-8 text-neutral-300" />
-            <p className="mt-3 text-sm font-semibold text-neutral-900">
-              No verified groups match these filters
+            <Users className="mx-auto h-9 w-9 text-slate-500" />
+            <p className="mt-3 text-sm font-semibold text-white">
+              No Telegram groups match your search or filters
             </p>
-            <p className="mt-1 text-xs text-neutral-500">
-              Switch period/filters or connect a verified Telegram group directly.
+            <p className="mt-1 text-xs text-slate-400">
+              Clear your search filter or add @cchatfightbot to your group.
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-neutral-200 bg-neutral-50 text-[11px] font-semibold text-neutral-500 uppercase">
+                <tr className="border-b border-sky-400/20 bg-[#081024] text-[11px] font-semibold text-slate-400 uppercase">
                   <th className="w-10 px-4 py-3">Cmp</th>
                   <th className="px-4 py-3">Rank</th>
-                  <th className="px-4 py-3">Verified Group</th>
-                  <th className="px-4 py-3 text-right">Score</th>
-                  <th className="px-4 py-3 text-right">Members</th>
-                  <th className="px-4 py-3 text-right">Net Growth</th>
-                  <th className="px-4 py-3 text-right">Activity</th>
-                  <th className="px-4 py-3 text-right">XP / Level</th>
+                  <th className="px-4 py-3">Group Name</th>
+                  <th className="px-4 py-3 text-right">Member Count</th>
+                  <th className="px-4 py-3 text-right">Messages This Week</th>
+                  <th className="px-4 py-3 text-right">Messages Today</th>
+                  <th className="px-4 py-3 text-right">Activity Score</th>
+                  <th className="px-4 py-3 text-right">Group Details</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-neutral-100">
+              <tbody className="divide-y divide-white/[0.06] tabular-nums">
                 {data.entries.map((entry) => {
                   const delta = entry.rankDelta ?? 0;
                   const checked = compareIds.includes(entry.id);
                   return (
                     <tr
                       key={entry.id}
-                      className="transition-colors hover:bg-red-50/30"
+                      className="transition-colors hover:bg-sky-500/[0.06]"
                     >
                       <td className="px-4 py-3.5">
                         <input
@@ -383,27 +422,27 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                           checked={checked}
                           onChange={() => toggleCompare(entry.id)}
                           aria-label={`Select ${entry.title} to compare`}
-                          className="h-3.5 w-3.5 rounded border-neutral-300 accent-red-600"
+                          className="h-3.5 w-3.5 rounded border-sky-400/40 accent-amber-400"
                         />
                       </td>
-                      <td className="px-4 py-3.5 font-mono font-bold tabular-nums">
+                      <td className="px-4 py-3.5 font-mono font-bold">
                         <div className="flex items-center gap-1.5">
-                          {entry.rank <= 3 && <Trophy className="h-3.5 w-3.5 text-red-600" />}
-                          <span className={entry.rank <= 3 ? 'text-red-700' : 'text-neutral-900'}>
+                          {entry.rank <= 3 && <Trophy className="h-3.5 w-3.5 text-amber-400" />}
+                          <span className={entry.rank <= 3 ? 'text-amber-300' : 'text-white'}>
                             #{entry.rank}
                           </span>
                           {delta > 0 ? (
-                            <span className="inline-flex items-center text-[10px] text-emerald-600">
+                            <span className="inline-flex items-center text-[10px] text-emerald-400">
                               <ArrowUp className="h-3 w-3" />
                               {delta}
                             </span>
                           ) : delta < 0 ? (
-                            <span className="inline-flex items-center text-[10px] text-red-600">
+                            <span className="inline-flex items-center text-[10px] text-rose-400">
                               <ArrowDown className="h-3 w-3" />
                               {Math.abs(delta)}
                             </span>
                           ) : (
-                            <Minus className="h-3 w-3 text-neutral-300" />
+                            <Minus className="h-3 w-3 text-slate-600" />
                           )}
                         </div>
                       </td>
@@ -411,46 +450,73 @@ export const LeaderboardPage: React.FC<LeaderboardPageProps> = ({
                         <button
                           type="button"
                           onClick={() => onSelectGroup(entry.id)}
-                          className="text-left hover:text-red-700"
+                          className="text-left group"
                         >
-                          <p className="font-semibold text-neutral-900">{entry.title}</p>
-                          <p className="font-mono text-[11px] text-neutral-500">
+                          <p className="font-semibold text-white group-hover:text-sky-300">
+                            {entry.title}
+                          </p>
+                          <p className="font-mono text-[11px] text-slate-400">
                             {entry.username ? `@${entry.username}` : entry.telegramChatId}
                             {entry.countryCode ? ` · ${entry.countryCode}` : ''}
                             {entry.category ? ` · ${entry.category}` : ''}
                           </p>
                         </button>
                       </td>
-                      <td className="px-4 py-3.5 text-right font-mono font-bold text-neutral-900 tabular-nums">
-                        {entry.totalScore.toFixed(2)}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-medium text-neutral-700 tabular-nums">
+                      <td className="px-4 py-3.5 text-right font-medium text-slate-200">
                         {entry.memberCount.toLocaleString()}
                       </td>
-                      <td className="px-4 py-3.5 text-right font-mono font-semibold tabular-nums">
-                        <span
-                          className={
-                            (entry.netGrowth ?? 0) > 0
-                              ? 'text-emerald-700'
-                              : (entry.netGrowth ?? 0) < 0
-                              ? 'text-red-600'
-                              : 'text-neutral-500'
-                          }
+                      <td className="px-4 py-3.5 text-right font-mono text-sky-300">
+                        {entry.messagesThisWeek.toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono text-emerald-300">
+                        {entry.messagesToday.toLocaleString()}
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-mono font-bold text-amber-300">
+                        {entry.activityScore.toFixed(2)}
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <button
+                          type="button"
+                          onClick={() => onSelectGroup(entry.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-400/25 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/20"
                         >
-                          {(entry.netGrowth ?? 0) > 0 ? `+${entry.netGrowth}` : entry.netGrowth ?? 0}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-right text-neutral-700 tabular-nums">
-                        {(entry.messageCount ?? entry.totalVerifiedEvents ?? 0).toLocaleString()}
-                      </td>
-                      <td className="px-4 py-3.5 text-right font-mono text-neutral-700 tabular-nums">
-                        Lv.{entry.level ?? 1} · {(entry.xp ?? 0).toLocaleString()}
+                          Details <ArrowRight className="h-3 w-3" />
+                        </button>
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {/* Pagination */}
+        {data && data.totalPages > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-[#081024] px-4 py-3 text-xs">
+            <p className="font-mono text-slate-400 tabular-nums">
+              Page {data.page} of {data.totalPages} ({data.totalCount.toLocaleString()} groups)
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="glass-btn-secondary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold disabled:opacity-40"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Prev
+              </button>
+              <button
+                type="button"
+                disabled={page >= data.totalPages || loading}
+                onClick={() => setPage((p) => Math.min(data.totalPages, p + 1))}
+                className="glass-btn-secondary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold disabled:opacity-40"
+              >
+                Next
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
       </div>

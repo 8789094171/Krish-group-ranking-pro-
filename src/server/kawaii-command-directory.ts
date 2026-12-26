@@ -21,6 +21,7 @@ import type { TelegramCallbackQuery } from './broadcast-commands.ts';
 import {
   ALL_BOT_COMMAND_NAMES,
   BOT_COMMAND_REGISTRY,
+  UNAVAILABLE_API_COMMANDS,
   type BotCommandSpec,
 } from './bot-registry.ts';
 import {
@@ -51,6 +52,12 @@ import {
   isTelegramChatAdministrator,
   sendTelegramMessage,
 } from './telegram.ts';
+import {
+  buildMenuRefreshRecoveryPayload,
+  deleteMenuSession,
+  getMenuSession,
+  popMenuSessionHistory,
+} from './menu-session-manager.ts';
 
 export interface DirectoryCategorySpec {
   id: string;
@@ -58,6 +65,9 @@ export interface DirectoryCategorySpec {
   shortLabel: string;
   emoji: string;
   subtitle: string;
+  hindiNote?: string;
+  examples?: string[];
+  disabledNotice?: string;
   defaultPermission: string;
   restrictedTo?: 'group_admin' | 'owner_or_admin';
   candidateCommands: string[];
@@ -70,129 +80,321 @@ function getRegistryByName(): Map<string, BotCommandSpec> {
 }
 
 /**
- * 10 Focused Kawaii Anime Help Center Categories (/help, /category)
+ * 20 Contextual Help Categories (/help, /category) — strictly verified against BOT_COMMAND_REGISTRY
  */
 export const ANIME_HELP_CATEGORIES: readonly DirectoryCategorySpec[] = [
   {
-    id: 'ranking',
-    title: 'Ranking & Leaderboards',
-    shortLabel: 'Ranking',
+    id: 'basic',
+    title: '1. Basic & Quick Start',
+    shortLabel: 'Basic',
+    emoji: '🌸',
+    subtitle: 'Start menu, Help browser, live bot Pulse, Group overview & Handbook',
+    hindiNote: 'Bot start karne, help menu kholne aur group overview dekhne ke basic commands.',
+    examples: ['/start', '/help', '/pulse', '/handbook'],
+    defaultPermission: 'All Members (Free)',
+    candidateCommands: ['start', 'help', 'menu', 'pulse', 'group', 'handbook', 'guide', 'quickstart', 'features', 'ping', 'alive'],
+  },
+  {
+    id: 'rankings',
+    title: '2. Rankings & Group Battles',
+    shortLabel: 'Rankings',
     emoji: '🏆',
-    subtitle: 'Global, group, daily, weekly, monthly & all-time rankings',
+    subtitle: 'Daily, weekly, monthly leaderboards, top groups & Group vs Group battles',
+    hindiNote: 'Daily/weekly rankings, top groups leaderboard aur weekly group battle commands.',
+    examples: ['/rank', '/topgroups', '/groupbattle'],
     defaultPermission: 'All Members (Free)',
     candidateCommands: [
-      'rankings', 'globalrank', 'grouprank', 'userrank', 'daily', 'weekly',
-      'monthly', 'alltime', 'topgroups', 'topusers', 'topgame', 'toplanguages',
-      'rank', 'top', 'leaderboard', 'myrank', 'compare', 'groupcompare', 'wrapped',
+      'rankings', 'rank', 'top', 'leaderboard', 'daily', 'weekly', 'monthly',
+      'alltime', 'topgroups', 'topmembers', 'topusers', 'grouprank', 'globalrank',
+      'myrank', 'groupbattle', 'joinbattle', 'battlestats', 'battlehistory',
+      'halloffame', 'weeklywinners', 'compare', 'groupcompare', 'wrapped',
+    ],
+  },
+  {
+    id: 'aura',
+    title: '3. Aura & Shards',
+    shortLabel: 'Aura',
+    emoji: '✨',
+    subtitle: 'Daily aura rolls, global Aura leaderboard & crystal shard progression',
+    hindiNote: 'Roz aura roll karne, aura leaderboard aur shards check karne ke commands.',
+    examples: ['/aura', '/auraboard', '/shard'],
+    defaultPermission: 'All Members (Free)',
+    candidateCommands: ['aura', 'auraboard', 'shard'],
+  },
+  {
+    id: 'moderation',
+    title: '4. Moderation',
+    shortLabel: 'Moderation',
+    emoji: '🔨',
+    subtitle: 'Ban, delete+ban, unban, mute, unmute, kick, warn, delete+warn, unwarn & warns',
+    hindiNote: 'Group admins ke liye ban, mute, kick aur warning control commands.',
+    examples: ['/ban', '/dban', '/mute', '/warn', '/unwarn'],
+    defaultPermission: 'Group Admin / Mod',
+    restrictedTo: 'group_admin',
+    candidateCommands: ['ban', 'dban', 'unban', 'mute', 'unmute', 'kick', 'warn', 'dwarn', 'unwarn', 'warns', 'resetwarn', 'resetwarns', 'warnlimit'],
+  },
+  {
+    id: 'admintools',
+    title: '5. Admin & Custom Mods',
+    shortLabel: 'Admins & Mods',
+    emoji: '⚡',
+    subtitle: 'Promote, demote, purge, pin, tag members, custom group moderators & timed mods',
+    hindiNote: 'Admins promote/demote, messages purge/pin aur custom group mods set karne ke tools.',
+    examples: ['/admins', '/promote', '/purge', '/addmod', '/tmod'],
+    defaultPermission: 'Group Admin / Owner',
+    restrictedTo: 'group_admin',
+    candidateCommands: [
+      'promote', 'demote', 'memtag', 'purge', 'admins', 'adminlist',
+      'addmod', 'tmod', 'mods', 'modlist', 'modinfo', 'modlogs',
+      'pin', 'unpin', 'unpinall', 'del', 'tagall', 'tagadmins', 'tagstop',
+      'allowcmd', 'disallowcmd', 'cmdaccess', 'unlimited', 'removeunlimited',
+    ],
+  },
+  {
+    id: 'protection',
+    title: '6. Protection & Bio Shield',
+    shortLabel: 'Protection',
+    emoji: '🛡️',
+    subtitle: 'Alexa Bio Link Shield, Anti-Spam, Anti-Flood, Bad Words, Anti-Link & Panic Lock',
+    hindiNote: 'Anti-spam, anti-flood, bad-word filter, anti-link aur bio link protection.',
+    examples: ['/bioprotection', '/protection', '/antispam on', '/panic'],
+    defaultPermission: 'Group Admin',
+    restrictedTo: 'group_admin',
+    candidateCommands: [
+      'secsettings', 'securitypro', 'protectmenu',
+      'bioprotection', 'biostatus', 'biosettings', 'cleanbio',
+      'protection', 'antispam', 'spamlimit', 'spamaction', 'spamclean',
+      'antiflood', 'floodlimit', 'floodaction', 'floodstatus',
+      'blockword', 'unblockword', 'blocklist', 'badwords',
+      'nightmode', 'banstickerset', 'unbanstickerset', 'stickerfilter',
+      'banemojiset', 'unbanemojiset', 'emojiprotect',
+      'shortnamefilter', 'usernamefilter', 'photofilter',
+      'fsub', 'addfsub', 'delfsub', 'fsublist',
+      'antilink', 'lock', 'unlock', 'slowmode', 'automod', 'autodelete', 'panic',
+    ],
+  },
+  {
+    id: 'groupmgmt',
+    title: '7. Group Configuration',
+    shortLabel: 'Group Config',
+    emoji: '🏰',
+    subtitle: 'Rules, welcome/goodbye greetings, join toggles, group modes & auto-approve',
+    hindiNote: 'Group rules, welcome/goodbye messages, settings aur member auto-approve options.',
+    examples: ['/rules', '/setrules', '/offrules', '/onjoin', '/offjoin'],
+    defaultPermission: 'Members / Group Admin',
+    candidateCommands: [
+      'rules', 'setrules', 'offrules', 'onjoin', 'onleave', 'offjoin', 'offleave',
+      'settings', 'groupinfo', 'groupid', 'groupmode', 'groupbot', 'quiet', 'chatty',
+      'welcome', 'setwelcome', 'welcomeon', 'welcomeoff', 'goodbye', 'setgoodbye',
+      'autoapprove', 'approve', 'unapprove', 'approved', 'members', 'membercount', 'onlinecount',
     ],
   },
   {
     id: 'members',
-    title: 'Members & Profiles',
+    title: '8. Member Info & Privacy',
     shortLabel: 'Members',
-    emoji: '👥',
-    subtitle: 'Member intelligence, profiles, activity, badges & achievements',
+    emoji: '👤',
+    subtitle: 'Profiles, XP level info, bios, activity stats, privacy controls & policy/terms',
+    hindiNote: 'Apna profile, XP level, progress, bio aur privacy settings dekhne ke commands.',
+    examples: ['/profile', '/levelinfo', '/privacyon', '/policy'],
     defaultPermission: 'All Members (Free)',
     candidateCommands: [
-      'profile', 'userinfo', 'memberinfo', 'memberhistory', 'memberactivity',
-      'memberstats', 'memberrank', 'memberbadges', 'memberachievements',
+      'profile', 'levelinfo', 'myprogress', 'userinfo', 'memberinfo', 'memberhistory',
+      'memberactivity', 'memberstats', 'memberrank', 'memberbadges', 'memberachievements',
       'myactivity', 'mybadges', 'mysettings', 'mygroups', 'bio', 'setbio', 'id',
+      'privacyon', 'privacyoff', 'policy', 'terms', 'notifyon', 'notifyoff',
     ],
   },
   {
-    id: 'games',
-    title: 'Games & Arena',
-    shortLabel: 'Games',
-    emoji: '🎮',
-    subtitle: 'Interactive games, Wordle, Hangman, Cricket, Quizzes & Game History',
+    id: 'social',
+    title: '9. Social, Bonds & Memos',
+    shortLabel: 'Social & Memo',
+    emoji: '💞',
+    subtitle: 'Hugs, slaps, roasts, ships, AFK status, bonds, coffee & personal memos',
+    hindiNote: 'Fun social actions, AFK status aur personal saved memos/notes commands.',
+    examples: ['/hug', '/ship', '/bond', '/memo', '/afk'],
     defaultPermission: 'All Members (Free)',
     candidateCommands: [
-      'games', 'game', 'quiz', 'aiquiz', 'trivia', 'wordle', 'hangman',
-      'wordchain', 'cricket', 'chess', 'mines', 'blackjack', 'tictactoe',
-      'connect4', 'gamehistory', 'gamestats', 'gameleaderboard', 'dailychallenge',
+      'hug', 'slap', 'roast', 'bonk', 'pat', 'ship', 'pair', 'bond',
+      'afk', 'mynameis', 'save', 'memo', 'forget', 'coffee',
     ],
   },
   {
     id: 'economy',
-    title: 'Economy & Rewards',
+    title: '10. Economy, Duels & Armory',
     shortLabel: 'Economy',
     emoji: '💰',
-    subtitle: 'Coins, XP vault, daily rewards, streaks, shop & virtual pets',
+    subtitle: 'Wallet, Shop, Buffs, Steal, Give, Tip, Duels, Duel Shop & Slot Machine',
+    hindiNote: 'Wallet coins, shop items, 1v1 duels, coin share/tip aur casino games.',
+    examples: ['/bal', '/shop', '/steal', '/duel', '/duelshop'],
     defaultPermission: 'All Members (Free)',
     candidateCommands: [
-      'dailyreward', 'dailybonus', 'rewards', 'streak', 'streakfreeze', 'streakrescue',
-      'xpvault', 'missions', 'dailymission', 'weeklychest', 'trophies', 'shop',
-      'inventory', 'pet', 'adopt', 'garden', 'stars', 'plans',
+      'balance', 'bal', 'wallet', 'shop', 'buff', 'steal', 'give', 'tip',
+      'duel', 'duelaccept', 'dueldecline', 'luck', 'duelboard', 'duelstats', 'topduel',
+      'duelshop', 'rob', 'boost', 'drop', 'slot', 'toss',
     ],
   },
   {
-    id: 'ai',
-    title: 'AI Center',
-    shortLabel: 'AI',
-    emoji: '🤖',
-    subtitle: 'Gemini AI chat, recaps, group reports, insights, quizzes & studio',
+    id: 'wordgames',
+    title: '11. Word Games & Boards',
+    shortLabel: 'Word Games',
+    emoji: '🔤',
+    subtitle: 'Word Chain, Grid, Carry, Guess, Trace, Wordle & Live Word Leaderboards',
+    hindiNote: 'Wordle, Word Chain, Grid, Hangman, SpellBee aur live word boards.',
+    examples: ['/chain', '/grid', '/carry', '/trace', '/gridboard'],
     defaultPermission: 'All Members (Free)',
     candidateCommands: [
-      'ai', 'aihelp', 'aisummary', 'aiinsights', 'aigroupreport', 'aiquiz',
-      'aiassistant', 'ask', 'chat', 'catchup', 'recap', 'recentrecaps',
-      'aipersona', 'image', 'translate', 'summarize', 'code',
+      'chain', 'wordchain', 'chainboard', 'grid', 'wordgrid', 'gridboard',
+      'carry', 'carryboard', 'guess', 'guessboard', 'trace', 'traceboard',
+      'wordle', 'hangman', 'wordhunt', 'spellbee', 'tps',
     ],
   },
   {
-    id: 'search',
-    title: 'Search & Discovery',
-    shortLabel: 'Search',
-    emoji: '🔍',
-    subtitle: 'Privacy-safe group, channel, bot, username, RTO & phone format lookup',
+    id: 'games',
+    title: '12. Arcade & Strategy Games',
+    shortLabel: 'Arcade Games',
+    emoji: '🎮',
+    subtitle: 'TicTacToe, Mines, UNO, Realms, Court, Sets, Calco, Solar/Lunar & Leaderboards',
+    hindiNote: 'TicTacToe, Mines, UNO, Chess, Blackjack aur strategy arcade games.',
+    examples: ['/tictac', '/mines', '/uno', '/calco', '/court'],
     defaultPermission: 'All Members (Free)',
     candidateCommands: [
-      'search', 'username', 'groupsearch', 'channelsearch', 'botsearch',
-      'vehicleinfo', 'numinfo', 'directory', 'discover', 'searchgroups',
-      'searchcommand', 'wiki', 'define', 'weather', 'news', 'movie',
+      'tictac', 'tictactoe', 'mines', 'realms', 'realm', 'solar', 'lunar',
+      'court', 'courtboard', 'sets', 'setsboard', 'calco', 'calcoboard',
+      'uno', 'blackjack', 'chess', 'connect4', 'gamestats', 'gameleaderboard',
     ],
   },
   {
-    id: 'promotion',
-    title: 'Promotion & Ads Center',
-    shortLabel: 'Promotion',
-    emoji: '📢',
-    subtitle: 'Opt-in Telegram promotion packages, ad studio & campaign analytics',
-    defaultPermission: 'All Members / Admin Approval',
+    id: 'quiz',
+    title: '13. Cricket & Quiz Arena',
+    shortLabel: 'Cricket & Quiz',
+    emoji: '🏏',
+    subtitle: 'Interactive Cricket (/cric), Quizzes, Trivia, Test Series PDF & Arena Boards',
+    hindiNote: 'Super Over Cricket, Gemini AI Quiz, Trivia aur practice mock tests.',
+    examples: ['/cric', '/quiz', '/trivia', '/quizboard', '/triviaboard'],
+    defaultPermission: 'All Members (Free)',
     candidateCommands: [
-      'promotion', 'packages', 'promote', 'ads', 'createad', 'editad', 'deletead',
-      'pausead', 'resumead', 'myads', 'mycampaigns', 'adstats', 'adpreview',
-      'campaigninfo', 'promotionhistory', 'promotionhelp', 'adsadmin', 'pendingads',
+      'cric', 'cricket', 'quiz', 'trivia', 'quizboard', 'triviaboard',
+      'create', 'done', 'cancel', 'myquizzes', 'aiquiz', 'testseries', 'mocktest',
     ],
   },
   {
-    id: 'administration',
-    title: 'Administration & Moderation',
-    shortLabel: 'Administration',
-    emoji: '🛡️',
-    subtitle: 'Group moderation, member approvals, locks, anti-spam & admin controls',
-    defaultPermission: 'Group Admin / Bot Owner',
+    id: 'rewards',
+    title: '14. Rewards, Tasks & Pets',
+    shortLabel: 'Rewards',
+    emoji: '🎁',
+    subtitle: 'Daily claims, Task missions, streaks, badges, XP vault & virtual Pets',
+    hindiNote: 'Roz free rewards, daily missions, streaks, achievements aur virtual pet care.',
+    examples: ['/claim', '/task', '/dailyreward', '/pet'],
+    defaultPermission: 'All Members (Free)',
+    candidateCommands: [
+      'claim', 'task', 'dailyreward', 'dailybonus', 'rewards', 'myprogress',
+      'streak', 'streakfreeze', 'missions', 'dailymission', 'weeklychest',
+      'achievements', 'badges', 'trophies', 'xpvault', 'inventory', 'pet', 'garden',
+    ],
+  },
+  {
+    id: 'messagetools',
+    title: '15. Message Tools & Polls',
+    shortLabel: 'Msg Tools',
+    emoji: '💬',
+    subtitle: 'Polls, whispers, shared notes, filters, auto-replies, translate & summaries',
+    hindiNote: 'Group polls, secret whispers, shared notes, auto-replies aur translation tools.',
+    examples: ['/quickpoll', '/whisper @user hi', '/filter', '/quote'],
+    defaultPermission: 'All Members / Admin for filters',
+    candidateCommands: [
+      'quickpoll', 'pollvote', 'groupvote', 'whisper', 'whisperhelp',
+      'get', 'groupnotes', 'filter', 'filters', 'autoreply',
+      'addkeyword', 'delkeyword', 'keywords', 'replyinfo', 'msginfo',
+      'translate', 'summarize', 'quote', 'qr',
+    ],
+  },
+  {
+    id: 'media',
+    title: '16. Media & Stickers',
+    shortLabel: 'Media',
+    emoji: '🎨',
+    subtitle: 'Quotly /q cards, photo stickers (/stick, /kang) & media API status notices',
+    hindiNote: 'Quote cards (/q), photo-to-sticker aur PicWork studio tools (Music disabled hai).',
+    disabledNotice: 'Working now: /q, /stick, /sticker, /kang. Unconfigured external APIs: /gif, /clips, /memes, /ly, /lyrics. Music (/song) was disabled by owner.',
+    examples: ['/q', '/q red', '/qrand', '/qtop', '/qsettings', '/qs', '/stick', '/kang'],
+    defaultPermission: 'All Members (Free)',
+    candidateCommands: [
+      'q', 'qrate', 'qrand', 'qtop', 'qfind', 'qsettings', 'qs', 'qd', 'qpos',
+      'stick', 'sticker', 'kang', 'imgtosticker', 'picwork', 'photostudio',
+      'ly', 'lyrics', 'gif', 'clips', 'memes', 'song',
+    ],
+  },
+  {
+    id: 'referral',
+    title: '17. Referral & Group Promotion',
+    shortLabel: 'Referrals',
+    emoji: '🤝',
+    subtitle: 'Anti-fraud referral links, leaderboards & /done Group Promotion Requests',
+    hindiNote: 'Friends ya groups refer karke coins/XP earn karein aur promotion stats dekhein.',
+    examples: ['/referral', '/myreferrals', '/referralhelp', '/done'],
+    defaultPermission: 'All Members / Admin Review',
+    candidateCommands: [
+      'referral', 'myreferral', 'myreferrals', 'referralleaderboard', 'topreferrals',
+      'referralhelp', 'refer', 'refstats', 'topreferrers',
+      'done', 'promotionstatus', 'promotionrules',
+    ],
+  },
+  {
+    id: 'statistics',
+    title: '18. Statistics & Analytics',
+    shortLabel: 'Statistics',
+    emoji: '📊',
+    subtitle: 'Group health, growth trends, activity reports, insights & milestones',
+    hindiNote: 'Group health, growth analytics, daily activity aur Anime Wrapped reports.',
+    examples: ['/stats', '/groupstats', '/grouphealth', '/growth'],
+    defaultPermission: 'All Members (Free)',
+    candidateCommands: [
+      'stats', 'groupstats', 'grouphealth', 'groupactivity', 'groupgrowth',
+      'groupinsights', 'groupmilestones', 'activeusers', 'growth', 'dailyactivity',
+      'weeklyactivity', 'monthlyactivity', 'topchatters', 'messagecount',
+      'analytics', 'dailyreport', 'weeklyreport', 'monthlyreport', 'healthcenter',
+    ],
+  },
+  {
+    id: 'premium',
+    title: '19. Utilities, Switch & AI',
+    shortLabel: 'Utilities & AI',
+    emoji: '💎',
+    subtitle: 'Focus timer, display /switch, fonts, mmf, age, Gemini AI Studio & VIP info',
+    hindiNote: 'Gemini AI chat/summary, Focus timer, fonts aur VIP membership options.',
+    examples: ['/focus 25m', '/switch', '/font text', '/ai hello'],
+    defaultPermission: 'All Members (Core Free)',
+    candidateCommands: [
+      'switch', 'focus', 'age', 'mmf', 'font', 'report',
+      'ai', 'aihelp', 'aiassistant', 'aisummary', 'aiinsights', 'aigroupreport',
+      'image', 'plans', 'stars', 'free', 'premium', 'mystatus',
+    ],
+  },
+  {
+    id: 'owner',
+    title: '20. Owner Tools',
+    shortLabel: 'Owner Tools',
+    emoji: '👑',
+    subtitle: 'Owner growth panel, broadcasts, auto-promo, backups, clones & system health',
+    hindiNote: 'Sirf Bot Owner aur Authorized Admins ke liye broadcast, auto-promo aur system tools.',
+    examples: ['/growthpanel', '/ownerpanel', '/promostatus', '/systemhealth'],
+    defaultPermission: 'Bot Owner / Admin Only',
     restrictedTo: 'owner_or_admin',
     candidateCommands: [
-      'adminpanel', 'commandstats', 'featurestatus', 'ownerpanel', 'approve',
-      'unapprove', 'approved', 'ban', 'unban', 'mute', 'unmute', 'kick',
-      'warn', 'warnings', 'purge', 'lock', 'unlock', 'antispam', 'antiflood',
-      'automod', 'broadcast', 'gbroadcast',
-    ],
-  },
-  {
-    id: 'settings',
-    title: 'Settings & Automation',
-    shortLabel: 'Settings',
-    emoji: '⚙️',
-    subtitle: 'Personal preferences, group toggles, welcome messages & auto-rules',
-    defaultPermission: 'Public / Group Admin',
-    candidateCommands: [
-      'settings', 'mysettings', 'welcome', 'setwelcome', 'welcomeon', 'welcomeoff',
-      'goodbye', 'autoapprove', 'autoreply', 'autodelete', 'rules', 'grouphealth',
-      'groupactivity', 'groupgrowth', 'groupstats', 'groupinsights', 'groupmilestones',
+      'growthpanel', 'growthsettings', 'ownerpanel', 'adminpanel', 'commandstats',
+      'featurestatus', 'broadcast', 'gbroadcast', 'cbroadcast', 'promoon', 'promooff',
+      'promostatus', 'promonow', 'promocampaigns', 'promosettings', 'maintenance',
+      'backup', 'logs', 'systemhealth', 'databasehealth', 'addbot', 'mybots',
+      'groupremove', 'groupblock', 'groupunblock',
     ],
   },
 ];
+
+export function getAnimeCategoryIndexById(id: string): number {
+  const idx = ANIME_HELP_CATEGORIES.findIndex((c) => c.id === id);
+  return idx >= 0 ? idx : 0;
+}
 
 /**
  * Legacy 16-Category Directory (Preserved 100% for backward compatibility)
@@ -260,8 +462,9 @@ export const DIRECTORY_CATEGORIES: readonly DirectoryCategorySpec[] = [
     subtitle: 'Chat locks, mutes, bans, warnings, purges, pins & security guards',
     defaultPermission: 'Group Admin',
     candidateCommands: [
-      'mute', 'unmute', 'ban', 'unban', 'kick', 'warn', 'warnings',
+      'secsettings', 'mute', 'unmute', 'ban', 'unban', 'kick', 'warn', 'warnlimit', 'warnings',
       'resetwarn', 'resetwarns', 'purge', 'pin', 'unpin', 'lock', 'unlock',
+      'nightmode', 'fsub', 'banstickerset', 'banemojiset', 'emojiprotect',
       'antispam', 'antiflood', 'antilink', 'slowmode', 'automod',
     ],
   },
@@ -360,6 +563,7 @@ export const DIRECTORY_CATEGORIES: readonly DirectoryCategorySpec[] = [
       'calc', 'scientific', 'qr', 'qrcode', 'qrstyle', 'qrgroup', 'base64',
       'hash', 'passgen', 'colorhex', 'encrypt', 'decrypt', 'weather',
       'news', 'movie', 'crypto', 'cx', 'time', 'remind', 'wiki', 'define',
+      '2fa', 'add2fa', '2faqr', 'otp', '2fakeys', 'share2fa', 'revoke2fa', '2fadel',
     ],
   },
   {
@@ -370,6 +574,7 @@ export const DIRECTORY_CATEGORIES: readonly DirectoryCategorySpec[] = [
     subtitle: 'Auto-reply keywords, auto-delete timers, auto-approve, taggers & promos',
     defaultPermission: 'Group Admin',
     candidateCommands: [
+      'recurring', 'addrecurring', 'delrecurring', 'togglerecurring',
       'autoreply', 'autoapprove', 'automod', 'autodelete', 'setdeletetime',
       'autoclean', 'cleanservice', 'cleanedited', 'cleanlinks', 'addkeyword',
       'delkeyword', 'keywords', 'tagall', 'tagadmins', 'tagstop',
@@ -424,7 +629,19 @@ function permissionLabel(spec: BotCommandSpec | undefined, fallback: string): st
   if (spec.access === 'admin') return 'Bot Owner / Admin';
   if (spec.access === 'group_admin') return 'Group Admin';
   if (spec.access === 'broadcast_user') return 'Authorized / Admin';
-  return 'All Members (Free)';
+  return 'All Members';
+}
+
+function chatScopeLabel(spec: BotCommandSpec | undefined): string {
+  if (!spec) return 'Private & Group';
+  const inUser = Boolean(spec.showInUserMenu);
+  const inGroup = Boolean(spec.showInGroupMenu || spec.showInGroupAdminMenu);
+  if (spec.access === 'group_admin') return 'Group only';
+  if (inUser && inGroup) return 'Private & Group';
+  if (inGroup && !inUser) return 'Group only';
+  if (inUser && !inGroup) return 'Private & Group';
+  if (spec.access === 'admin') return 'Private / Owner';
+  return 'Private & Group';
 }
 
 export function resolveCategoryCommands(cat: DirectoryCategorySpec): BotCommandSpec[] {
@@ -455,15 +672,26 @@ export function findAnimeCategoryIndex(query?: string | null): number {
   if (exact >= 0) return exact;
 
   const aliases: Array<[RegExp, string]> = [
-    [/^(rank|ranking|rankings|leaderboard|top|wrapped)$/i, 'ranking'],
-    [/^(member|members|profile|profiles|user|badges|achievements)$/i, 'members'],
-    [/^(game|games|arena|quiz|wordle|hangman|cricket)$/i, 'games'],
-    [/^(econ|economy|coins|xp|reward|rewards|shop|pet|streak|vault)$/i, 'economy'],
-    [/^(ai|assistant|gemini|recap|catchup|insights)$/i, 'ai'],
-    [/^(search|lookup|directory|discover|vehicle|num|username)$/i, 'search'],
-    [/^(promo|promotion|ad|ads|campaign|campaigns|packages)$/i, 'promotion'],
-    [/^(admin|administration|mod|moderation|owner|security|approve)$/i, 'administration'],
-    [/^(setting|settings|config|welcome|automation|group)$/i, 'settings'],
+    [/^(basic|quickstart|guide|start|intro|pulse|handbook)$/i, 'basic'],
+    [/^(rank|ranking|rankings|leaderboard|top|battle|battles|wrapped)$/i, 'rankings'],
+    [/^(aura|shard|shards|auraboard)$/i, 'aura'],
+    [/^(mod|moderation|ban|mute|warn|kick|warns|dban|unban|unmute|unwarn)$/i, 'moderation'],
+    [/^(admin|admins|admintools|promote|demote|purge|pin|tag|tagall|addmod|tmod)$/i, 'admintools'],
+    [/^(protect|protection|antispam|antiflood|badwords|blocklist|security|lock|bioprotection)$/i, 'protection'],
+    [/^(group|groups|groupmgmt|groupconfig|settings|welcome|rules|config)$/i, 'groupmgmt'],
+    [/^(member|members|profile|profiles|user|level|progress|privacy)$/i, 'members'],
+    [/^(social|hug|slap|roast|ship|bond|memo|afk)$/i, 'social'],
+    [/^(economy|wallet|bal|balance|coins|shop|duel|duels|steal|rob)$/i, 'economy'],
+    [/^(wordgame|wordgames|word|words|chain|grid|carry|guess|trace|wordle|hangman)$/i, 'wordgames'],
+    [/^(game|games|arena|arcade|tictac|mines|uno|chess|realms)$/i, 'games'],
+    [/^(quiz|quizzes|trivia|cricket|cric|testseries|mocktest|aiquiz)$/i, 'quiz'],
+    [/^(reward|rewards|achievements|badges|streak|missions|task|claim|xp|pet|garden)$/i, 'rewards'],
+    [/^(msg|message|messages|messagetools|poll|polls|whisper|filter|filters|notes|translate)$/i, 'messagetools'],
+    [/^(media|sticker|stickers|quotly|gif|memes|music|song|songs|audio|play)$/i, 'media'],
+    [/^(refer|referral|referrals|promotion|done|promoapproval)$/i, 'referral'],
+    [/^(stat|stats|statistics|analytics|health|growth|reports)$/i, 'statistics'],
+    [/^(premium|vip|plans|stars|ai|assistant|promo|photo|utilities|utility|focus|switch)$/i, 'premium'],
+    [/^(owner|ownertools|dev|broadcast|backup|clones|growthpanel)$/i, 'owner'],
   ];
   for (const [rx, targetId] of aliases) {
     if (rx.test(q)) {
@@ -520,50 +748,72 @@ export function findDirectoryCategoryIndex(query?: string | null): number {
 }
 
 /**
- * Smart 10-Category Anime Help Center Overview
+ * Paginated 20-Category Help Overview (/help, /category)
  */
 export function buildAnimeHelpOverview(params: {
   botUsername: string | null;
   isOwnerOrAdmin: boolean;
+  overviewPage?: number;
 }): {
   text: string;
   replyMarkup: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> };
 } {
-  const items = ANIME_HELP_CATEGORIES.map((cat) => {
+  const totalOverviewPages = 2;
+  const page = Math.max(1, Math.min(totalOverviewPages, params.overviewPage || 1));
+  const perPage = 10;
+  const startIdx = (page - 1) * perPage;
+  const pageCats = ANIME_HELP_CATEGORIES.slice(startIdx, startIdx + perPage);
+
+  const items = pageCats.map((cat) => {
     const count = resolveCategoryCommands(cat).length;
-    const lock = cat.restrictedTo === 'owner_or_admin' && !params.isOwnerOrAdmin ? ' 🔒' : '';
+    const lock =
+      cat.restrictedTo === 'owner_or_admin' && !params.isOwnerOrAdmin
+        ? ' 🔒'
+        : cat.restrictedTo === 'group_admin'
+        ? ' 🛡️'
+        : '';
     return {
-      label: `${cat.emoji} ${cat.shortLabel}${lock} (${count})`,
+      label: `${cat.emoji} ${cat.title}${lock} (${count})`,
       description: cat.subtitle,
     };
   });
 
   const text = AnimeHelpMenu({
-    title: 'KRISH Anime Help Center',
-    subtitle: `Active Bot: ${params.botUsername ? `@${params.botUsername}` : '@cchatfightbot'} · ${ALL_BOT_COMMAND_NAMES.size} live registered commands`,
+    title: 'KRISH Help Center (20 Categories)',
+    subtitle: `Bot: ${params.botUsername ? `@${params.botUsername}` : '@cchatfightbot'} · ${ALL_BOT_COMMAND_NAMES.size} verified commands · Page ${page}/${totalOverviewPages}`,
     totalCommands: ALL_BOT_COMMAND_NAMES.size,
-    pageLabel: '10 ANIME SUITES',
+    pageLabel: `CATEGORIES ${startIdx + 1}–${startIdx + pageCats.length} / 20`,
     items,
-    footer: 'Tap a suite below · /allcommands · /category <name> · /searchcommand <word>',
+    footer: 'Tap any category below · Use Next/Prev to browse all 20 categories',
   });
 
   const rows: Array<Array<{ text: string; callback_data: string }>> = [];
-  for (let i = 0; i < ANIME_HELP_CATEGORIES.length; i += 2) {
-    const pair = ANIME_HELP_CATEGORIES.slice(i, i + 2);
+  for (let i = 0; i < pageCats.length; i += 2) {
+    const pair = pageCats.slice(i, i + 2);
     rows.push(
       pair.map((cat, j) => ({
         text: `${cat.emoji} ${cat.shortLabel}`,
-        callback_data: `ahelp:cat:${i + j}:1`,
+        callback_data: `ahelp:cat:${startIdx + i + j}:1`,
       }))
     );
   }
+  const prevOverviewPage = page === 1 ? 2 : 1;
+  const nextOverviewPage = page === 2 ? 1 : 2;
   rows.push([
-    { text: '📚 All Commands', callback_data: 'allcmd:1' },
-    { text: '🗂️ 16-Suite Directory', callback_data: 'dir:home' },
+    { text: '⏮', callback_data: 'ahelp:home:1' },
+    { text: `◀ Page ${prevOverviewPage}`, callback_data: `ahelp:home:${prevOverviewPage}` },
+    { text: `📂 ${page}/2`, callback_data: `ahelp:noop:ov:${page}` },
+    { text: `Page ${nextOverviewPage} ▶`, callback_data: `ahelp:home:${nextOverviewPage}` },
+    { text: '⏭', callback_data: 'ahelp:home:2' },
+  ]);
+  rows.push([
+    { text: '📖 Quick Guide', callback_data: 'ux:guide:1' },
+    { text: `📚 All ${ALL_BOT_COMMAND_NAMES.size} Commands`, callback_data: 'allcmd:1' },
   ]);
 
   const replyMarkup = AnimeInlineKeyboard(rows, {
     homeCallback: 'home:main',
+    refreshCallback: `ahelp:home:${page}`,
     closeCallback: 'kui:close',
   }) as { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> };
 
@@ -581,45 +831,76 @@ export function buildAnimeCategoryPage(params: {
   const safeIdx = Math.max(0, Math.min(ANIME_HELP_CATEGORIES.length - 1, params.catIndex));
   const cat = ANIME_HELP_CATEGORIES[safeIdx];
   const cmds = resolveCategoryCommands(cat);
-  const pageSize = 7;
+  const pageSize = 6;
   const totalPages = Math.max(1, Math.ceil(cmds.length / pageSize));
   const safePage = Math.max(1, Math.min(totalPages, params.page));
   const slice = cmds.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-  const items = slice.map((spec) => ({
-    label: `/${spec.command}`,
-    description: `${spec.description} (${permissionLabel(spec, cat.defaultPermission)})`,
-  }));
+  const cmdLines =
+    cmds.length === 0
+      ? [
+          `│ ⚠️ <b>${escapeReplyHtml(cat.disabledNotice || 'No active commands are currently registered in this category.')}</b>`,
+        ]
+      : slice.map((spec) => {
+          const usage = escapeReplyHtml(spec.usage || `/${spec.command}`);
+          const perm = escapeReplyHtml(permissionLabel(spec, cat.defaultPermission));
+          const scope = escapeReplyHtml(chatScopeLabel(spec));
+          const apiBadge = UNAVAILABLE_API_COMMANDS.has(spec.command)
+            ? ' <i>[API/Config Required]</i>'
+            : '';
+          return [
+            `│ ✧ <code>/${escapeReplyHtml(spec.command)}</code>${apiBadge} — ${escapeReplyHtml(spec.description)}`,
+            `│   <i>Where:</i> <b>${scope}</b> · <i>Perm:</i> <b>${perm}</b> · <i>Ex:</i> <code>${usage}</code>`,
+          ].join('\n');
+        });
 
-  const text = AnimeHelpMenu({
-    title: `${cat.emoji} ${cat.title}`,
-    subtitle: `${cat.subtitle}${cat.restrictedTo === 'owner_or_admin' && !params.isOwnerOrAdmin ? ' · 🔒 Admin/Owner Only' : ''}`,
-    totalCommands: cmds.length,
-    pageLabel: `PAGE ${safePage}/${totalPages}`,
-    items,
-    footer: `Usage hint: /searchcommand <keyword> · Total in suite: ${cmds.length}`,
-  });
+  const text = [
+    '<blockquote>',
+    `╭━━━〔 ୨୧ ${escapeReplyHtml(cat.title.toUpperCase())} ୨୧ 〕━━━╮`,
+    `${cat.emoji} <b>${escapeReplyHtml(cat.subtitle)}</b>`,
+    ...(cat.hindiNote ? [`♡ <i>${escapeReplyHtml(cat.hindiNote)}</i>`] : []),
+    `✧ Page <b>${safePage}/${totalPages}</b> · Verified Commands: <b>${cmds.length}</b> · Default: <b>${escapeReplyHtml(cat.defaultPermission)}</b>`,
+    ...(cat.disabledNotice ? [`ℹ️ <i>${escapeReplyHtml(cat.disabledNotice)}</i>`] : []),
+    ...(cat.restrictedTo === 'owner_or_admin' && !params.isOwnerOrAdmin
+      ? ['🔒 <i>Bot Owner / Authorized Admin required to run these commands.</i>']
+      : []),
+    ...(cat.examples && cat.examples.length > 0
+      ? [`💡 <b>Quick Examples:</b> ${cat.examples.map((ex) => `<code>${escapeReplyHtml(ex)}</code>`).join(' · ')}`]
+      : []),
+    '',
+    '╭─〔 ✧ <b>COMMANDS</b> ✧ 〕',
+    ...cmdLines,
+    '╰──────────────',
+    '',
+    KAWAII_FOOTER,
+    '</blockquote>',
+  ].join('\n');
 
+  const prevCatIdx = (safeIdx - 1 + ANIME_HELP_CATEGORIES.length) % ANIME_HELP_CATEGORIES.length;
+  const nextCatIdx = (safeIdx + 1) % ANIME_HELP_CATEGORIES.length;
   const prevCb =
     safePage > 1
       ? `ahelp:cat:${safeIdx}:${safePage - 1}`
-      : `ahelp:cat:${(safeIdx - 1 + ANIME_HELP_CATEGORIES.length) % ANIME_HELP_CATEGORIES.length}:1`;
+      : `ahelp:cat:${prevCatIdx}:1`;
   const nextCb =
     safePage < totalPages
       ? `ahelp:cat:${safeIdx}:${safePage + 1}`
-      : `ahelp:cat:${(safeIdx + 1) % ANIME_HELP_CATEGORIES.length}:1`;
+      : `ahelp:cat:${nextCatIdx}:1`;
 
   const replyMarkup = AnimeInlineKeyboard(
     [
       [
-        { text: '♡ My Profile', callback_data: 'kui:profile' },
-        { text: '🏆 Rankings', callback_data: 'home:rankings' },
+        { text: '📖 Quick Guide', callback_data: 'ux:guide:1' },
+        { text: '📚 All Commands', callback_data: 'allcmd:1' },
       ],
     ],
     {
-      prev: { text: safePage > 1 ? '♡ Previous' : '♡ Prev Suite', callbackData: prevCb },
-      next: { text: safePage < totalPages ? '✧ Next' : '✧ Next Suite', callbackData: nextCb },
-      backCallback: 'ahelp:home',
+      ...(totalPages > 1 ? { first: { text: '⏮', callbackData: `ahelp:cat:${safeIdx}:1` } } : {}),
+      prev: { text: safePage > 1 ? `◀ ${safePage - 1}` : '◀ Prev Cat', callbackData: prevCb },
+      pageInfo: { text: `${safePage}/${totalPages}`, callbackData: `ahelp:noop:cat:${safeIdx}:${safePage}` },
+      next: { text: safePage < totalPages ? `${safePage + 1} ▶` : 'Next Cat ▶', callbackData: nextCb },
+      ...(totalPages > 1 ? { last: { text: '⏭', callbackData: `ahelp:cat:${safeIdx}:${totalPages}` } } : {}),
+      backCallback: safeIdx >= 10 ? 'ahelp:home:2' : 'ahelp:home:1',
       homeCallback: 'home:main',
       refreshCallback: `ahelp:cat:${safeIdx}:${safePage}`,
       closeCallback: 'kui:close',
@@ -666,13 +947,16 @@ export function buildAllCommandsPage(page: number): {
   const replyMarkup = AnimeInlineKeyboard(
     [
       [
-        { text: '🌸 10 Help Suites', callback_data: 'ahelp:home' },
-        { text: '🗂️ 16 Categories', callback_data: 'dir:home' },
+        { text: '🌸 20 Help Categories', callback_data: 'ahelp:home:1' },
+        { text: '📖 Quick Guide', callback_data: 'ux:guide:1' },
       ],
     ],
     {
-      prev: { text: `♡ Prev (${prevPage})`, callbackData: `allcmd:${prevPage}` },
-      next: { text: `✧ Next (${nextPage})`, callbackData: `allcmd:${nextPage}` },
+      first: { text: '⏮ 1', callbackData: 'allcmd:1' },
+      prev: { text: `◀ ${prevPage}`, callbackData: `allcmd:${prevPage}` },
+      pageInfo: { text: `📄 ${currentPage}/${totalPages}`, callbackData: `allcmd:noop:${currentPage}` },
+      next: { text: `${nextPage} ▶`, callbackData: `allcmd:${nextPage}` },
+      last: { text: `${totalPages} ⏭`, callbackData: `allcmd:${totalPages}` },
       homeCallback: 'home:main',
       refreshCallback: `allcmd:${currentPage}`,
       closeCallback: 'kui:close',
@@ -747,7 +1031,7 @@ export function buildDirectoryOverview(params: {
   }
 
   rows.push([
-    { text: '🌸 10 Anime Suites', callback_data: 'ahelp:home' },
+    { text: '🌸 20 Help Categories', callback_data: 'ahelp:home:1' },
     { text: '📚 All Commands', callback_data: 'allcmd:1' },
   ]);
   rows.push([
@@ -783,9 +1067,10 @@ export function buildCategoryPage(params: {
   const cmdBlocks = pageCmds.map((spec) => {
     const usage = escapeReplyHtml(spec.usage || `/${spec.command}`);
     const perm = escapeReplyHtml(permissionLabel(spec, cat.defaultPermission));
+    const scope = escapeReplyHtml(chatScopeLabel(spec));
     return [
       `✧ <code>/${escapeReplyHtml(spec.command)}</code> — ${escapeReplyHtml(spec.description)}`,
-      `  Usage: <code>${usage}</code> · Perm: <b>${perm}</b>`,
+      `  Where: <b>${scope}</b> · Perm: <b>${perm}</b> · Ex: <code>${usage}</code>`,
     ].join('\n');
   });
 
@@ -828,22 +1113,26 @@ export function buildCategoryPage(params: {
       ? `dir:cat:${safeCatIdx}:${safePage + 1}`
       : `dir:cat:${(safeCatIdx + 1) % DIRECTORY_CATEGORIES.length}:1`;
 
+  const pagerRow: Array<{ text: string; callback_data: string }> = [
+    ...(totalPages > 1 ? [{ text: '⏮', callback_data: `dir:cat:${safeCatIdx}:1` }] : []),
+    {
+      text: safePage > 1 ? '♡ Prev' : '♡ Prev Cat',
+      callback_data: prevTarget,
+    },
+    {
+      text: `${safePage}/${totalPages}`,
+      callback_data: `dir:noop:${safeCatIdx}:${safePage}`,
+    },
+    {
+      text: safePage < totalPages ? 'Next ✧' : 'Next Cat ✧',
+      callback_data: nextTarget,
+    },
+    ...(totalPages > 1 ? [{ text: '⏭', callback_data: `dir:cat:${safeCatIdx}:${totalPages}` }] : []),
+  ];
+
   const replyMarkup = {
     inline_keyboard: [
-      [
-        {
-          text: safePage > 1 ? '♡ Previous' : '♡ Prev Category',
-          callback_data: prevTarget,
-        },
-        {
-          text: `${safePage}/${totalPages}`,
-          callback_data: `dir:cat:${safeCatIdx}:${safePage}`,
-        },
-        {
-          text: safePage < totalPages ? '✧ Next' : '✧ Next Category',
-          callback_data: nextTarget,
-        },
-      ],
+      pagerRow,
       [
         { text: '♡ My Profile', callback_data: 'kui:profile' },
         { text: '✧ Group Ranking', callback_data: 'kui:grprank' },
@@ -865,11 +1154,31 @@ export function buildCategoryPage(params: {
  * sendTelegramMessage if the original message was a photo (where editMessageText cannot edit captions).
  */
 async function renderPanelOrFallback(params: {
-  chatId: string | number;
-  messageId: number;
+  chatId?: string | number;
+  messageId?: number;
+  inlineMessageId?: string;
   text: string;
   replyMarkup?: { inline_keyboard: Array<Array<Record<string, unknown>>> };
 }): Promise<void> {
+  if (params.inlineMessageId) {
+    await editTelegramMessageText({
+      inlineMessageId: params.inlineMessageId,
+      parseMode: 'HTML',
+      text: params.text,
+      replyMarkup: params.replyMarkup,
+    });
+    return;
+  }
+  if (params.chatId === undefined) return;
+  if (!params.messageId || params.messageId <= 0) {
+    await sendTelegramMessage({
+      chatId: params.chatId,
+      parseMode: 'HTML',
+      text: params.text,
+      replyMarkup: params.replyMarkup,
+    });
+    return;
+  }
   const edited = await editTelegramMessageText({
     chatId: params.chatId,
     messageId: params.messageId,
@@ -899,7 +1208,7 @@ function isDuplicateRapidClick(userId: number, messageId: number, data: string):
   }
   const key = `${userId}:${messageId}:${data}`;
   const prev = recentCallbackClicks.get(key);
-  if (prev && now - prev < 650) {
+  if (prev && now - prev < 200) {
     return true;
   }
   recentCallbackClicks.set(key, now);
@@ -910,7 +1219,7 @@ export async function handleDirectoryAndKawaiiCallback(
   callback: TelegramCallbackQuery,
   botUsername: string | null
 ): Promise<{ handled: boolean; reason: string }> {
-  const data = (callback.data || '').trim();
+  let data = (callback.data || '').trim();
   if (
     !data.startsWith('dir:') &&
     !data.startsWith('kui:') &&
@@ -921,22 +1230,37 @@ export async function handleDirectoryAndKawaiiCallback(
     return { handled: false, reason: 'not_directory_or_kawaii_callback' };
   }
 
-  const chatId = callback.message?.chat.id;
+  const chatId = callback.message?.chat.id ?? callback.from?.id;
   const messageId = callback.message?.message_id;
+  const inlineMessageId = callback.inline_message_id;
   const chatType = callback.message?.chat.type || 'private';
   const isGroup = chatType === 'group' || chatType === 'supergroup';
 
-  if (!chatId || !messageId) {
-    await answerTelegramCallbackQuery(callback.id, 'Menu session expired — run /start to reopen.', true).catch(() => {});
-    return { handled: true, reason: 'missing_callback_message' };
+  if (chatId === undefined && !inlineMessageId) {
+    await answerTelegramCallbackQuery(callback.id, 'Could not locate chat context.', false).catch(() => {});
+    return { handled: true, reason: 'missing_callback_chat' };
   }
 
-  if (isDuplicateRapidClick(callback.from.id, messageId, data)) {
+  if (isDuplicateRapidClick(callback.from.id, messageId ?? 0, data)) {
     await answerTelegramCallbackQuery(callback.id, 'Already updating ✧', false).catch(() => {});
     return { handled: true, reason: 'duplicate_click_debounced' };
   }
 
   try {
+    if (data === 'kui:back') {
+      const popped =
+        chatId !== undefined && messageId
+          ? await popMenuSessionHistory({ chatId, messageId, fallbackRoute: 'home:main' })
+          : 'home:main';
+      data =
+        popped.startsWith('dir:') ||
+        popped.startsWith('kui:') ||
+        popped.startsWith('home:') ||
+        popped.startsWith('ahelp:') ||
+        popped.startsWith('allcmd:')
+          ? popped
+          : 'home:main';
+    }
     const [actor, ownerOk] = await Promise.all([
       getTelegramActorContext(callback.from.id, callback.from.username),
       isBotOwner(callback.from.id, callback.from.username),
@@ -955,6 +1279,7 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: personalized.caption,
         replyMarkup: START_INLINE_KEYBOARD,
       });
@@ -967,6 +1292,7 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: rankCard,
         replyMarkup: AnimeInlineKeyboard(
           [
@@ -975,7 +1301,8 @@ export async function handleDirectoryAndKawaiiCallback(
               { text: '♡ My Profile', callback_data: 'kui:profile' },
             ],
             [
-              { text: '🌸 Ranking Commands', callback_data: 'ahelp:cat:0:1' },
+              { text: '🌸 Ranking Commands', callback_data: `ahelp:cat:${getAnimeCategoryIndexById('rankings')}:1` },
+              { text: '⚔️ Competition Hub', callback_data: 'ux:competition' },
             ],
           ],
           {
@@ -998,12 +1325,13 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: profileCard,
         replyMarkup: AnimeInlineKeyboard(
           [
             [
               { text: '🌸 Achievements', callback_data: 'home:achievements' },
-              { text: '👥 Member Commands', callback_data: 'ahelp:cat:1:1' },
+              { text: '👤 Member Commands', callback_data: `ahelp:cat:${getAnimeCategoryIndexById('members')}:1` },
             ],
           ],
           {
@@ -1028,23 +1356,28 @@ export async function handleDirectoryAndKawaiiCallback(
         lines: [
           `Player: <b>${escapeReplyHtml(callback.from.first_name || 'Member')}</b> (Lv.${prof.level})`,
           `Balance: <b>${Number(prof.coins || 0).toLocaleString()} coins</b> · XP: <code>${Number(prof.xp || 0).toLocaleString()}</code>`,
-          '✧ <code>/wordle</code> · <code>/hangman</code> · <code>/cricket</code> · <code>/quiz</code>',
-          '✧ <code>/aiquiz</code> — Live Gemini AI Trivia Challenge',
+          '✧ <b>Word Games:</b> <code>/wordle</code> · <code>/chain</code> · <code>/grid</code> · <code>/hangman</code>',
+          '✧ <b>Arcade:</b> <code>/tictac</code> · <code>/mines</code> · <code>/uno</code> · <code>/calco</code>',
+          '✧ <b>Cricket &amp; Quiz:</b> <code>/cric</code> · <code>/quiz</code> · <code>/aiquiz</code>',
           '✧ <code>/gamehistory</code> — Your real match ledger &amp; PNG Game Card',
-          '✧ <code>/dailyreward</code> — Claim your 24h Coins &amp; XP gift',
           `✧ User ID: <code>${uid}</code>`,
         ],
-        nextAction: 'Run any game command above or browse all Games commands below.',
+        nextAction: 'Run any game command above or browse full Game & Quiz categories below.',
       });
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text,
         replyMarkup: AnimeInlineKeyboard(
           [
             [
-              { text: '🎮 All Game Commands', callback_data: 'ahelp:cat:2:1' },
-              { text: '💰 Economy', callback_data: 'home:economy' },
+              { text: '🎮 Arcade Games', callback_data: `ahelp:cat:${getAnimeCategoryIndexById('games')}:1` },
+              { text: '🔤 Word Games', callback_data: `ahelp:cat:${getAnimeCategoryIndexById('wordgames')}:1` },
+            ],
+            [
+              { text: '🏏 Cricket & Quiz', callback_data: `ahelp:cat:${getAnimeCategoryIndexById('quiz')}:1` },
+              { text: '🎁 Daily Rewards', callback_data: 'ux:rewards' },
             ],
           ],
           {
@@ -1078,12 +1411,16 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text,
         replyMarkup: AnimeInlineKeyboard(
           [
             [
-              { text: '💰 Economy Commands', callback_data: 'ahelp:cat:3:1' },
-              { text: '🌸 Achievements', callback_data: 'home:achievements' },
+              { text: '🎁 Reward Commands', callback_data: `ahelp:cat:${getAnimeCategoryIndexById('rewards')}:1` },
+              { text: '💰 Economy & Duels', callback_data: `ahelp:cat:${getAnimeCategoryIndexById('economy')}:1` },
+            ],
+            [
+              { text: '🏅 Achievements', callback_data: 'home:achievements' },
             ],
           ],
           {
@@ -1117,12 +1454,13 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text,
         replyMarkup: AnimeInlineKeyboard(
           [
             [
-              { text: '🤖 AI Commands', callback_data: 'ahelp:cat:4:1' },
-              { text: '📊 Analytics', callback_data: 'home:analytics' },
+              { text: '🤖 AI Commands', callback_data: 'dir:cat:9:1' },
+              { text: '📊 Statistics', callback_data: 'home:analytics' },
             ],
           ],
           {
@@ -1157,11 +1495,12 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text,
         replyMarkup: AnimeInlineKeyboard(
           [
             [
-              { text: '🔍 Search Commands', callback_data: 'ahelp:cat:5:1' },
+              { text: '🔍 Search & Utility', callback_data: 'dir:cat:11:1' },
               { text: '📚 All Commands', callback_data: 'allcmd:1' },
             ],
           ],
@@ -1201,11 +1540,13 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text,
         replyMarkup: AnimeInlineKeyboard(
           [
             [
-              { text: '📢 Promotion Commands', callback_data: 'ahelp:cat:6:1' },
+              { text: '💎 Utilities & AI', callback_data: `ahelp:cat:${getAnimeCategoryIndexById('premium')}:1` },
+              { text: '🤝 Referral & Promo', callback_data: `ahelp:cat:${getAnimeCategoryIndexById('referral')}:1` },
               { text: '💎 Plans', callback_data: 'sub_plans' },
             ],
           ],
@@ -1244,6 +1585,7 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text,
         replyMarkup: AnimeInlineKeyboard(
           [
@@ -1300,6 +1642,7 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text,
         replyMarkup: AnimeInlineKeyboard(
           [
@@ -1324,6 +1667,7 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: view.text,
         replyMarkup: view.replyMarkup,
       });
@@ -1331,25 +1675,50 @@ export async function handleDirectoryAndKawaiiCallback(
       return { handled: true, reason: 'home_allcommands_viewed' };
     }
 
-    if (data === 'home:help' || data === 'ahelp:home') {
-      const overview = buildAnimeHelpOverview({ botUsername, isOwnerOrAdmin });
+    if (data.startsWith('ahelp:noop:')) {
+      const parts = data.split(':');
+      if (parts[2] === 'ov') {
+        const p = Math.max(1, Math.min(2, Number(parts[3] || '1') || 1));
+        await answerTelegramCallbackQuery(callback.id, `Help Categories Page ${p}/2`);
+      } else {
+        const pg = parts[4] || '1';
+        await answerTelegramCallbackQuery(callback.id, `Category Page ${pg}`);
+      }
+      return { handled: true, reason: 'ahelp_noop' };
+    }
+
+    if (data === 'home:help' || data === 'ahelp:home' || data.startsWith('ahelp:home:')) {
+      const rawOvPage = data.startsWith('ahelp:home:') ? Number(data.split(':')[2] || '1') : 1;
+      const safeOvPage = Math.max(1, Math.min(2, Number.isInteger(rawOvPage) ? rawOvPage : 1));
+      const overview = buildAnimeHelpOverview({
+        botUsername,
+        isOwnerOrAdmin,
+        overviewPage: safeOvPage,
+      });
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: overview.text,
         replyMarkup: overview.replyMarkup,
       });
-      await answerTelegramCallbackQuery(callback.id, 'Anime Help Center loaded 🆘');
-      return { handled: true, reason: 'ahelp_home_viewed' };
+      await answerTelegramCallbackQuery(callback.id, `Help Categories Page ${safeOvPage}/2 🆘`);
+      return { handled: true, reason: `ahelp_home_p${safeOvPage}` };
     }
 
     if (data.startsWith('ahelp:cat:')) {
       const parts = data.split(':');
-      const catIdx = Number(parts[2]);
+      const rawCat = parts[2] || '';
       const page = Number(parts[3] || '1');
+      let catIdx = Number(rawCat);
       if (!Number.isInteger(catIdx) || catIdx < 0 || catIdx >= ANIME_HELP_CATEGORIES.length) {
-        await answerTelegramCallbackQuery(callback.id, 'Menu expired — run /help to refresh.', true);
-        return { handled: true, reason: 'ahelp_invalid_category' };
+        catIdx = ANIME_HELP_CATEGORIES.findIndex((c) => c.id === rawCat);
+      }
+      if (catIdx < 0 || catIdx >= ANIME_HELP_CATEGORIES.length) {
+        const rec = buildMenuRefreshRecoveryPayload('Category updated — please choose from the refreshed menu.');
+        await renderPanelOrFallback({ chatId, messageId, inlineMessageId, text: rec.text, replyMarkup: rec.replyMarkup });
+        await answerTelegramCallbackQuery(callback.id, 'Your menu needs refreshing.', false);
+        return { handled: true, reason: 'ahelp_category_recovered' };
       }
       const view = buildAnimeCategoryPage({
         catIndex: catIdx,
@@ -1359,11 +1728,18 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: view.text,
         replyMarkup: view.replyMarkup,
       });
       await answerTelegramCallbackQuery(callback.id, `${ANIME_HELP_CATEGORIES[catIdx].shortLabel} suite ✧`);
       return { handled: true, reason: `ahelp_cat_${ANIME_HELP_CATEGORIES[catIdx].id}` };
+    }
+
+    if (data.startsWith('allcmd:noop:')) {
+      const p = data.split(':')[2] || '1';
+      await answerTelegramCallbackQuery(callback.id, `Page ${p}`);
+      return { handled: true, reason: 'allcmd_noop' };
     }
 
     if (data.startsWith('allcmd:')) {
@@ -1372,6 +1748,7 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: view.text,
         replyMarkup: view.replyMarkup,
       });
@@ -1383,18 +1760,39 @@ export async function handleDirectoryAndKawaiiCallback(
     // LEGACY + CORE KUI & DIR CALLBACKS (100% PRESERVED)
     // --------------------------------------------------------
     if (data === 'kui:close') {
-      const del = await deleteTelegramMessage({ chatId, messageId });
-      if (!del.ok) {
-        await renderPanelOrFallback({
-          chatId,
-          messageId,
-          text: formatKawaiiCard({
-            theme: 'help',
-            title: 'Panel Closed',
-            statusBadge: 'CLOSED',
-            lines: ['Run /start or /help anytime to reopen this menu.'],
-          }),
-        }).catch(() => {});
+      if (isGroup && chatId !== undefined && messageId) {
+        const session = await getMenuSession(chatId, messageId);
+        if (session && session.ownerUserId !== String(callback.from.id) && !isOwnerOrAdmin) {
+          const tgPerm = await isTelegramChatAdministrator(chatId, callback.from.id).catch(() => ({ isAdmin: false }));
+          if (!tgPerm.isAdmin) {
+            await answerTelegramCallbackQuery(
+              callback.id,
+              'Only the menu creator or an admin can close this menu.',
+              true
+            );
+            return { handled: true, reason: 'kui_close_denied' };
+          }
+        }
+      }
+      if (chatId !== undefined && messageId) {
+        const del = await deleteTelegramMessage({ chatId, messageId });
+        await deleteMenuSession(chatId, messageId).catch(() => {});
+        if (!del.ok) {
+          await renderPanelOrFallback({
+            chatId,
+            messageId,
+            inlineMessageId,
+            text: formatKawaiiCard({
+              theme: 'help',
+              title: 'Panel Closed',
+              statusBadge: 'CLOSED',
+              lines: ['Run /start or /help anytime to reopen this menu.'],
+            }),
+          }).catch(() => {});
+        }
+      } else {
+        const rec = buildMenuRefreshRecoveryPayload('Panel closed. Tap Main Menu anytime.');
+        await renderPanelOrFallback({ chatId, messageId, inlineMessageId, text: rec.text, replyMarkup: rec.replyMarkup });
       }
       await answerTelegramCallbackQuery(callback.id, 'Menu closed ♡');
       return { handled: true, reason: 'kui_closed' };
@@ -1403,18 +1801,19 @@ export async function handleDirectoryAndKawaiiCallback(
     if (data === 'kui:profile') {
       const profileCard = await buildRealKawaiiProfileCard({
         targetUser: callback.from,
-        chatId,
+        chatId: chatId!,
         isGroup,
       });
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: profileCard,
         replyMarkup: {
           inline_keyboard: [
             [
               { text: '✧ Group Ranking', callback_data: 'kui:grprank' },
-              { text: '📖 16 Categories', callback_data: 'dir:home' },
+              { text: '📚 20 Categories', callback_data: 'ahelp:home:1' },
             ],
             [
               { text: '✧ Refresh', callback_data: 'kui:profile' },
@@ -1433,6 +1832,7 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: rankCard,
         replyMarkup: {
           inline_keyboard: [
@@ -1469,12 +1869,13 @@ export async function handleDirectoryAndKawaiiCallback(
         await renderPanelOrFallback({
           chatId,
           messageId,
+          inlineMessageId,
           text,
           replyMarkup: AnimeInlineKeyboard(
             [
               [
-                { text: '⚙️ Settings Commands', callback_data: 'ahelp:cat:8:1' },
-                { text: '♡ My Profile', callback_data: 'kui:profile' },
+                { text: '🏰 Group Mgmt Commands', callback_data: `ahelp:cat:${getAnimeCategoryIndexById('groupmgmt')}:1` },
+                { text: '👤 My Profile', callback_data: 'kui:profile' },
               ],
             ],
             {
@@ -1488,7 +1889,7 @@ export async function handleDirectoryAndKawaiiCallback(
       }
 
       if (!isOwnerOrAdmin) {
-        const tgPerm = await isTelegramChatAdministrator(chatId, callback.from.id);
+        const tgPerm = await isTelegramChatAdministrator(chatId!, callback.from.id);
         if (!tgPerm.isAdmin) {
           await answerTelegramCallbackQuery(
             callback.id,
@@ -1517,6 +1918,7 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: formatKawaiiCard({
           theme: 'settings',
           title: `Group Settings — ${group.title}`,
@@ -1557,6 +1959,7 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: overview.text,
         replyMarkup: overview.replyMarkup,
       });
@@ -1564,13 +1967,26 @@ export async function handleDirectoryAndKawaiiCallback(
       return { handled: true, reason: 'dir_home_viewed' };
     }
 
+    if (data.startsWith('dir:noop:')) {
+      const parts = data.split(':');
+      const pg = parts[3] || '1';
+      await answerTelegramCallbackQuery(callback.id, `Page ${pg}`);
+      return { handled: true, reason: 'dir_noop' };
+    }
+
     if (data.startsWith('dir:cat:')) {
       const parts = data.split(':');
-      const catIdx = Number(parts[2]);
+      const rawCat = parts[2] || '';
       const page = Number(parts[3] || '1');
+      let catIdx = Number(rawCat);
       if (!Number.isInteger(catIdx) || catIdx < 0 || catIdx >= DIRECTORY_CATEGORIES.length) {
-        await answerTelegramCallbackQuery(callback.id, 'Invalid or expired directory button.', true);
-        return { handled: true, reason: 'dir_invalid_category' };
+        catIdx = DIRECTORY_CATEGORIES.findIndex((c) => c.id === rawCat);
+      }
+      if (catIdx < 0 || catIdx >= DIRECTORY_CATEGORIES.length) {
+        const rec = buildMenuRefreshRecoveryPayload('Directory section updated — tap Refresh Menu below.');
+        await renderPanelOrFallback({ chatId, messageId, inlineMessageId, text: rec.text, replyMarkup: rec.replyMarkup });
+        await answerTelegramCallbackQuery(callback.id, 'Your menu needs refreshing.', false);
+        return { handled: true, reason: 'dir_category_recovered' };
       }
       const targetCat = DIRECTORY_CATEGORIES[catIdx];
       if (targetCat.restrictedTo === 'owner_or_admin' && !isOwnerOrAdmin) {
@@ -1591,24 +2007,34 @@ export async function handleDirectoryAndKawaiiCallback(
       await renderPanelOrFallback({
         chatId,
         messageId,
+        inlineMessageId,
         text: view.text,
         replyMarkup: view.replyMarkup,
       });
       return { handled: true, reason: `dir_cat_${targetCat.id}` };
     }
 
-    await answerTelegramCallbackQuery(callback.id, 'Button action expired. Run /help to refresh.', true);
-    return { handled: true, reason: 'dir_unrecognized_action' };
-  } catch (err) {
-    await answerTelegramCallbackQuery(callback.id, 'Could not refresh view.', false).catch(() => {});
+    const recovery = buildMenuRefreshRecoveryPayload('Menu updated — tap Refresh Menu or Main Menu below.');
     await renderPanelOrFallback({
       chatId,
       messageId,
-      text: formatKawaiiErrorCard({
-        reason: err instanceof Error ? err.message : 'Unable to process menu button.',
-        solution: 'Run /help or /start to open a fresh menu.',
-      }),
+      inlineMessageId,
+      text: recovery.text,
+      replyMarkup: recovery.replyMarkup,
+    });
+    await answerTelegramCallbackQuery(callback.id, 'Your menu needs refreshing.', false);
+    return { handled: true, reason: 'dir_unrecognized_recovered' };
+  } catch (err) {
+    console.error('[KawaiiDirectory] Callback error:', err instanceof Error ? err.stack || err.message : err);
+    const recovery = buildMenuRefreshRecoveryPayload();
+    await answerTelegramCallbackQuery(callback.id, 'Your menu needs refreshing.', false).catch(() => {});
+    await renderPanelOrFallback({
+      chatId,
+      messageId,
+      inlineMessageId,
+      text: recovery.text,
+      replyMarkup: recovery.replyMarkup,
     }).catch(() => {});
-    return { handled: true, reason: 'dir_callback_error' };
+    return { handled: true, reason: 'dir_callback_error_recovered' };
   }
 }

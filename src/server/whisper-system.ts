@@ -300,7 +300,7 @@ async function getUserWhisperPrefs(telegramUserId: string): Promise<{
   return { readNotifications: true, language: 'en' };
 }
 
-async function upsertUserWhisperPrefs(params: {
+export async function upsertUserWhisperPrefs(params: {
   telegramUserId: string;
   readNotifications?: boolean;
   language?: WhisperLang;

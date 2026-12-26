@@ -33,6 +33,7 @@ import {
   type BotActor,
 } from './multi-bot.ts';
 import { processTelegramWebhookUpdate, type TelegramWebhookUpdate } from './ranking.ts';
+import { applySmallCapsToTelegramPayload } from './bot-reply-formatter.ts';
 import { isPrivateDevPreviewUrl, isPublicHttpsUrl } from './telegram.ts';
 
 const TELEGRAM_API_BASE = 'https://api.telegram.org';
@@ -78,11 +79,12 @@ async function callCloneTelegramApi<T>(
 ): Promise<CloneTelegramApiResp<T> & { networkError?: boolean }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const styledPayload = payload ? applySmallCapsToTelegramPayload(method, payload) : undefined;
   try {
     const resp = await fetch(`${TELEGRAM_API_BASE}/bot${rawToken.trim()}/${method}`, {
-      method: payload ? 'POST' : 'GET',
-      headers: payload ? { 'Content-Type': 'application/json' } : undefined,
-      body: payload ? JSON.stringify(payload) : undefined,
+      method: styledPayload ? 'POST' : 'GET',
+      headers: styledPayload ? { 'Content-Type': 'application/json' } : undefined,
+      body: styledPayload ? JSON.stringify(styledPayload) : undefined,
       signal: controller.signal,
     });
     const data = (await resp.json()) as CloneTelegramApiResp<T>;

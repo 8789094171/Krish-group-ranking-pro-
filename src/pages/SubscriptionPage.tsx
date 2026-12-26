@@ -24,12 +24,22 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({ onNavigateAu
     yearlyDays: 365,
   });
 
+  const [totalCommands, setTotalCommands] = useState<number | null>(null);
+
   React.useEffect(() => {
     fetch('/api/stars/plans')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && typeof data.monthlyStars === 'number') {
           setPlans(data);
+        }
+      })
+      .catch(() => {});
+    fetch('/api/live/global-stats')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (typeof data?.totals?.totalCommands === 'number') {
+          setTotalCommands(data.totals.totalCommands);
         }
       })
       .catch(() => {});
@@ -49,7 +59,7 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({ onNavigateAu
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
             <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/10 px-3.5 py-1 text-[11px] font-mono font-bold text-amber-300">
-              <Sparkles className="h-3.5 w-3.5 text-amber-400 animate-pulse" />
+              <Sparkles className="h-3.5 w-3.5 text-amber-400" />
               <span>
                 {plans.memberPaidMode
                   ? 'KRISH GROUP RANKING PRO · OWNER FREE · MEMBERS PAID'
@@ -68,7 +78,7 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({ onNavigateAu
                 </>
               ) : (
                 <>
-                  100% Free &amp; Unlimited access for both the Bot Owner and all Group Members! All 775+ commands, AI Chat, PIC WORK Studio, Tag All, Challenges, Group Games, Analytics, and Smart Tools are open at <code className="text-emerald-300">0 ⭐</code>.
+                  100% Free &amp; Unlimited access for both the Bot Owner and all Group Members! All {totalCommands ? `${totalCommands.toLocaleString()} ` : ''}commands, AI Chat, PIC WORK Studio, Tag All, Challenges, Group Games, Analytics, and Smart Tools are open at <code className="text-emerald-300">0 ⭐</code>.
                 </>
               )}
             </p>
@@ -109,7 +119,7 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({ onNavigateAu
             <ul className="space-y-2.5 text-xs text-zinc-300 pt-2">
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>All 775+ commands 100% Free &amp; Unlimited</span>
+                <span>All {totalCommands ? `${totalCommands.toLocaleString()} ` : ''}commands 100% Free &amp; Unlimited</span>
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
@@ -211,7 +221,7 @@ export const SubscriptionPage: React.FC<SubscriptionPageProps> = ({ onNavigateAu
             <ul className="space-y-2.5 text-xs text-zinc-200 pt-2">
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-amber-400 shrink-0" />
-                <span>All 775+ commands free for Owner &amp; Members</span>
+                <span>All {totalCommands ? `${totalCommands.toLocaleString()} ` : ''}commands free for Owner &amp; Members</span>
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="h-4 w-4 text-amber-400 shrink-0" />

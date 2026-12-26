@@ -45,7 +45,15 @@ export type AutoPromoCampaignStatus =
   | 'pending_approval'
   | 'active'
   | 'paused'
+  | 'rejected'
   | 'expired';
+
+export interface AutoPromoValidationResult {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  checkedAt: string;
+}
 
 export interface AutoPromoCampaign {
   id: string;
@@ -59,9 +67,14 @@ export interface AutoPromoCampaign {
   approvedByOwner: boolean;
   approvedAt: string | null;
   approvedBy: string | null;
+  rejectedAt?: string | null;
+  rejectedBy?: string | null;
+  rejectionReason?: string | null;
   startAt: string | null;
   expiresAt: string | null;
-  source: 'manual' | 'ai_draft' | 'telegram';
+  source: 'manual' | 'ai_draft' | 'telegram' | 'legacy_setpromo';
+  legacySourceHash?: string | null;
+  validation?: AutoPromoValidationResult;
   createdBy: string;
   sentCount: number;
   failedCount: number;
@@ -70,6 +83,38 @@ export interface AutoPromoCampaign {
   lastSentAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ExecutedCampaignStat {
+  campaignId: string;
+  title: string;
+  sent: number;
+  failed: number;
+  skipped: number;
+  pending: number;
+}
+
+export type AutoPromoHaltCode =
+  | 'none'
+  | 'no_campaigns'
+  | 'pending_approval'
+  | 'all_paused'
+  | 'all_rejected'
+  | 'future_scheduled'
+  | 'all_expired'
+  | 'campaign_not_found'
+  | 'emergency_stop'
+  | 'scheduler_disabled'
+  | 'bot_offline'
+  | 'cycle_in_flight'
+  | 'lock_busy'
+  | 'no_eligible_groups';
+
+export interface LegacyMigrationState {
+  migratedHash: string | null;
+  migratedCampaignId: string | null;
+  migratedAt: string | null;
+  legacyUpdatedAt?: string | null;
 }
 
 export interface AutoPromoConfig {
@@ -86,6 +131,7 @@ export interface AutoPromoConfig {
   welcomeCampaignId: string | null;
   allowAdminsManageCampaigns: boolean;
   rotationIndex: number;
+  legacyMigration?: LegacyMigrationState | null;
   lastRunAt: string | null;
   lastRunSummary: {
     triggeredBy: string;
@@ -93,6 +139,9 @@ export interface AutoPromoConfig {
     failed: number;
     skipped: number;
     pending: number;
+    campaignIds?: string[];
+    executedCampaigns?: ExecutedCampaignStat[];
+    haltCode?: AutoPromoHaltCode;
     finishedAt: string;
     note?: string;
   } | null;
@@ -170,6 +219,7 @@ const DEFAULT_CONFIG: AutoPromoConfig = {
   welcomeCampaignId: null,
   allowAdminsManageCampaigns: false,
   rotationIndex: 0,
+  legacyMigration: null,
   lastRunAt: null,
   lastRunSummary: null,
   nextRunAt: null,
@@ -180,6 +230,7 @@ const DEFAULT_CONFIG: AutoPromoConfig = {
 let schedulerTimer: NodeJS.Timeout | null = null;
 let cycleInFlight = false;
 let lastAbortSignal = false;
+let legacyMigrationPromise: Promise<{ migrated: boolean; campaign: AutoPromoCampaign | null }> | null = null;
 let geminiClient: GoogleGenAI | null = null;
 let geminiKeyFingerprint = '';
 
@@ -444,16 +495,263 @@ async function withAutoPromoPgLock<T>(
   }
 }
 
+export function isValidTelegramGroupChatId(chatId: string | number | null | undefined): boolean {
+  const s = String(chatId ?? '').trim();
+  // Telegram group & supergroup chat IDs are strictly negative integers (-100... or -...)
+  return /^-\d+$/.test(s);
+}
+
 function isValidPromoButtonUrl(rawUrl: string): boolean {
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.length > 500) return false;
   if (trimmed.startsWith('tg://')) return /^tg:\/\/[a-z0-9_?=&/%.-]+$/i.test(trimmed);
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    // Block localhost / private network SSRF targets
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^10\.\d+\.\d+\.\d+$/.test(host) ||
+      /^192\.168\.\d+\.\d+$/.test(host) ||
+      /^172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+$/.test(host) ||
+      /^169\.254\.\d+\.\d+$/.test(host)
+    ) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }
+}
+
+const TELEGRAM_ALLOWED_HTML_TAGS = new Set([
+  'b',
+  'strong',
+  'i',
+  'em',
+  'u',
+  'ins',
+  's',
+  'strike',
+  'del',
+  'span',
+  'tg-spoiler',
+  'a',
+  'tg-emoji',
+  'code',
+  'pre',
+  'blockquote',
+]);
+
+/**
+ * Safely prepares plain-text or partially formatted legacy templates for Telegram HTML parseMode:
+ * - Preserves valid Telegram HTML tags (<b>, <i>, <a>, <code>, <pre>, <blockquote>, etc.)
+ * - Escapes stray '&' (not part of an HTML entity) and stray '<' that aren't valid Telegram tags
+ */
+export function sanitizeLegacyTemplateForTelegramHtml(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  // Temporarily protect valid Telegram HTML opening/closing tags
+  const placeholders: string[] = [];
+  const tagRegex = /<(\/?)([a-z][a-z0-9-]*)(\s[^<>]*)?>/gi;
+  const protectedStr = trimmed.replace(tagRegex, (match, slash: string, tagName: string, attrs: string | undefined) => {
+    const lower = tagName.toLowerCase();
+    if (!TELEGRAM_ALLOWED_HTML_TAGS.has(lower)) {
+      return match;
+    }
+    // Reject unsafe event handlers or javascript: hrefs
+    const attrStr = attrs || '';
+    if (/\bon[a-z]+\s*=/i.test(attrStr) || /javascript\s*:/i.test(attrStr)) {
+      return match;
+    }
+    const idx = placeholders.push(match) - 1;
+    return `\u0000TG_TAG_${idx}\u0000`;
+  });
+
+  // Escape stray ampersands, <, > outside protected valid Telegram tags
+  const escaped = protectedStr
+    .replace(/&(?!amp;|lt;|gt;|quot;|#\d+;|#x[0-9a-f]+;)/gi, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+  return stripLoneSurrogates(
+    escaped.replace(/\u0000TG_TAG_(\d+)\u0000/g, (_m, i) => placeholders[Number(i)] || '')
+  );
+}
+
+export function validateTelegramHtmlMarkup(text: string): { errors: string[]; warnings: string[] } {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  // Check for unsafe script/iframe/event handler injections
+  if (/<script\b|<iframe\b|javascript\s*:/i.test(text)) {
+    errors.push('Message contains disallowed script/unsafe HTML markup.');
+  }
+
+  // Validate tag nesting & balance for Telegram HTML parse mode
+  const stack: string[] = [];
+  const tagRegex = /<(\/?)([a-z][a-z0-9-]*)(\s[^<>]*)?>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = tagRegex.exec(text)) !== null) {
+    const isClosing = match[1] === '/';
+    const tag = match[2].toLowerCase();
+    const attrs = match[3] || '';
+    if (!TELEGRAM_ALLOWED_HTML_TAGS.has(tag)) {
+      errors.push(`Unsupported Telegram HTML tag <${isClosing ? '/' : ''}${tag}>. Escape it as &lt;${tag}&gt; or use supported tags (b, i, u, s, code, pre, a, blockquote).`);
+      continue;
+    }
+    if (!isClosing && tag === 'a') {
+      const hrefMatch = attrs.match(/href\s*=\s*["']([^"']+)["']/i);
+      if (!hrefMatch || !isValidPromoButtonUrl(hrefMatch[1])) {
+        errors.push('Anchor tag <a> must have a valid public https://, http://, or tg:// href URL.');
+      }
+    }
+    if (!isClosing) {
+      stack.push(tag);
+    } else {
+      const top = stack.pop();
+      if (top !== tag) {
+        errors.push(`Mismatched Telegram HTML closing tag </${tag}>${top ? ` (expected </${top}>)` : ''}.`);
+      }
+    }
+  }
+  if (stack.length > 0) {
+    errors.push(`Unclosed Telegram HTML tag(s): ${stack.map((t) => `<${t}>`).join(', ')}.`);
+  }
+
+  // Warn about bare unescaped ampersands (Telegram HTML accepts some, rejects others)
+  if (/&(?!amp;|lt;|gt;|quot;|#\d+;|#x[0-9a-f]+;)/i.test(text)) {
+    warnings.push('Contains bare "&" character; using "&amp;" is safer in Telegram HTML.');
+  }
+
+  return { errors, warnings };
+}
+
+export function validateAutoPromoCampaignInput(
+  input: {
+    title?: string | null;
+    text?: string | null;
+    imageUrl?: string | null;
+    buttons?: AutoPromoButton[];
+    startAt?: string | null;
+    expiresAt?: string | null;
+    targetGroupIds?: number[];
+  },
+  timezone = 'Asia/Kolkata'
+): AutoPromoValidationResult {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  const title = (input.title || '').trim();
+  const text = (input.text || '').trim();
+  const imageUrl = (input.imageUrl || '').trim();
+
+  if (title.length < 2 || title.length > 120) {
+    errors.push('Campaign title must be between 2 and 120 characters.');
+  }
+  if (text.length < 4) {
+    errors.push('Campaign message must be at least 4 characters.');
+  }
+  if (imageUrl) {
+    if (!isPublicHttpsUrl(imageUrl)) {
+      errors.push('Image URL must be a valid public HTTPS URL.');
+    }
+    if (text.length > 1000) {
+      errors.push('Caption for image campaigns must be <= 1000 characters (Telegram limit).');
+    }
+  } else if (text.length > 3800) {
+    errors.push('Campaign message must be <= 3800 characters.');
+  }
+
+  if (text.length >= 4) {
+    const htmlCheck = validateTelegramHtmlMarkup(text);
+    errors.push(...htmlCheck.errors);
+    warnings.push(...htmlCheck.warnings);
+  }
+
+  const buttons = Array.isArray(input.buttons) ? input.buttons : [];
+  if (buttons.length > 6) {
+    warnings.push('Only up to 6 inline buttons are supported; extra buttons will be omitted.');
+  }
+  for (const btn of buttons.slice(0, 6)) {
+    const bText = (btn.text || '').trim();
+    const bUrl = (btn.url || '').trim();
+    if (!bText && !bUrl) continue;
+    if (!bText || bText.length > 64) {
+      errors.push('Inline button label must be 1-64 characters.');
+    }
+    if (!isValidPromoButtonUrl(bUrl)) {
+      errors.push(`Invalid button URL "${bUrl}". Use public https://, http://, or tg://.`);
+    }
+  }
+
+  let startIso: string | null = null;
+  let expiresIso: string | null = null;
+  if (input.startAt) {
+    const pStart = parseCampaignDateInput(input.startAt, timezone);
+    if (!pStart.ok) errors.push(`Start time error: ${pStart.error}`);
+    else startIso = pStart.iso;
+  }
+  if (input.expiresAt) {
+    const pExp = parseCampaignDateInput(input.expiresAt, timezone);
+    if (!pExp.ok) errors.push(`Expiry time error: ${pExp.error}`);
+    else expiresIso = pExp.iso;
+  }
+  if (startIso && expiresIso && Date.parse(expiresIso) <= Date.parse(startIso)) {
+    errors.push('Expiry time must be after start time.');
+  }
+  if (expiresIso && Date.parse(expiresIso) <= Date.now()) {
+    warnings.push('Expiry time is already in the past.');
+  }
+  if (startIso && Date.parse(startIso) > Date.now()) {
+    warnings.push(`Scheduled to start in the future (${formatTimestampInTimezone(startIso, timezone)}).`);
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings,
+    checkedAt: new Date().toISOString(),
+  };
+}
+
+function computeLegacyTemplateHash(text: string): string {
+  return crypto.createHash('sha256').update(text.trim()).digest('hex').slice(0, 32);
+}
+
+function stripLoneSurrogates(str: string): string {
+  // Replace any unpaired UTF-16 high/low surrogate code units so PostgreSQL JSONB always receives valid Unicode
+  return str.replace(
+    /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+    ''
+  );
+}
+
+function sliceUnicodeSafe(str: string, maxCodePoints: number): string {
+  return stripLoneSurrogates(Array.from(str).slice(0, maxCodePoints).join(''));
+}
+
+function deriveLegacyCampaignTitle(rawText: string): string {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) =>
+      stripLoneSurrogates(
+        l
+          .replace(/<[^>]+>/g, '')
+          .replace(/[╔╗╚╝═━─│✦✨🌟⭐💎🔥🎉🤝💬🎮🚫💚]/gu, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      )
+    )
+    .filter((l) => l.length >= 4 && !/^https?:\/\//i.test(l));
+  const firstMeaningful = lines.find((l) => !/^welcome$/i.test(l)) || lines[0] || 'Saved /setpromo Template';
+  const cleaned = sliceUnicodeSafe(firstMeaningful, 64).trim();
+  return sliceUnicodeSafe(`Legacy /setpromo — ${cleaned}`, 110);
 }
 
 function computeContentHash(campaign: Pick<AutoPromoCampaign, 'id' | 'text' | 'imageUrl'>): string {
@@ -572,7 +870,7 @@ export async function saveAutoPromoConfig(
   return next;
 }
 
-export async function listAutoPromoCampaigns(): Promise<AutoPromoCampaign[]> {
+async function readRawAutoPromoCampaigns(): Promise<AutoPromoCampaign[]> {
   const raw = await readSetting<AutoPromoCampaign[]>(SETTING_CAMPAIGNS_KEY, []);
   if (!Array.isArray(raw)) return [];
   const nowMs = Date.now();
@@ -606,6 +904,15 @@ export async function listAutoPromoCampaigns(): Promise<AutoPromoCampaign[]> {
   return normalized;
 }
 
+export async function listAutoPromoCampaigns(options?: { skipAutoMigrate?: boolean }): Promise<AutoPromoCampaign[]> {
+  if (!options?.skipAutoMigrate) {
+    await ensureLegacyPromoMigrated({ trigger: 'auto_read' }).catch((err) => {
+      console.warn('[AutoPromoPro] Legacy auto-migration check error:', err);
+    });
+  }
+  return readRawAutoPromoCampaigns();
+}
+
 async function saveCampaignsList(campaigns: AutoPromoCampaign[], uid?: string | null): Promise<void> {
   await writeSetting(SETTING_CAMPAIGNS_KEY, campaigns, uid);
 }
@@ -634,7 +941,7 @@ async function appendOrUpdateHistoryRecords(records: AutoPromoDeliveryRecord[]):
 }
 
 // ============================================================
-// Campaign CRUD & Owner Approval
+// Campaign CRUD, Validation, Legacy Auto-Migration & Approval
 // ============================================================
 
 export interface CampaignInputPayload {
@@ -646,7 +953,8 @@ export interface CampaignInputPayload {
   targetGroupIds?: number[];
   startAt?: string | null;
   expiresAt?: string | null;
-  source?: 'manual' | 'ai_draft' | 'telegram';
+  source?: 'manual' | 'ai_draft' | 'telegram' | 'legacy_setpromo';
+  legacySourceHash?: string | null;
   approveAndActivate?: boolean;
 }
 
@@ -654,23 +962,305 @@ export interface AutoPromoDiagnostics {
   eligibleCount: number;
   totalCampaigns: number;
   pendingApprovalCount: number;
+  pendingApprovalIds: string[];
   futureScheduledCount: number;
   pausedCount: number;
+  pausedIds: string[];
+  rejectedCount: number;
   expiredCount: number;
   earliestFutureStartAt: string | null;
   hasLegacyPromoTemplate: boolean;
   legacyPromoPreview: string | null;
+  legacyMigratedCampaignId: string | null;
+  haltCode: AutoPromoHaltCode;
   haltReason: string | null;
+  actionableHint: string | null;
 }
 
 async function getLegacyPromoTemplateSummary(): Promise<{
   hasTemplate: boolean;
   text: string | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  hash: string | null;
 }> {
-  const raw = await readSetting<{ text?: unknown; enabled?: unknown } | null>(LEGACY_PROMO_KEY, null);
+  const raw = await readSetting<{
+    text?: unknown;
+    enabled?: unknown;
+    updatedAt?: unknown;
+    updatedBy?: unknown;
+  } | null>(LEGACY_PROMO_KEY, null);
   const text = typeof raw?.text === 'string' ? raw.text.trim() : '';
-  if (!text) return { hasTemplate: false, text: null };
-  return { hasTemplate: true, text };
+  if (!text) {
+    return { hasTemplate: false, text: null, updatedAt: null, updatedBy: null, hash: null };
+  }
+  return {
+    hasTemplate: true,
+    text,
+    updatedAt: typeof raw?.updatedAt === 'string' ? raw.updatedAt : null,
+    updatedBy: typeof raw?.updatedBy === 'string' ? raw.updatedBy : null,
+    hash: computeLegacyTemplateHash(text),
+  };
+}
+
+/**
+ * Automatically migrates a saved legacy /setpromo template (custom_promo_message) into a
+ * validated Auto Promotion Pro campaign (pending_approval) ONCE per template hash,
+ * preserving custom_promo_message and all existing campaign history untouched.
+ */
+export async function ensureLegacyPromoMigrated(options?: {
+  trigger?: string;
+  actorUid?: string | null;
+  actorLabel?: string;
+}): Promise<{ migrated: boolean; campaign: AutoPromoCampaign | null }> {
+  if (legacyMigrationPromise) {
+    return legacyMigrationPromise;
+  }
+
+  legacyMigrationPromise = (async () => {
+    const legacy = await getLegacyPromoTemplateSummary();
+    if (!legacy.hasTemplate || !legacy.text || !legacy.hash) {
+      return { migrated: false, campaign: null };
+    }
+
+    const [config, existingList] = await Promise.all([
+      getAutoPromoConfig(),
+      readRawAutoPromoCampaigns(),
+    ]);
+
+    // Check if this exact legacy template hash already exists in campaigns
+    const alreadyInList = existingList.find((c) => c.legacySourceHash === legacy.hash);
+    if (alreadyInList) {
+      if (config.legacyMigration?.migratedHash !== legacy.hash || config.legacyMigration?.migratedCampaignId !== alreadyInList.id) {
+        await saveAutoPromoConfig(
+          {
+            legacyMigration: {
+              migratedHash: legacy.hash,
+              migratedCampaignId: alreadyInList.id,
+              migratedAt: alreadyInList.createdAt,
+              legacyUpdatedAt: legacy.updatedAt,
+            },
+          },
+          { uid: options?.actorUid, label: options?.actorLabel || 'system:legacy_migration' }
+        ).catch(() => {});
+      }
+      return { migrated: false, campaign: alreadyInList };
+    }
+
+    // If this exact hash was previously migrated and intentionally deleted by admin, don't auto-resurrect
+    if (config.legacyMigration?.migratedHash === legacy.hash) {
+      return { migrated: false, campaign: null };
+    }
+
+    const sanitizedText = sanitizeLegacyTemplateForTelegramHtml(legacy.text).slice(0, 3800);
+    const title = deriveLegacyCampaignTitle(legacy.text);
+    const validation = validateAutoPromoCampaignInput(
+      { title, text: sanitizedText },
+      config.timezone
+    );
+
+    const nowIso = new Date().toISOString();
+    const migratedCampaign: AutoPromoCampaign = {
+      id: `ap_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+      title,
+      text: sanitizedText,
+      imageUrl: null,
+      buttons: [],
+      categoryFilter: 'all',
+      targetGroupIds: [],
+      status: 'pending_approval',
+      approvedByOwner: false,
+      approvedAt: null,
+      approvedBy: null,
+      rejectedAt: null,
+      rejectedBy: null,
+      rejectionReason: null,
+      startAt: null,
+      expiresAt: null,
+      source: 'legacy_setpromo',
+      legacySourceHash: legacy.hash,
+      validation,
+      createdBy: legacy.updatedBy || options?.actorLabel || 'Legacy /setpromo',
+      sentCount: 0,
+      failedCount: 0,
+      skippedCount: 0,
+      pendingCount: 0,
+      lastSentAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    await saveCampaignsList([migratedCampaign, ...existingList], options?.actorUid);
+    await saveAutoPromoConfig(
+      {
+        legacyMigration: {
+          migratedHash: legacy.hash,
+          migratedCampaignId: migratedCampaign.id,
+          migratedAt: nowIso,
+          legacyUpdatedAt: legacy.updatedAt,
+        },
+      },
+      { uid: options?.actorUid, label: options?.actorLabel || 'system:legacy_migration' }
+    );
+
+    await writeAuditLog({
+      actorUid: options?.actorUid ?? null,
+      actorEmail: options?.actorLabel || legacy.updatedBy || 'system:legacy_migration',
+      action: 'auto_promo_legacy_migrated',
+      targetType: 'auto_promo_campaign',
+      targetId: migratedCampaign.id,
+      status: 'success',
+      details: {
+        title: migratedCampaign.title,
+        trigger: options?.trigger || 'auto',
+        valid: validation.valid,
+        warnings: validation.warnings,
+      },
+    }).catch(() => {});
+
+    return { migrated: true, campaign: migratedCampaign };
+  })();
+
+  try {
+    return await legacyMigrationPromise;
+  } finally {
+    legacyMigrationPromise = null;
+  }
+}
+
+/**
+ * Called by /setpromo in promo-start-manager.ts after saving custom_promo_message.
+ * Preserves the legacy template AND creates/updates a validated pending_approval Auto Promotion Pro campaign.
+ */
+export async function syncLegacySetPromoToAutoPromoCampaign(params: {
+  text: string;
+  actorLabel: string;
+  actorUid?: string | null;
+}): Promise<{
+  ok: true;
+  campaign: AutoPromoCampaign;
+  action: 'created' | 'updated' | 'existing';
+  validation: AutoPromoValidationResult;
+} | { ok: false; error: string }> {
+  const rawText = params.text.trim();
+  if (rawText.length < 4) {
+    return { ok: false, error: 'Promotion text must be at least 4 characters.' };
+  }
+  const hash = computeLegacyTemplateHash(rawText);
+  const sanitizedText = sanitizeLegacyTemplateForTelegramHtml(rawText).slice(0, 3800);
+  const title = deriveLegacyCampaignTitle(rawText);
+  const [config, list] = await Promise.all([
+    getAutoPromoConfig(),
+    readRawAutoPromoCampaigns(),
+  ]);
+  const validation = validateAutoPromoCampaignInput({ title, text: sanitizedText }, config.timezone);
+
+  const exactMatch = list.find((c) => c.legacySourceHash === hash);
+  if (exactMatch) {
+    return { ok: true, campaign: exactMatch, action: 'existing', validation: exactMatch.validation || validation };
+  }
+
+  const nowIso = new Date().toISOString();
+  // If an unapproved legacy draft exists, update it in place; if previous legacy campaign was already approved/used, preserve it and create a fresh pending draft!
+  const pendingLegacyIdx = list.findIndex(
+    (c) => c.source === 'legacy_setpromo' && !c.approvedByOwner && (c.status === 'pending_approval' || c.status === 'draft' || c.status === 'rejected')
+  );
+
+  if (pendingLegacyIdx !== -1) {
+    const existing = list[pendingLegacyIdx];
+    const updated: AutoPromoCampaign = {
+      ...existing,
+      title,
+      text: sanitizedText,
+      status: 'pending_approval',
+      approvedByOwner: false,
+      approvedAt: null,
+      approvedBy: null,
+      rejectedAt: null,
+      rejectedBy: null,
+      rejectionReason: null,
+      legacySourceHash: hash,
+      validation,
+      updatedAt: nowIso,
+    };
+    list[pendingLegacyIdx] = updated;
+    await saveCampaignsList(list, params.actorUid);
+    await saveAutoPromoConfig(
+      {
+        legacyMigration: {
+          migratedHash: hash,
+          migratedCampaignId: updated.id,
+          migratedAt: nowIso,
+          legacyUpdatedAt: nowIso,
+        },
+      },
+      { uid: params.actorUid, label: params.actorLabel }
+    );
+    await writeAuditLog({
+      actorUid: params.actorUid ?? null,
+      actorEmail: params.actorLabel,
+      action: 'auto_promo_legacy_synced',
+      targetType: 'auto_promo_campaign',
+      targetId: updated.id,
+      status: 'success',
+      details: { mode: 'updated', title: updated.title, valid: validation.valid },
+    }).catch(() => {});
+    return { ok: true, campaign: updated, action: 'updated', validation };
+  }
+
+  const created: AutoPromoCampaign = {
+    id: `ap_${Date.now().toString(36)}_${crypto.randomBytes(2).toString('hex')}`,
+    title,
+    text: sanitizedText,
+    imageUrl: null,
+    buttons: [],
+    categoryFilter: 'all',
+    targetGroupIds: [],
+    status: 'pending_approval',
+    approvedByOwner: false,
+    approvedAt: null,
+    approvedBy: null,
+    rejectedAt: null,
+    rejectedBy: null,
+    rejectionReason: null,
+    startAt: null,
+    expiresAt: null,
+    source: 'legacy_setpromo',
+    legacySourceHash: hash,
+    validation,
+    createdBy: params.actorLabel,
+    sentCount: 0,
+    failedCount: 0,
+    skippedCount: 0,
+    pendingCount: 0,
+    lastSentAt: null,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  await saveCampaignsList([created, ...list], params.actorUid);
+  await saveAutoPromoConfig(
+    {
+      legacyMigration: {
+        migratedHash: hash,
+        migratedCampaignId: created.id,
+        migratedAt: nowIso,
+        legacyUpdatedAt: nowIso,
+      },
+    },
+    { uid: params.actorUid, label: params.actorLabel }
+  );
+  await writeAuditLog({
+    actorUid: params.actorUid ?? null,
+    actorEmail: params.actorLabel,
+    action: 'auto_promo_legacy_synced',
+    targetType: 'auto_promo_campaign',
+    targetId: created.id,
+    status: 'success',
+    details: { mode: 'created', title: created.title, valid: validation.valid },
+  }).catch(() => {});
+
+  return { ok: true, campaign: created, action: 'created', validation };
 }
 
 export async function diagnoseAutoPromoEligibility(params: {
@@ -689,9 +1279,10 @@ export async function diagnoseAutoPromoEligibility(params: {
     : params.campaigns;
 
   const eligibleCampaigns: AutoPromoCampaign[] = [];
-  let pendingApprovalCount = 0;
+  const pendingApprovalIds: string[] = [];
+  const pausedIds: string[] = [];
   let futureScheduledCount = 0;
-  let pausedCount = 0;
+  let rejectedCount = 0;
   let expiredCount = 0;
   let earliestFutureMs: number | null = null;
 
@@ -704,12 +1295,16 @@ export async function diagnoseAutoPromoEligibility(params: {
       expiredCount += 1;
       continue;
     }
+    if (c.status === 'rejected') {
+      rejectedCount += 1;
+      continue;
+    }
     if (!c.approvedByOwner || c.status === 'pending_approval' || c.status === 'draft') {
-      pendingApprovalCount += 1;
+      pendingApprovalIds.push(c.id);
       continue;
     }
     if (c.status === 'paused') {
-      pausedCount += 1;
+      pausedIds.push(c.id);
       continue;
     }
     if (c.status === 'active' && Number.isFinite(startMs) && startMs > nowMs) {
@@ -727,39 +1322,56 @@ export async function diagnoseAutoPromoEligibility(params: {
   const legacy = await getLegacyPromoTemplateSummary();
   const earliestFutureStartAt =
     earliestFutureMs !== null ? new Date(earliestFutureMs).toISOString() : null;
+  const pendingApprovalCount = pendingApprovalIds.length;
+  const pausedCount = pausedIds.length;
 
+  let haltCode: AutoPromoHaltCode = 'none';
   let haltReason: string | null = null;
+  let actionableHint: string | null = null;
+
   if (eligibleCampaigns.length === 0) {
     if (params.campaignId && scoped.length === 0) {
-      haltReason = `Target campaign "${params.campaignId}" was not found.`;
+      haltCode = 'campaign_not_found';
+      haltReason = `Campaign ID "${params.campaignId}" does not exist.`;
+      actionableHint = 'Run /promocampaigns to view valid Campaign IDs.';
     } else if (scoped.length === 0) {
+      haltCode = 'no_campaigns';
       haltReason = legacy.hasTemplate
-        ? 'No Auto Promotion Pro campaigns created yet (legacy /setpromo template is saved — import & approve it in Promotion Center to start deliveries).'
-        : 'No Auto Promotion Pro campaigns created yet. Create a campaign and approve it as Owner in Promotion Center.';
+        ? 'No Auto Promotion Pro campaigns exist yet, but a saved /setpromo template is available.'
+        : 'No promotion campaigns exist yet.';
+      actionableHint = legacy.hasTemplate
+        ? 'Run /promoimport (or click "Import /setpromo Template" in Promotion Center), then approve it to start deliveries.'
+        : 'Create a campaign with /setpromo <message> or in Promotion Center, then approve it before running /promonow.';
+    } else if (pendingApprovalCount > 0) {
+      haltCode = 'pending_approval';
+      const firstId = pendingApprovalIds[0];
+      haltReason = `${pendingApprovalCount} campaign(s) awaiting Admin/Owner approval (${pendingApprovalIds.slice(0, 3).join(', ')}).`;
+      actionableHint = `Approve in Promotion Center or run /promoapprove ${firstId}, then execute /promonow ${firstId}.`;
+    } else if (pausedCount > 0) {
+      haltCode = 'all_paused';
+      const firstId = pausedIds[0];
+      haltReason = `${pausedCount} approved campaign(s) are currently paused (${pausedIds.slice(0, 3).join(', ')}).`;
+      actionableHint = `Resume with /promoresume ${firstId} or in Promotion Center before running /promonow.`;
+    } else if (futureScheduledCount > 0) {
+      haltCode = 'future_scheduled';
+      haltReason = `${futureScheduledCount} campaign(s) scheduled for future start${
+        earliestFutureStartAt
+          ? ` (next: ${formatTimestampInTimezone(earliestFutureStartAt, params.config.timezone)})`
+          : ''
+      }.`;
+      actionableHint = 'Wait until the scheduled start time or edit the campaign start time in Promotion Center.';
+    } else if (rejectedCount > 0) {
+      haltCode = 'all_rejected';
+      haltReason = `${rejectedCount} campaign(s) were rejected during review.`;
+      actionableHint = 'Edit a rejected campaign in Promotion Center or save a new template with /setpromo <text>.';
+    } else if (expiredCount > 0) {
+      haltCode = 'all_expired';
+      haltReason = `${expiredCount} campaign(s) have expired.`;
+      actionableHint = 'Extend the expiry time in Promotion Center or create a new campaign.';
     } else {
-      const reasons: string[] = [];
-      if (futureScheduledCount > 0) {
-        reasons.push(
-          `${futureScheduledCount} scheduled for future start${
-            earliestFutureStartAt
-              ? ` (next: ${formatTimestampInTimezone(earliestFutureStartAt, params.config.timezone)})`
-              : ''
-          }`
-        );
-      }
-      if (pendingApprovalCount > 0) {
-        reasons.push(`${pendingApprovalCount} awaiting Owner approval`);
-      }
-      if (pausedCount > 0) {
-        reasons.push(`${pausedCount} paused`);
-      }
-      if (expiredCount > 0) {
-        reasons.push(`${expiredCount} expired`);
-      }
-      haltReason =
-        reasons.length > 0
-          ? `No campaign eligible right now: ${reasons.join('; ')}.`
-          : 'No approved active campaigns matched start/expiry schedule.';
+      haltCode = 'no_campaigns';
+      haltReason = 'No approved active campaigns matched start/expiry schedule.';
+      actionableHint = 'Run /promocampaigns to inspect campaign statuses.';
     }
   }
 
@@ -769,13 +1381,19 @@ export async function diagnoseAutoPromoEligibility(params: {
       eligibleCount: eligibleCampaigns.length,
       totalCampaigns: scoped.length,
       pendingApprovalCount,
+      pendingApprovalIds,
       futureScheduledCount,
       pausedCount,
+      pausedIds,
+      rejectedCount,
       expiredCount,
       earliestFutureStartAt,
       hasLegacyPromoTemplate: legacy.hasTemplate,
       legacyPromoPreview: legacy.text ? legacy.text.slice(0, 180) : null,
+      legacyMigratedCampaignId: params.config.legacyMigration?.migratedCampaignId || null,
+      haltCode,
       haltReason,
+      actionableHint,
     },
   };
 }
@@ -821,57 +1439,50 @@ async function syncNextRunAtForCampaignSchedule(
 export async function createAutoPromoCampaign(
   payload: CampaignInputPayload,
   actor: { uid?: string | null; label: string; isOwner: boolean; autoApproveIfOwner?: boolean }
-): Promise<{ ok: true; campaign: AutoPromoCampaign } | { ok: false; error: string }> {
+): Promise<{ ok: true; campaign: AutoPromoCampaign } | { ok: false; error: string; validation?: AutoPromoValidationResult }> {
+  const config = await getAutoPromoConfig();
   const title = payload.title.trim();
   const text = payload.text.trim();
-  if (title.length < 2 || title.length > 120) {
-    return { ok: false, error: 'Campaign title must be between 2 and 120 characters.' };
+  const cleanImageUrl = payload.imageUrl?.trim() ? payload.imageUrl.trim() : null;
+
+  const validation = validateAutoPromoCampaignInput(
+    {
+      title,
+      text,
+      imageUrl: cleanImageUrl,
+      buttons: payload.buttons,
+      startAt: payload.startAt,
+      expiresAt: payload.expiresAt,
+      targetGroupIds: payload.targetGroupIds,
+    },
+    config.timezone
+  );
+
+  if (!validation.valid) {
+    return { ok: false, error: validation.errors[0] || 'Campaign validation failed.', validation };
   }
-  if (text.length < 4 || text.length > 3800) {
-    return { ok: false, error: 'Campaign message must be between 4 and 3800 characters.' };
-  }
-  let cleanImageUrl: string | null = null;
-  if (payload.imageUrl && payload.imageUrl.trim()) {
-    if (!isPublicHttpsUrl(payload.imageUrl.trim())) {
-      return { ok: false, error: 'Image URL must be a valid public HTTPS URL.' };
-    }
-    cleanImageUrl = payload.imageUrl.trim();
-    if (text.length > 1000) {
-      return { ok: false, error: 'Caption for image campaigns must be <= 1000 characters (Telegram limit).' };
-    }
-  }
+
   const cleanButtons: AutoPromoButton[] = [];
   for (const btn of payload.buttons || []) {
     const bText = (btn.text || '').trim();
     const bUrl = (btn.url || '').trim();
     if (!bText && !bUrl) continue;
-    if (!bText || bText.length > 64) {
-      return { ok: false, error: 'Inline button label must be 1-64 characters.' };
-    }
-    if (!isValidPromoButtonUrl(bUrl)) {
-      return { ok: false, error: `Invalid button URL "${bUrl}". Use https://, http://, or tg://.` };
-    }
     cleanButtons.push({ text: bText, url: bUrl });
     if (cleanButtons.length >= 6) break;
   }
 
-  const config = await getAutoPromoConfig();
   const parsedStart = parseCampaignDateInput(payload.startAt, config.timezone);
-  if (!parsedStart.ok) return { ok: false, error: `Start time error: ${parsedStart.error}` };
+  if (!parsedStart.ok) return { ok: false, error: `Start time error: ${parsedStart.error}`, validation };
   const parsedExpires = parseCampaignDateInput(payload.expiresAt, config.timezone);
-  if (!parsedExpires.ok) return { ok: false, error: `Expiry time error: ${parsedExpires.error}` };
+  if (!parsedExpires.ok) return { ok: false, error: `Expiry time error: ${parsedExpires.error}`, validation };
 
   const startAt = parsedStart.iso;
   const expiresAt = parsedExpires.iso;
 
-  if (startAt && expiresAt && Date.parse(expiresAt) <= Date.parse(startAt)) {
-    return { ok: false, error: 'Expiry time must be after start time.' };
-  }
-
   const nowMs = Date.now();
   const isAlreadyExpired = Boolean(expiresAt && Date.parse(expiresAt) <= nowMs);
   if (isAlreadyExpired && actor.isOwner && actor.autoApproveIfOwner) {
-    return { ok: false, error: 'Cannot activate a campaign whose expiry time is already in the past.' };
+    return { ok: false, error: 'Cannot activate a campaign whose expiry time is already in the past.', validation };
   }
 
   const nowIso = new Date().toISOString();
@@ -888,9 +1499,14 @@ export async function createAutoPromoCampaign(
     approvedByOwner: approved,
     approvedAt: approved ? nowIso : null,
     approvedBy: approved ? actor.label : null,
+    rejectedAt: null,
+    rejectedBy: null,
+    rejectionReason: null,
     startAt,
     expiresAt,
     source: payload.source || 'manual',
+    legacySourceHash: payload.legacySourceHash || null,
+    validation,
     createdBy: actor.label,
     sentCount: 0,
     failedCount: 0,
@@ -901,7 +1517,7 @@ export async function createAutoPromoCampaign(
     updatedAt: nowIso,
   };
 
-  const list = await listAutoPromoCampaigns();
+  const list = await readRawAutoPromoCampaigns();
   await saveCampaignsList([campaign, ...list], actor.uid);
 
   if (campaign.status === 'active' && campaign.approvedByOwner) {
@@ -915,7 +1531,7 @@ export async function createAutoPromoCampaign(
     targetType: 'auto_promo_campaign',
     targetId: campaign.id,
     status: 'success',
-    details: { title: campaign.title, status: campaign.status, approvedByOwner: approved },
+    details: { title: campaign.title, status: campaign.status, approvedByOwner: approved, source: campaign.source },
   }).catch(() => {});
 
   return { ok: true, campaign };
@@ -925,67 +1541,60 @@ export async function updateAutoPromoCampaign(
   id: string,
   payload: Partial<CampaignInputPayload>,
   actor: { uid?: string | null; label: string; isOwner: boolean }
-): Promise<{ ok: true; campaign: AutoPromoCampaign } | { ok: false; error: string }> {
-  const list = await listAutoPromoCampaigns();
+): Promise<{ ok: true; campaign: AutoPromoCampaign } | { ok: false; error: string; validation?: AutoPromoValidationResult }> {
+  const list = await readRawAutoPromoCampaigns();
   const idx = list.findIndex((c) => c.id === id);
   if (idx === -1) return { ok: false, error: 'Campaign not found.' };
   const current = list[idx];
 
+  const nextTitle = payload.title !== undefined ? payload.title.trim() : current.title;
   const nextImageUrl =
     payload.imageUrl !== undefined
       ? payload.imageUrl?.trim()
         ? payload.imageUrl.trim()
         : null
       : current.imageUrl;
-  if (nextImageUrl && !isPublicHttpsUrl(nextImageUrl)) {
-    return { ok: false, error: 'Image URL must be a valid public HTTPS URL.' };
-  }
-
   const nextText = payload.text !== undefined ? payload.text.trim() : current.text;
-  if (nextText.length < 4 || nextText.length > (nextImageUrl ? 1000 : 3800)) {
-    return {
-      ok: false,
-      error: nextImageUrl
-        ? 'Caption for image campaign must be 4-1000 characters.'
-        : 'Campaign text must be 4-3800 characters.',
-    };
-  }
-
-  let nextButtons = current.buttons;
-  if (payload.buttons !== undefined) {
-    const cleanButtons: AutoPromoButton[] = [];
-    for (const btn of payload.buttons) {
-      const bText = (btn.text || '').trim();
-      const bUrl = (btn.url || '').trim();
-      if (!bText && !bUrl) continue;
-      if (!bText || bText.length > 64) {
-        return { ok: false, error: 'Inline button label must be 1-64 characters.' };
-      }
-      if (!isValidPromoButtonUrl(bUrl)) {
-        return { ok: false, error: `Invalid button URL "${bUrl}".` };
-      }
-      cleanButtons.push({ text: bText, url: bUrl });
-    }
-    nextButtons = cleanButtons.slice(0, 6);
-  }
+  const rawButtons = payload.buttons !== undefined ? payload.buttons : current.buttons;
 
   const config = await getAutoPromoConfig();
+  const validation = validateAutoPromoCampaignInput(
+    {
+      title: nextTitle,
+      text: nextText,
+      imageUrl: nextImageUrl,
+      buttons: rawButtons,
+      startAt: payload.startAt !== undefined ? payload.startAt : current.startAt,
+      expiresAt: payload.expiresAt !== undefined ? payload.expiresAt : current.expiresAt,
+      targetGroupIds: payload.targetGroupIds !== undefined ? payload.targetGroupIds : current.targetGroupIds,
+    },
+    config.timezone
+  );
+  if (!validation.valid) {
+    return { ok: false, error: validation.errors[0] || 'Campaign validation failed.', validation };
+  }
+
+  const cleanButtons: AutoPromoButton[] = [];
+  for (const btn of rawButtons) {
+    const bText = (btn.text || '').trim();
+    const bUrl = (btn.url || '').trim();
+    if (!bText && !bUrl) continue;
+    cleanButtons.push({ text: bText, url: bUrl });
+    if (cleanButtons.length >= 6) break;
+  }
+
   let nextStartAt = current.startAt;
   if (payload.startAt !== undefined) {
     const parsedStart = parseCampaignDateInput(payload.startAt, config.timezone);
-    if (!parsedStart.ok) return { ok: false, error: `Start time error: ${parsedStart.error}` };
+    if (!parsedStart.ok) return { ok: false, error: `Start time error: ${parsedStart.error}`, validation };
     nextStartAt = parsedStart.iso;
   }
 
   let nextExpiresAt = current.expiresAt;
   if (payload.expiresAt !== undefined) {
     const parsedExpires = parseCampaignDateInput(payload.expiresAt, config.timezone);
-    if (!parsedExpires.ok) return { ok: false, error: `Expiry time error: ${parsedExpires.error}` };
+    if (!parsedExpires.ok) return { ok: false, error: `Expiry time error: ${parsedExpires.error}`, validation };
     nextExpiresAt = parsedExpires.iso;
-  }
-
-  if (nextStartAt && nextExpiresAt && Date.parse(nextExpiresAt) <= Date.parse(nextStartAt)) {
-    return { ok: false, error: 'Expiry time must be after start time.' };
   }
 
   const nowMs = Date.now();
@@ -995,7 +1604,7 @@ export async function updateAutoPromoCampaign(
   const contentChanged =
     nextText !== current.text ||
     nextImageUrl !== current.imageUrl ||
-    JSON.stringify(nextButtons) !== JSON.stringify(current.buttons);
+    JSON.stringify(cleanButtons) !== JSON.stringify(current.buttons);
 
   // Content changes made by a non-owner admin strictly require fresh owner approval
   let nextApproved = contentChanged && !actor.isOwner ? false : current.approvedByOwner;
@@ -1004,7 +1613,7 @@ export async function updateAutoPromoCampaign(
 
   if (actor.isOwner && payload.approveAndActivate) {
     if (isNowExpired) {
-      return { ok: false, error: 'Cannot activate a campaign whose expiry time is already in the past.' };
+      return { ok: false, error: 'Cannot activate a campaign whose expiry time is already in the past.', validation };
     }
     nextApproved = true;
     nextApprovedAt = nextApprovedAt || nowIso;
@@ -1018,17 +1627,16 @@ export async function updateAutoPromoCampaign(
     nextStatus = 'pending_approval';
   } else if (actor.isOwner && payload.approveAndActivate) {
     nextStatus = 'active';
-  } else if (current.status === 'expired') {
-    // Expiry was extended or cleared into future while previously expired
+  } else if (current.status === 'expired' || current.status === 'rejected') {
     nextStatus = nextApproved ? 'paused' : 'pending_approval';
   }
 
   const updated: AutoPromoCampaign = {
     ...current,
-    title: payload.title !== undefined ? payload.title.trim() : current.title,
+    title: nextTitle,
     text: nextText,
     imageUrl: nextImageUrl,
-    buttons: nextButtons,
+    buttons: cleanButtons,
     categoryFilter:
       payload.categoryFilter !== undefined ? payload.categoryFilter.trim() || 'all' : current.categoryFilter,
     targetGroupIds:
@@ -1040,6 +1648,10 @@ export async function updateAutoPromoCampaign(
     approvedByOwner: nextApproved,
     approvedAt: nextApprovedAt,
     approvedBy: nextApprovedBy,
+    rejectedAt: nextStatus === 'rejected' ? current.rejectedAt ?? null : null,
+    rejectedBy: nextStatus === 'rejected' ? current.rejectedBy ?? null : null,
+    rejectionReason: nextStatus === 'rejected' ? current.rejectionReason ?? null : null,
+    validation,
     status: nextStatus,
     updatedAt: nowIso,
   };
@@ -1068,12 +1680,35 @@ export async function approveAutoPromoCampaign(
   id: string,
   activateNow: boolean,
   actor: { uid?: string | null; label: string }
-): Promise<{ ok: true; campaign: AutoPromoCampaign } | { ok: false; error: string }> {
-  const list = await listAutoPromoCampaigns();
+): Promise<{ ok: true; campaign: AutoPromoCampaign } | { ok: false; error: string; validation?: AutoPromoValidationResult }> {
+  const [config, list] = await Promise.all([
+    getAutoPromoConfig(),
+    readRawAutoPromoCampaigns(),
+  ]);
   const idx = list.findIndex((c) => c.id === id);
-  if (idx === -1) return { ok: false, error: 'Campaign not found.' };
+  if (idx === -1) return { ok: false, error: `Campaign ID "${id}" not found.` };
 
   const current = list[idx];
+  const validation = validateAutoPromoCampaignInput(
+    {
+      title: current.title,
+      text: current.text,
+      imageUrl: current.imageUrl,
+      buttons: current.buttons,
+      startAt: current.startAt,
+      expiresAt: current.expiresAt,
+      targetGroupIds: current.targetGroupIds,
+    },
+    config.timezone
+  );
+  if (!validation.valid) {
+    return {
+      ok: false,
+      error: `Campaign validation failed before approval: ${validation.errors.join(' ')}`,
+      validation,
+    };
+  }
+
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const isExpired = Boolean(
@@ -1084,6 +1719,7 @@ export async function approveAutoPromoCampaign(
     return {
       ok: false,
       error: 'Cannot activate an expired campaign. Edit and extend or clear its Expiry Time first.',
+      validation,
     };
   }
 
@@ -1091,7 +1727,7 @@ export async function approveAutoPromoCampaign(
     ? 'expired'
     : activateNow
       ? 'active'
-      : current.status === 'pending_approval' || current.status === 'draft'
+      : current.status === 'pending_approval' || current.status === 'draft' || current.status === 'rejected'
         ? 'paused'
         : current.status;
 
@@ -1100,6 +1736,10 @@ export async function approveAutoPromoCampaign(
     approvedByOwner: true,
     approvedAt: nowIso,
     approvedBy: actor.label,
+    rejectedAt: null,
+    rejectedBy: null,
+    rejectionReason: null,
+    validation,
     status: nextStatus,
     updatedAt: nowIso,
   };
@@ -1123,22 +1763,88 @@ export async function approveAutoPromoCampaign(
   return { ok: true, campaign: updated };
 }
 
-export async function importLegacyPromoAsPendingDraft(actor: {
-  uid?: string | null;
-  label: string;
-}): Promise<{ ok: true; campaign: AutoPromoCampaign } | { ok: false; error: string }> {
+export async function rejectAutoPromoCampaign(
+  id: string,
+  reason: string,
+  actor: { uid?: string | null; label: string }
+): Promise<{ ok: true; campaign: AutoPromoCampaign } | { ok: false; error: string }> {
+  const list = await readRawAutoPromoCampaigns();
+  const idx = list.findIndex((c) => c.id === id);
+  if (idx === -1) return { ok: false, error: `Campaign ID "${id}" not found.` };
+
+  const current = list[idx];
+  const nowIso = new Date().toISOString();
+  const cleanReason = (reason || 'Rejected during admin review.').trim().slice(0, 300);
+
+  const updated: AutoPromoCampaign = {
+    ...current,
+    approvedByOwner: false,
+    approvedAt: null,
+    approvedBy: null,
+    rejectedAt: nowIso,
+    rejectedBy: actor.label,
+    rejectionReason: cleanReason,
+    status: 'rejected',
+    updatedAt: nowIso,
+  };
+  list[idx] = updated;
+  await saveCampaignsList(list, actor.uid);
+
+  await writeAuditLog({
+    actorUid: actor.uid ?? null,
+    actorEmail: actor.label,
+    action: 'auto_promo_campaign_rejected',
+    targetType: 'auto_promo_campaign',
+    targetId: id,
+    status: 'success',
+    details: { title: updated.title, reason: cleanReason },
+  }).catch(() => {});
+
+  return { ok: true, campaign: updated };
+}
+
+export async function importLegacyPromoAsPendingDraft(
+  actor: {
+    uid?: string | null;
+    label: string;
+  },
+  options?: { forceNew?: boolean }
+): Promise<
+  | { ok: true; campaign: AutoPromoCampaign; alreadyImported: boolean; validation: AutoPromoValidationResult }
+  | { ok: false; error: string }
+> {
   const legacy = await getLegacyPromoTemplateSummary();
-  if (!legacy.hasTemplate || !legacy.text) {
-    return { ok: false, error: 'No saved legacy /setpromo message template found.' };
+  if (!legacy.hasTemplate || !legacy.text || !legacy.hash) {
+    return { ok: false, error: 'No saved legacy /setpromo message template found in database.' };
   }
-  // Strictly create as pending_approval — NEVER bypass owner approval!
-  return createAutoPromoCampaign(
+
+  const [config, list] = await Promise.all([
+    getAutoPromoConfig(),
+    readRawAutoPromoCampaigns(),
+  ]);
+
+  if (!options?.forceNew) {
+    const existing = list.find((c) => c.legacySourceHash === legacy.hash);
+    if (existing) {
+      const validation =
+        existing.validation ||
+        validateAutoPromoCampaignInput({ title: existing.title, text: existing.text }, config.timezone);
+      return { ok: true, campaign: existing, alreadyImported: true, validation };
+    }
+  }
+
+  const sanitizedText = sanitizeLegacyTemplateForTelegramHtml(legacy.text).slice(0, 3800);
+  const title = deriveLegacyCampaignTitle(legacy.text);
+
+  // Strictly create as pending_approval — NEVER bypass owner/admin approval!
+  const created = await createAutoPromoCampaign(
     {
-      title: 'Imported /setpromo Template (Review Required)',
-      text: legacy.text.slice(0, 3800),
+      title,
+      text: sanitizedText,
       categoryFilter: 'all',
       targetGroupIds: [],
-      source: 'telegram',
+      source: 'legacy_setpromo',
+      legacySourceHash: legacy.hash,
     },
     {
       uid: actor.uid,
@@ -1147,6 +1853,28 @@ export async function importLegacyPromoAsPendingDraft(actor: {
       autoApproveIfOwner: false,
     }
   );
+  if (!created.ok) return { ok: false, error: created.error };
+
+  await saveAutoPromoConfig(
+    {
+      legacyMigration: {
+        migratedHash: legacy.hash,
+        migratedCampaignId: created.campaign.id,
+        migratedAt: created.campaign.createdAt,
+        legacyUpdatedAt: legacy.updatedAt,
+      },
+    },
+    { uid: actor.uid, label: actor.label }
+  ).catch(() => {});
+
+  return {
+    ok: true,
+    campaign: created.campaign,
+    alreadyImported: false,
+    validation:
+      created.campaign.validation ||
+      validateAutoPromoCampaignInput({ title, text: sanitizedText }, config.timezone),
+  };
 }
 
 export async function setAutoPromoCampaignAction(
@@ -1154,9 +1882,12 @@ export async function setAutoPromoCampaignAction(
   action: 'pause' | 'resume' | 'delete',
   actor: { uid?: string | null; label: string; isOwner: boolean }
 ): Promise<{ ok: true; deleted?: boolean; campaign?: AutoPromoCampaign } | { ok: false; error: string }> {
-  const list = await listAutoPromoCampaigns();
+  const [config, list] = await Promise.all([
+    getAutoPromoConfig(),
+    readRawAutoPromoCampaigns(),
+  ]);
   const idx = list.findIndex((c) => c.id === id);
-  if (idx === -1) return { ok: false, error: 'Campaign not found.' };
+  if (idx === -1) return { ok: false, error: `Campaign ID "${id}" not found.` };
 
   const target = list[idx];
   if (action === 'delete') {
@@ -1184,7 +1915,24 @@ export async function setAutoPromoCampaignAction(
         error: 'Cannot resume an expired campaign. Edit and extend or clear its Expiry Time first.',
       };
     }
-    if (!target.approvedByOwner) {
+    const validation = validateAutoPromoCampaignInput(
+      {
+        title: target.title,
+        text: target.text,
+        imageUrl: target.imageUrl,
+        buttons: target.buttons,
+        startAt: target.startAt,
+        expiresAt: target.expiresAt,
+        targetGroupIds: target.targetGroupIds,
+      },
+      config.timezone
+    );
+    if (!validation.valid) {
+      return { ok: false, error: `Cannot activate invalid campaign: ${validation.errors[0]}` };
+    }
+    target.validation = validation;
+
+    if (!target.approvedByOwner || target.status === 'rejected') {
       if (!actor.isOwner) {
         return {
           ok: false,
@@ -1194,6 +1942,9 @@ export async function setAutoPromoCampaignAction(
       target.approvedByOwner = true;
       target.approvedAt = new Date().toISOString();
       target.approvedBy = actor.label;
+      target.rejectedAt = null;
+      target.rejectedBy = null;
+      target.rejectionReason = null;
     }
   }
 
@@ -1341,11 +2092,14 @@ async function verifyGroupBotSendPermission(
 }
 
 export async function getAutoPromoGroupReports(verifyLive = false): Promise<EligibleGroupReport[]> {
-  const [config, allGroups, prefs] = await Promise.all([
+  const [config, rawGroups, prefs] = await Promise.all([
     getAutoPromoConfig(),
     db.select().from(groups).where(eq(groups.isActive, true)).orderBy(desc(groups.memberCount)),
     getGroupPrefsMap(),
   ]);
+
+  // Strictly include real Telegram groups/supergroups (negative chat IDs only; exclude private user IDs)
+  const allGroups = rawGroups.filter((g) => isValidTelegramGroupChatId(g.telegramChatId));
 
   const now = new Date();
   const { dateKey } = getLocalHourAndDateKey(now, config.timezone);
@@ -1444,6 +2198,18 @@ function buildCampaignReplyMarkup(
   return rows.length > 0 ? { inline_keyboard: rows } : undefined;
 }
 
+function extractRetryAfterSeconds(errorMsg: string, explicitRetryAfter?: number): number | undefined {
+  if (typeof explicitRetryAfter === 'number' && Number.isFinite(explicitRetryAfter) && explicitRetryAfter > 0) {
+    return Math.ceil(explicitRetryAfter);
+  }
+  const m = errorMsg.match(/retry\s+after\s+(\d+)/i);
+  if (m) {
+    const parsed = Number(m[1]);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
 async function deliverCampaignToGroup(params: {
   campaign: AutoPromoCampaign;
   group: typeof groups.$inferSelect;
@@ -1456,6 +2222,7 @@ async function deliverCampaignToGroup(params: {
   failedDelta: number;
   skippedDelta: number;
   permissionFailed?: boolean;
+  floodRetryAfterSec?: number;
 }> {
   const nowIso = new Date().toISOString();
   const hash = computeContentHash(params.campaign);
@@ -1531,8 +2298,8 @@ async function deliverCampaignToGroup(params: {
   }
 
   const errCode = sendResult.errorCode ?? null;
-  const retryAfterSec = sendResult.retryAfter;
-  const isFloodWait = errCode === 429;
+  const retryAfterSec = extractRetryAfterSeconds(sendResult.error, sendResult.retryAfter);
+  const isFloodWait = errCode === 429 || /too many requests|flood/i.test(sendResult.error);
   const isTransient =
     isFloodWait ||
     errCode === 500 ||
@@ -1558,7 +2325,7 @@ async function deliverCampaignToGroup(params: {
         triggerType: params.triggerType,
         status: 'pending',
         telegramMessageId: null,
-        errorCode: errCode,
+        errorCode: errCode || (isFloodWait ? 429 : null),
         errorMessage: `${sendResult.error} (retry scheduled in ${delaySec}s)`,
         retryAfterAt: new Date(Date.now() + delaySec * 1000).toISOString(),
         attempt: params.attempt,
@@ -1569,6 +2336,7 @@ async function deliverCampaignToGroup(params: {
       sentDelta: 0,
       failedDelta: 0,
       skippedDelta: 0,
+      floodRetryAfterSec: isFloodWait ? delaySec : undefined,
     };
   }
 
@@ -1620,6 +2388,10 @@ export async function runAutoPromoCycle(options: {
   failed: number;
   skipped: number;
   pending: number;
+  campaignIds: string[];
+  executedCampaigns: ExecutedCampaignStat[];
+  haltCode: AutoPromoHaltCode;
+  actionableHint?: string | null;
   note: string;
   diagnostics?: AutoPromoDiagnostics;
 }> {
@@ -1630,6 +2402,10 @@ export async function runAutoPromoCycle(options: {
       failed: 0,
       skipped: 0,
       pending: 0,
+      campaignIds: [],
+      executedCampaigns: [],
+      haltCode: 'cycle_in_flight',
+      actionableHint: 'Wait a few seconds for the active cycle to finish, then check /promostatus.',
       note: 'A promotion cycle is already running.',
     };
   }
@@ -1649,6 +2425,10 @@ export async function runAutoPromoCycle(options: {
           failed: 0,
           skipped: 0,
           pending: 0,
+          campaignIds: [],
+          executedCampaigns: [],
+          haltCode: 'emergency_stop' as AutoPromoHaltCode,
+          actionableHint: 'Clear Emergency Stop in /promosettings or Promotion Center before sending promotions.',
           note: 'Emergency Stop is active. Clear Emergency Stop before sending promotions.',
         };
       }
@@ -1660,7 +2440,11 @@ export async function runAutoPromoCycle(options: {
           failed: 0,
           skipped: 0,
           pending: 0,
-          note: 'Auto Promotion is disabled.',
+          campaignIds: [],
+          executedCampaigns: [],
+          haltCode: 'scheduler_disabled' as AutoPromoHaltCode,
+          actionableHint: 'Run /promoon to enable automated scheduled runs, or run /promonow for a one-time delivery.',
+          note: 'Auto Promotion scheduler is disabled.',
         };
       }
 
@@ -1676,6 +2460,9 @@ export async function runAutoPromoCycle(options: {
               failed: 0,
               skipped: 0,
               pending: 0,
+              campaignIds: [],
+              executedCampaigns: [],
+              haltCode: 'none',
               finishedAt: now.toISOString(),
               note: `Skipped during Quiet Hours (${config.quietStartHour}:00-${config.quietEndHour}:00 ${config.timezone})`,
             },
@@ -1688,6 +2475,9 @@ export async function runAutoPromoCycle(options: {
           failed: 0,
           skipped: 0,
           pending: 0,
+          campaignIds: [],
+          executedCampaigns: [],
+          haltCode: 'none' as AutoPromoHaltCode,
           note: `Skipped during Quiet Hours (${config.quietStartHour}:00-${config.quietEndHour}:00 ${config.timezone}).`,
         };
       }
@@ -1700,10 +2490,15 @@ export async function runAutoPromoCycle(options: {
           failed: 0,
           skipped: 0,
           pending: 0,
+          campaignIds: [],
+          executedCampaigns: [],
+          haltCode: 'bot_offline' as AutoPromoHaltCode,
+          actionableHint: 'Verify TELEGRAM_BOT_TOKEN and restart the bot connection.',
           note: 'Telegram Bot is offline or not connected.',
         };
       }
 
+      // listAutoPromoCampaigns automatically runs idempotent legacy /setpromo migration first
       const campaigns = await listAutoPromoCampaigns();
       const { eligibleCampaigns, diagnostics } = await diagnoseAutoPromoEligibility({
         campaigns,
@@ -1734,37 +2529,120 @@ export async function runAutoPromoCycle(options: {
               failed: 0,
               skipped: 0,
               pending: 0,
+              campaignIds: [],
+              executedCampaigns: [],
+              haltCode: diagnostics.haltCode,
               finishedAt: new Date().toISOString(),
               note,
             },
           },
           { uid: options.actorUid, label: options.actorLabel }
         );
-        return { ok: false, sent: 0, failed: 0, skipped: 0, pending: 0, note, diagnostics };
+        return {
+          ok: false,
+          sent: 0,
+          failed: 0,
+          skipped: 0,
+          pending: 0,
+          campaignIds: [],
+          executedCampaigns: [],
+          haltCode: diagnostics.haltCode,
+          actionableHint: diagnostics.actionableHint,
+          note,
+          diagnostics,
+        };
       }
 
-      const activeGroups = await db
+      const rawGroups = await db
         .select()
         .from(groups)
         .where(and(eq(groups.isActive, true), eq(groups.isVerified, true)))
         .orderBy(desc(groups.memberCount));
 
-      const prefs = await getGroupPrefsMap();
+      // Strictly filter to real negative-ID Telegram groups/supergroups
+      const activeGroups = rawGroups.filter((g) => isValidTelegramGroupChatId(g.telegramChatId));
+
+      if (activeGroups.length === 0) {
+        const note = 'No verified active Telegram groups are connected yet.';
+        await saveAutoPromoConfig(
+          {
+            lastRunAt: now.toISOString(),
+            lastRunSummary: {
+              triggeredBy: options.actorLabel,
+              sent: 0,
+              failed: 0,
+              skipped: 0,
+              pending: 0,
+              campaignIds: eligibleCampaigns.map((c) => c.id),
+              executedCampaigns: [],
+              haltCode: 'no_eligible_groups',
+              finishedAt: new Date().toISOString(),
+              note,
+            },
+          },
+          { uid: options.actorUid, label: options.actorLabel }
+        );
+        return {
+          ok: false,
+          sent: 0,
+          failed: 0,
+          skipped: 0,
+          pending: 0,
+          campaignIds: eligibleCampaigns.map((c) => c.id),
+          executedCampaigns: [],
+          haltCode: 'no_eligible_groups' as AutoPromoHaltCode,
+          actionableHint: 'Add the bot to a verified Telegram group with send-message permission and check /promogroups verify.',
+          note,
+          diagnostics,
+        };
+      }
+
+      const [prefs, existingHistory] = await Promise.all([
+        getGroupPrefsMap(),
+        getDeliveryHistory(),
+      ]);
       const { dateKey } = getLocalHourAndDateKey(now, config.timezone);
+
+      // Build duplicate-prevention lookup indexes from persistent delivery history
+      const pendingRetryKeys = new Set<string>();
+      const recentSentByPair = new Map<string, number>();
+      const cooldownMs = config.minMinutesBetweenSameGroup * 60_000;
+      const nowMs = Date.now();
+      for (const h of existingHistory) {
+        const pairKey = `${h.campaignId}:${h.groupId}`;
+        if (h.status === 'pending' && h.attempt < 3) {
+          pendingRetryKeys.add(pairKey);
+        } else if (h.status === 'sent') {
+          const ts = Date.parse(h.updatedAt || h.createdAt);
+          if (Number.isFinite(ts)) {
+            const prev = recentSentByPair.get(pairKey) || 0;
+            if (ts > prev) recentSentByPair.set(pairKey, ts);
+          }
+        }
+      }
 
       let sent = 0;
       let failed = 0;
       let skipped = 0;
       let pending = 0;
       let categoryOrTargetExcluded = 0;
+      let consecutiveFloodWaits = 0;
+      let floodDeferUntilMs = 0;
       let rotationCursor = config.rotationIndex % eligibleCampaigns.length;
       const newRecords: AutoPromoDeliveryRecord[] = [];
-      const campaignStats = new Map<string, { sent: number; failed: number; skipped: number; pending: number }>();
+      const campaignStats = new Map<string, ExecutedCampaignStat>();
 
-      const bumpStat = (cid: string, field: 'sent' | 'failed' | 'skipped' | 'pending') => {
-        const cur = campaignStats.get(cid) || { sent: 0, failed: 0, skipped: 0, pending: 0 };
+      const bumpStat = (campaign: AutoPromoCampaign, field: 'sent' | 'failed' | 'skipped' | 'pending') => {
+        const cur = campaignStats.get(campaign.id) || {
+          campaignId: campaign.id,
+          title: campaign.title,
+          sent: 0,
+          failed: 0,
+          skipped: 0,
+          pending: 0,
+        };
         cur[field] += 1;
-        campaignStats.set(cid, cur);
+        campaignStats.set(campaign.id, cur);
       };
 
       for (const grp of activeGroups) {
@@ -1790,7 +2668,7 @@ export async function runAutoPromoCycle(options: {
 
         const recordSkip = (campaign: AutoPromoCampaign, reason: string) => {
           skipped += 1;
-          bumpStat(campaign.id, 'skipped');
+          bumpStat(campaign, 'skipped');
           newRecords.push({
             id: `skp_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
             campaignId: campaign.id,
@@ -1811,7 +2689,7 @@ export async function runAutoPromoCycle(options: {
           });
         };
 
-        // Pick a campaign targeting this group via rotation without repeating consecutive duplicate content
+        // Pick a campaign targeting this group via rotation
         const groupMatchingCampaigns = eligibleCampaigns.filter((c) => {
           if (c.targetGroupIds.length > 0 && !c.targetGroupIds.includes(grp.id)) return false;
           if (c.categoryFilter && c.categoryFilter !== 'all') {
@@ -1825,7 +2703,8 @@ export async function runAutoPromoCycle(options: {
           continue;
         }
 
-        // Rotate across matching campaigns, preferring one whose hash differs from lastMessageHash
+        // Prefer a different campaign hash than lastMessageHash when multiple campaigns exist;
+        // when only 1 campaign matches, allow delivery once the cooldown window has elapsed!
         let chosen: AutoPromoCampaign | null = null;
         for (let offset = 0; offset < groupMatchingCampaigns.length; offset++) {
           const candidate = groupMatchingCampaigns[(rotationCursor + offset) % groupMatchingCampaigns.length];
@@ -1835,11 +2714,34 @@ export async function runAutoPromoCycle(options: {
             break;
           }
         }
-
         if (!chosen) {
+          const singleCandidate = groupMatchingCampaigns[rotationCursor % groupMatchingCampaigns.length];
+          const lastDeliveredMs = pref.lastDeliveredAt ? Date.parse(pref.lastDeliveredAt) : 0;
+          if (!lastDeliveredMs || Date.now() - lastDeliveredMs >= cooldownMs) {
+            chosen = singleCandidate;
+            rotationCursor = (rotationCursor + 1) % eligibleCampaigns.length;
+          } else {
+            const minsLeft = Math.ceil((cooldownMs - (Date.now() - lastDeliveredMs)) / 60_000);
+            recordSkip(
+              singleCandidate,
+              `Duplicate prevention: exact campaign already delivered here (${minsLeft}m cooldown left).`
+            );
+            continue;
+          }
+        }
+
+        const pairKey = `${chosen.id}:${grp.id}`;
+        if (pendingRetryKeys.has(pairKey)) {
+          recordSkip(chosen, 'Duplicate prevention: pending flood-limit retry is already queued for this group.');
+          continue;
+        }
+
+        const lastPairSentMs = recentSentByPair.get(pairKey);
+        if (lastPairSentMs && nowMs - lastPairSentMs < cooldownMs) {
+          const minsLeft = Math.ceil((cooldownMs - (nowMs - lastPairSentMs)) / 60_000);
           recordSkip(
-            groupMatchingCampaigns[0],
-            'Duplicate prevention: this exact promotion was already the latest sent here.'
+            chosen,
+            `Duplicate prevention: campaign ${chosen.id} already delivered here (${minsLeft}m cooldown left).`
           );
           continue;
         }
@@ -1884,6 +2786,35 @@ export async function runAutoPromoCycle(options: {
           continue;
         }
 
+        // If Telegram already triggered repeated 429 flood-limits in this cycle, schedule cleanly for staggered retry
+        if (consecutiveFloodWaits >= 3 && floodDeferUntilMs > Date.now()) {
+          floodDeferUntilMs += 3_000;
+          const retryIso = new Date(floodDeferUntilMs).toISOString();
+          const deferredRecord: AutoPromoDeliveryRecord = {
+            id: `dlv_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+            campaignId: chosen.id,
+            campaignTitle: chosen.title,
+            groupId: grp.id,
+            telegramChatId: grp.telegramChatId,
+            groupTitle: grp.title,
+            triggerType: options.trigger,
+            status: 'pending',
+            telegramMessageId: null,
+            errorCode: 429,
+            errorMessage: `Deferred due to Telegram flood protection (scheduled retry at ${retryIso})`,
+            retryAfterAt: retryIso,
+            attempt: 1,
+            messageHash: computeContentHash(chosen),
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          newRecords.push(deferredRecord);
+          pendingRetryKeys.add(pairKey);
+          pending += 1;
+          bumpStat(chosen, 'pending');
+          continue;
+        }
+
         // Real Telegram delivery
         const delivery = await deliverCampaignToGroup({
           campaign: chosen,
@@ -1894,9 +2825,11 @@ export async function runAutoPromoCycle(options: {
         newRecords.push(delivery.record);
 
         if (delivery.record.status === 'sent') {
+          consecutiveFloodWaits = 0;
           sent += 1;
-          bumpStat(chosen.id, 'sent');
+          bumpStat(chosen, 'sent');
           chosen.lastSentAt = delivery.record.updatedAt;
+          recentSentByPair.set(pairKey, Date.now());
           const latestPref = prefs[grp.telegramChatId] || pref;
           prefs[grp.telegramChatId] = {
             ...latestPref,
@@ -1911,10 +2844,18 @@ export async function runAutoPromoCycle(options: {
           };
         } else if (delivery.record.status === 'pending') {
           pending += 1;
-          bumpStat(chosen.id, 'pending');
+          bumpStat(chosen, 'pending');
+          pendingRetryKeys.add(pairKey);
+          if (delivery.floodRetryAfterSec) {
+            consecutiveFloodWaits += 1;
+            floodDeferUntilMs = Math.max(floodDeferUntilMs, Date.now() + delivery.floodRetryAfterSec * 1000);
+            const coolWaitMs = Math.min(delivery.floodRetryAfterSec * 1000, 8_000);
+            await new Promise((r) => setTimeout(r, coolWaitMs));
+            continue;
+          }
         } else {
           failed += 1;
-          bumpStat(chosen.id, 'failed');
+          bumpStat(chosen, 'failed');
           if (delivery.permissionFailed) {
             const latestPref = prefs[grp.telegramChatId] || pref;
             prefs[grp.telegramChatId] = {
@@ -1940,20 +2881,25 @@ export async function runAutoPromoCycle(options: {
           failedCount: c.failedCount + delta.failed,
           skippedCount: c.skippedCount + delta.skipped,
           pendingCount: c.pendingCount + delta.pending,
+          lastSentAt: delta.sent > 0 ? new Date().toISOString() : c.lastSentAt,
           updatedAt: new Date().toISOString(),
         };
       });
+
+      const executedCampaigns = Array.from(campaignStats.values());
+      const campaignIds =
+        executedCampaigns.length > 0
+          ? executedCampaigns.map((e) => e.campaignId)
+          : eligibleCampaigns.map((c) => c.id);
 
       await saveCampaignsList(updatedCampaigns, options.actorUid);
       await saveGroupPrefsMap(prefs, options.actorUid);
       await appendOrUpdateHistoryRecords(newRecords);
 
       const finishedIso = new Date().toISOString();
-      let note = `Completed cycle across ${activeGroups.length} active group(s).`;
+      let note = `Completed cycle across ${activeGroups.length} verified active group(s) (Campaign: ${campaignIds.join(', ')}).`;
       if (lastAbortSignal) {
         note = `Stopped immediately (${sent} sent before stop).`;
-      } else if (activeGroups.length === 0) {
-        note = 'No verified active Telegram groups connected yet.';
       } else if (sent === 0 && failed === 0 && pending === 0) {
         if (categoryOrTargetExcluded === activeGroups.length) {
           note = '0 deliveries: no active group matched the campaign category/target selection.';
@@ -1976,6 +2922,9 @@ export async function runAutoPromoCycle(options: {
             failed,
             skipped,
             pending,
+            campaignIds,
+            executedCampaigns,
+            haltCode: 'none',
             finishedAt: finishedIso,
             note,
           },
@@ -1988,12 +2937,23 @@ export async function runAutoPromoCycle(options: {
         actorEmail: options.actorLabel,
         action: options.trigger === 'manual' ? 'auto_promo_manual_run' : 'auto_promo_scheduled_run',
         targetType: 'auto_promo',
-        targetId: options.campaignId || 'rotation',
+        targetId: options.campaignId || campaignIds[0] || 'rotation',
         status: failed > 0 && sent === 0 ? 'error' : 'success',
-        details: { sent, failed, skipped, pending, totalGroupsChecked: activeGroups.length, note },
+        details: { sent, failed, skipped, pending, campaignIds, totalGroupsChecked: activeGroups.length, note },
       }).catch(() => {});
 
-      return { ok: true, sent, failed, skipped, pending, note, diagnostics };
+      return {
+        ok: true,
+        sent,
+        failed,
+        skipped,
+        pending,
+        campaignIds,
+        executedCampaigns,
+        haltCode: 'none' as AutoPromoHaltCode,
+        note,
+        diagnostics,
+      };
     });
 
     if (!lockedRun.acquired || !lockedRun.value) {
@@ -2003,6 +2963,10 @@ export async function runAutoPromoCycle(options: {
         failed: 0,
         skipped: 0,
         pending: 0,
+        campaignIds: [],
+        executedCampaigns: [],
+        haltCode: 'lock_busy',
+        actionableHint: 'Wait a few seconds for the active execution lock to release.',
         note: 'Another promotion cycle holds the PostgreSQL execution lock.',
       };
     }
@@ -2017,122 +2981,175 @@ export async function runAutoPromoCycle(options: {
 // Safe Retry Queue Processor (handles 429 FloodWait / Transient Errors)
 // ============================================================
 
-async function processPendingAutoPromoRetries(): Promise<void> {
-  if (cycleInFlight) return;
-  await withAutoPromoPgLock(async () => {
-    const config = await getAutoPromoConfig();
-    if (!config.enabled || config.emergencyStop) return;
-    if (isWithinQuietHours(config, new Date())) return;
+export async function processPendingAutoPromoRetries(options?: {
+  ignoreQuietHours?: boolean;
+}): Promise<{ processed: number; sent: number; failed: number; skipped: number; rescheduled: number }> {
+  const empty = { processed: 0, sent: 0, failed: 0, skipped: 0, rescheduled: 0 };
+  if (cycleInFlight) return empty;
+  try {
+    const locked = await withAutoPromoPgLock(async () => {
+      const config = await getAutoPromoConfig();
+      if (config.emergencyStop) return empty;
+      const inQuiet = !options?.ignoreQuietHours && isWithinQuietHours(config, new Date());
 
-    const history = await getDeliveryHistory();
-    const nowMs = Date.now();
-    const dueRetries = history.filter(
-      (h) =>
-        h.status === 'pending' &&
-        h.attempt < 3 &&
-        (!h.retryAfterAt || Date.parse(h.retryAfterAt) <= nowMs)
-    );
-    if (dueRetries.length === 0) return;
-
-    const campaigns = await listAutoPromoCampaigns();
-    const prefs = await getGroupPrefsMap();
-    const groupIds = Array.from(new Set(dueRetries.map((d) => d.groupId)));
-    const groupRows = await db.select().from(groups).where(inArray(groups.id, groupIds));
-    const groupById = new Map(groupRows.map((g) => [g.id, g]));
-    const { dateKey } = getLocalHourAndDateKey(new Date(), config.timezone);
-
-    const updatedRecords: AutoPromoDeliveryRecord[] = [];
-    for (const item of dueRetries.slice(0, 5)) {
-      const freshCfg = await getAutoPromoConfig();
-      if (!freshCfg.enabled || freshCfg.emergencyStop) break;
-
-      const campaign = campaigns.find(
-        (c) =>
-          c.id === item.campaignId &&
-          c.status === 'active' &&
-          c.approvedByOwner &&
-          (!c.startAt || Date.parse(c.startAt) <= nowMs) &&
-          (!c.expiresAt || Date.parse(c.expiresAt) > nowMs)
+      const history = await getDeliveryHistory();
+      const nowMs = Date.now();
+      const dueRetries = history.filter(
+        (h) =>
+          h.status === 'pending' &&
+          h.attempt < 3 &&
+          (!h.retryAfterAt || Date.parse(h.retryAfterAt) <= nowMs) &&
+          // Honor quiet hours for scheduled retries, but allow manual /promonow flood retries
+          (!inQuiet || h.triggerType === 'manual')
       );
-      const grp = groupById.get(item.groupId);
-      const pref = grp ? prefs[grp.telegramChatId] : undefined;
-      const curCount = Number(pref?.dailyCounts?.[dateKey] || 0);
+      if (dueRetries.length === 0) return empty;
 
-      if (!campaign || !grp || !grp.isActive || pref?.promoOptOut) {
-        updatedRecords.push({
-          ...item,
-          status: 'skipped',
-          errorMessage: 'Cancelled pending retry (campaign paused/expired or group opted out/inactive).',
-          retryAfterAt: null,
-          updatedAt: new Date().toISOString(),
-        });
-        continue;
-      }
+      const campaigns = await readRawAutoPromoCampaigns();
+      const prefs = await getGroupPrefsMap();
+      const groupIds = Array.from(new Set(dueRetries.map((d) => d.groupId)));
+      const groupRows = await db.select().from(groups).where(inArray(groups.id, groupIds));
+      const groupById = new Map(groupRows.map((g) => [g.id, g]));
+      const { dateKey } = getLocalHourAndDateKey(new Date(), config.timezone);
 
-      if (curCount >= freshCfg.maxPromosPerGroupPerDay) {
-        updatedRecords.push({
-          ...item,
-          status: 'skipped',
-          errorMessage: `Cancelled pending retry (daily limit ${curCount}/${freshCfg.maxPromosPerGroupPerDay} reached).`,
-          retryAfterAt: null,
-          updatedAt: new Date().toISOString(),
-        });
-        continue;
-      }
+      const updatedRecords: AutoPromoDeliveryRecord[] = [];
+      let processed = 0;
+      let sent = 0;
+      let failed = 0;
+      let skipped = 0;
+      let rescheduled = 0;
 
-      if (item.messageHash && pref?.lastMessageHash === item.messageHash) {
-        updatedRecords.push({
-          ...item,
-          status: 'skipped',
-          errorMessage: 'Cancelled duplicate retry (identical promotion already delivered).',
-          retryAfterAt: null,
-          updatedAt: new Date().toISOString(),
-        });
-        continue;
-      }
+      for (const item of dueRetries.slice(0, 8)) {
+        const freshCfg = await getAutoPromoConfig();
+        if (freshCfg.emergencyStop) break;
 
-      const res = await deliverCampaignToGroup({
-        campaign,
-        group: grp,
-        triggerType: 'retry',
-        attempt: item.attempt + 1,
-        existingRecordId: item.id,
-      });
-      updatedRecords.push(res.record);
+        processed += 1;
+        const anyCampaign = campaigns.find((c) => c.id === item.campaignId);
+        const eligibleCampaign = campaigns.find(
+          (c) =>
+            c.id === item.campaignId &&
+            c.status === 'active' &&
+            c.approvedByOwner &&
+            (!c.startAt || Date.parse(c.startAt) <= nowMs) &&
+            (!c.expiresAt || Date.parse(c.expiresAt) > nowMs)
+        );
+        const grp = groupById.get(item.groupId);
+        const pref = grp ? prefs[grp.telegramChatId] : undefined;
+        const curCount = Number(pref?.dailyCounts?.[dateKey] || 0);
 
-      if (res.record.status === 'sent') {
-        campaign.sentCount += 1;
-        campaign.lastSentAt = res.record.updatedAt;
-        campaign.pendingCount = Math.max(0, campaign.pendingCount - 1);
-        prefs[grp.telegramChatId] = {
-          ...(pref || {
-            promoOptOut: false,
-            optedOutAt: null,
-            optedOutBy: null,
-            permissionOk: true,
-            permissionNote: 'Verified send ok',
-            lastPermissionCheckedAt: res.record.updatedAt,
-            lastDeliveredAt: null,
-            lastMessageHash: null,
-            dailyCounts: {},
-          }),
-          lastDeliveredAt: res.record.updatedAt,
-          lastMessageHash: res.record.messageHash,
-          dailyCounts: { [dateKey]: curCount + 1 },
+        const cancelPending = (reason: string) => {
+          skipped += 1;
+          if (anyCampaign) {
+            anyCampaign.pendingCount = Math.max(0, anyCampaign.pendingCount - 1);
+            anyCampaign.skippedCount += 1;
+            anyCampaign.updatedAt = new Date().toISOString();
+          }
+          updatedRecords.push({
+            ...item,
+            status: 'skipped',
+            errorMessage: reason,
+            retryAfterAt: null,
+            updatedAt: new Date().toISOString(),
+          });
         };
-      } else if (res.record.status === 'failed') {
-        campaign.failedCount += 1;
-        campaign.pendingCount = Math.max(0, campaign.pendingCount - 1);
-      }
-      await new Promise((r) => setTimeout(r, 500));
-    }
 
-    await appendOrUpdateHistoryRecords(updatedRecords);
-    await saveCampaignsList(campaigns);
-    await saveGroupPrefsMap(prefs);
-  }).catch((err) => {
+        if (
+          !eligibleCampaign ||
+          !grp ||
+          !grp.isActive ||
+          !grp.isVerified ||
+          !isValidTelegramGroupChatId(grp.telegramChatId) ||
+          pref?.promoOptOut
+        ) {
+          cancelPending('Cancelled pending retry (campaign paused/expired or group ineligible/opted out).');
+          continue;
+        }
+
+        if (curCount >= freshCfg.maxPromosPerGroupPerDay) {
+          cancelPending(`Cancelled pending retry (daily limit ${curCount}/${freshCfg.maxPromosPerGroupPerDay} reached).`);
+          continue;
+        }
+
+        if (
+          item.messageHash &&
+          pref?.lastMessageHash === item.messageHash &&
+          pref?.lastDeliveredAt &&
+          nowMs - Date.parse(pref.lastDeliveredAt) < freshCfg.minMinutesBetweenSameGroup * 60_000
+        ) {
+          cancelPending('Cancelled duplicate retry (identical promotion already delivered within cooldown).');
+          continue;
+        }
+
+        const res = await deliverCampaignToGroup({
+          campaign: eligibleCampaign,
+          group: grp,
+          triggerType: 'retry',
+          attempt: item.attempt + 1,
+          existingRecordId: item.id,
+        });
+        updatedRecords.push(res.record);
+
+        if (res.record.status === 'sent') {
+          sent += 1;
+          eligibleCampaign.sentCount += 1;
+          eligibleCampaign.lastSentAt = res.record.updatedAt;
+          eligibleCampaign.pendingCount = Math.max(0, eligibleCampaign.pendingCount - 1);
+          eligibleCampaign.updatedAt = res.record.updatedAt;
+          prefs[grp.telegramChatId] = {
+            ...(pref || {
+              promoOptOut: false,
+              optedOutAt: null,
+              optedOutBy: null,
+              permissionOk: true,
+              permissionNote: 'Verified send ok',
+              lastPermissionCheckedAt: res.record.updatedAt,
+              lastDeliveredAt: null,
+              lastMessageHash: null,
+              dailyCounts: {},
+            }),
+            lastDeliveredAt: res.record.updatedAt,
+            lastMessageHash: res.record.messageHash,
+            dailyCounts: { [dateKey]: curCount + 1 },
+          };
+        } else if (res.record.status === 'failed') {
+          failed += 1;
+          eligibleCampaign.failedCount += 1;
+          eligibleCampaign.pendingCount = Math.max(0, eligibleCampaign.pendingCount - 1);
+          eligibleCampaign.updatedAt = res.record.updatedAt;
+          if (res.permissionFailed) {
+            prefs[grp.telegramChatId] = {
+              ...(pref || {
+                promoOptOut: false,
+                optedOutAt: null,
+                optedOutBy: null,
+                permissionOk: false,
+                permissionNote: null,
+                lastPermissionCheckedAt: null,
+                lastDeliveredAt: null,
+                lastMessageHash: null,
+                dailyCounts: {},
+              }),
+              permissionOk: false,
+              permissionNote: res.record.errorMessage || 'Send permission denied',
+              lastPermissionCheckedAt: res.record.updatedAt,
+            };
+          }
+        } else if (res.record.status === 'pending') {
+          rescheduled += 1;
+        }
+
+        await new Promise((r) => setTimeout(r, res.floodRetryAfterSec ? Math.min(res.floodRetryAfterSec * 1000, 5_000) : 500));
+      }
+
+      await appendOrUpdateHistoryRecords(updatedRecords);
+      await saveCampaignsList(campaigns);
+      await saveGroupPrefsMap(prefs);
+      return { processed, sent, failed, skipped, rescheduled };
+    });
+    return locked.value || empty;
+  } catch (err) {
     console.warn('[AutoPromoPro Retry] Processor error:', err);
-  });
+    return empty;
+  }
 }
 
 // ============================================================
@@ -2141,6 +3158,7 @@ async function processPendingAutoPromoRetries(): Promise<void> {
 
 export async function maybeSendWelcomePromoForGroup(telegramChatId: string): Promise<void> {
   try {
+    if (!isValidTelegramGroupChatId(telegramChatId)) return;
     const config = await getAutoPromoConfig();
     if (!config.enabled || config.emergencyStop || !config.welcomePromoEnabled) return;
     if (isWithinQuietHours(config, new Date())) return;
@@ -2148,7 +3166,7 @@ export async function maybeSendWelcomePromoForGroup(telegramChatId: string): Pro
     const [grp] = await db
       .select()
       .from(groups)
-      .where(and(eq(groups.telegramChatId, telegramChatId), eq(groups.isActive, true)))
+      .where(and(eq(groups.telegramChatId, telegramChatId), eq(groups.isActive, true), eq(groups.isVerified, true)))
       .limit(1);
     if (!grp) return;
 
@@ -2242,9 +3260,12 @@ export async function tickAutoPromoScheduler(): Promise<void> {
   if (cycleInFlight) return;
   try {
     const config = await getAutoPromoConfig();
-    if (!config.enabled || config.emergencyStop) return;
+    if (config.emergencyStop) return;
 
+    // Always process due flood-limit retries (including from manual /promonow) unless Emergency Stop is active
     await processPendingAutoPromoRetries();
+
+    if (!config.enabled) return;
 
     const nowMs = Date.now();
     const nextRunMs = config.nextRunAt ? Date.parse(config.nextRunAt) : 0;
@@ -2274,17 +3295,28 @@ export function startAutoPromoScheduler(): void {
   if (typeof schedulerTimer.unref === 'function') {
     schedulerTimer.unref();
   }
-  // Check persisted state shortly after startup so enabled schedules survive restarts
+  // Auto-migrate any saved legacy /setpromo template & restore persisted schedule on boot
   setTimeout(() => {
-    void getAutoPromoConfig().then((cfg) => {
-      if (cfg.enabled && !cfg.emergencyStop && !cfg.nextRunAt) {
-        void saveAutoPromoConfig(
-          { nextRunAt: new Date(Date.now() + cfg.intervalMinutes * 60_000).toISOString() },
-          { label: 'scheduler:restore' }
-        );
-      }
-      void tickAutoPromoScheduler();
-    });
+    void ensureLegacyPromoMigrated({ trigger: 'startup' })
+      .then((m) => {
+        if (m.migrated && m.campaign) {
+          console.log(`[AutoPromoPro] Auto-migrated legacy /setpromo template -> ${m.campaign.id} (pending_approval).`);
+        }
+      })
+      .catch((err) => {
+        console.warn('[AutoPromoPro] Startup legacy migration warning:', err);
+      })
+      .finally(() => {
+        void getAutoPromoConfig().then((cfg) => {
+          if (cfg.enabled && !cfg.emergencyStop && !cfg.nextRunAt) {
+            void saveAutoPromoConfig(
+              { nextRunAt: new Date(Date.now() + cfg.intervalMinutes * 60_000).toISOString() },
+              { label: 'scheduler:restore' }
+            );
+          }
+          void tickAutoPromoScheduler();
+        });
+      });
   }, 5_000);
   console.log('[AutoPromoPro] Persistent scheduler initialized (60s precision tick).');
 }
@@ -2375,9 +3407,11 @@ export async function generateAiPromoDraft(params: {
 // ============================================================
 
 export async function getAutoPromoDashboardState(verifyLivePermissions = false) {
+  await ensureLegacyPromoMigrated({ trigger: 'dashboard' }).catch(() => {});
+
   const [config, campaigns, groupReports, history, audits] = await Promise.all([
     getAutoPromoConfig(),
-    listAutoPromoCampaigns(),
+    readRawAutoPromoCampaigns(),
     getAutoPromoGroupReports(verifyLivePermissions),
     getDeliveryHistory(),
     db
@@ -2426,15 +3460,37 @@ export async function getAutoPromoDashboardState(verifyLivePermissions = false) 
     now: new Date(),
   });
 
+  // Attach live validation snapshot to campaigns if not yet computed
+  const enrichedCampaigns = campaigns.map((c) => ({
+    ...c,
+    validation:
+      c.validation ||
+      validateAutoPromoCampaignInput(
+        {
+          title: c.title,
+          text: c.text,
+          imageUrl: c.imageUrl,
+          buttons: c.buttons,
+          startAt: c.startAt,
+          expiresAt: c.expiresAt,
+          targetGroupIds: c.targetGroupIds,
+        },
+        config.timezone
+      ),
+  }));
+
   return {
     config,
     diagnostics,
     analytics: {
-      totalCampaigns: campaigns.length,
-      activeCampaigns: campaigns.filter((c) => c.status === 'active' && c.approvedByOwner).length,
+      totalCampaigns: enrichedCampaigns.length,
+      activeCampaigns: enrichedCampaigns.filter((c) => c.status === 'active' && c.approvedByOwner).length,
       eligibleRightNowCampaigns: diagnostics.eligibleCount,
       futureScheduledCampaigns: diagnostics.futureScheduledCount,
-      pendingApprovalCampaigns: campaigns.filter((c) => !c.approvedByOwner && c.status !== 'expired').length,
+      pendingApprovalCampaigns: enrichedCampaigns.filter(
+        (c) => !c.approvedByOwner && c.status !== 'expired' && c.status !== 'rejected'
+      ).length,
+      rejectedCampaigns: enrichedCampaigns.filter((c) => c.status === 'rejected').length,
       totalConnectedGroups: groupReports.length,
       eligibleGroups: eligibleCount,
       optedOutGroups: optedOutCount,
@@ -2446,7 +3502,7 @@ export async function getAutoPromoDashboardState(verifyLivePermissions = false) 
       cycleInFlight,
       inQuietHours: isWithinQuietHours(config, new Date()),
     },
-    campaigns,
+    campaigns: enrichedCampaigns,
     groups: groupReports,
     categories,
     history: history.slice(0, 150),
@@ -2456,7 +3512,9 @@ export async function getAutoPromoDashboardState(verifyLivePermissions = false) 
 
 // ============================================================
 // Telegram Bot Commands (/promostatus, /promonow, /promotime,
-// /promogroups, /promosettings, /promologs + upgraded /promoon & /promooff)
+// /promogroups, /promosettings, /promologs, /promocampaigns,
+// /promoinfo, /promoapprove, /promoreject, /promopause,
+// /promoresume, /promoimport, /promoretries + /promoon & /promooff)
 // ============================================================
 
 export const AUTO_PROMO_PRO_COMMANDS = new Set([
@@ -2470,7 +3528,145 @@ export const AUTO_PROMO_PRO_COMMANDS = new Set([
   'promologs',
   'promooptout',
   'promooptin',
+  'promocampaigns',
+  'promoinfo',
+  'promoapprove',
+  'promoreject',
+  'promopause',
+  'promoresume',
+  'promoimport',
+  'promoretries',
 ]);
+
+function formatCycleResultForTelegram(res: Awaited<ReturnType<typeof runAutoPromoCycle>>): {
+  text: string;
+  replyMarkup?: Record<string, unknown>;
+} {
+  if (res.ok) {
+    const campaignSummaryLines =
+      res.executedCampaigns.length > 0
+        ? [
+            '',
+            '<b>Campaign Execution Breakdown:</b>',
+            ...res.executedCampaigns.map(
+              (c) =>
+                `• <code>${escapeHtml(c.campaignId)}</code> — <b>${escapeHtml(c.title.slice(0, 48))}</b>\n  Sent: <b>${c.sent}</b> · Failed: <b>${c.failed}</b> · Skipped: <b>${c.skipped}</b> · Pending: <b>${c.pending}</b>`
+            ),
+          ]
+        : [];
+    return {
+      text: [
+        '✅ <b>Manual Promotion Cycle Complete</b>',
+        '',
+        `• Campaign ID(s): ${res.campaignIds.length > 0 ? res.campaignIds.map((id) => `<code>${escapeHtml(id)}</code>`).join(', ') : '<i>None</i>'}`,
+        `• Sent: <b>${res.sent}</b>`,
+        `• Failed: <b>${res.failed}</b>`,
+        `• Skipped: <b>${res.skipped}</b>`,
+        `• Pending Flood Retry: <b>${res.pending}</b>`,
+        ...campaignSummaryLines,
+        '',
+        `• Note: <i>${escapeHtml(res.note)}</i>`,
+      ].join('\n'),
+    };
+  }
+
+  // Clear, actionable contextual errors instead of misleading "Promotion Cycle Halted"
+  let header = 'ℹ️ <b>Promotion Not Executed</b>';
+  const buttons: Array<Array<{ text: string; callback_data: string }>> = [];
+  const diag = res.diagnostics;
+
+  switch (res.haltCode) {
+    case 'no_campaigns':
+      header = '📭 <b>No Promotion Campaign Configured</b>';
+      if (diag?.hasLegacyPromoTemplate) {
+        buttons.push([{ text: '📥 Import /setpromo Template', callback_data: 'ap:import' }]);
+      }
+      break;
+    case 'pending_approval': {
+      header = '⏳ <b>Campaign Awaiting Admin Approval</b>';
+      const firstPendingId = diag?.pendingApprovalIds?.[0];
+      if (firstPendingId) {
+        buttons.push([
+          { text: `✅ Approve & Activate (${firstPendingId})`, callback_data: `ap:approve:${firstPendingId}` },
+          { text: '❌ Reject', callback_data: `ap:reject:${firstPendingId}` },
+        ]);
+      }
+      break;
+    }
+    case 'all_paused': {
+      header = '⏸️ <b>Approved Campaign Is Paused</b>';
+      const firstPausedId = diag?.pausedIds?.[0];
+      if (firstPausedId) {
+        buttons.push([{ text: `▶️ Resume (${firstPausedId})`, callback_data: `ap:resume:${firstPausedId}` }]);
+      }
+      break;
+    }
+    case 'future_scheduled':
+      header = '📅 <b>Campaign Scheduled for Later</b>';
+      break;
+    case 'all_rejected':
+      header = '🚫 <b>No Approved Campaign (Previous Rejected)</b>';
+      break;
+    case 'all_expired':
+      header = '⌛ <b>All Promotion Campaigns Expired</b>';
+      break;
+    case 'campaign_not_found':
+      header = '🔎 <b>Campaign ID Not Found</b>';
+      break;
+    case 'emergency_stop':
+      header = '🛑 <b>Emergency Stop Is Active</b>';
+      buttons.push([{ text: '✅ Clear Emergency Stop', callback_data: 'ap:estop' }]);
+      break;
+    case 'no_eligible_groups':
+      header = '👥 <b>No Eligible Verified Groups Found</b>';
+      break;
+    case 'bot_offline':
+      header = '📡 <b>Telegram Bot Connection Unavailable</b>';
+      break;
+    default:
+      header = '⚠️ <b>Promotion Could Not Run</b>';
+      break;
+  }
+
+  const lines = [
+    header,
+    '',
+    `• Reason: <b>${escapeHtml(res.note)}</b>`,
+    ...(res.actionableHint ? [`• Next Step: <i>${escapeHtml(res.actionableHint)}</i>`] : []),
+    '',
+    `• Sent: <b>${res.sent}</b> · Failed: <b>${res.failed}</b> · Skipped: <b>${res.skipped}</b> · Pending: <b>${res.pending}</b>`,
+    ...(diag
+      ? [
+          `• Campaigns: <b>${diag.totalCampaigns}</b> total (Ready: ${diag.eligibleCount} · Pending Approval: ${diag.pendingApprovalCount} · Paused: ${diag.pausedCount} · Rejected: ${diag.rejectedCount} · Expired: ${diag.expiredCount})`,
+        ]
+      : []),
+  ];
+
+  return {
+    text: lines.join('\n'),
+    replyMarkup: buttons.length > 0 ? { inline_keyboard: buttons } : undefined,
+  };
+}
+
+export function buildCampaignControlKeyboard(campaign: AutoPromoCampaign) {
+  const rows: Array<Array<{ text: string; callback_data: string }>> = [];
+  if (!campaign.approvedByOwner && campaign.status !== 'expired') {
+    rows.push([
+      { text: '✅ Approve & Activate', callback_data: `ap:approve:${campaign.id}` },
+      { text: '❌ Reject', callback_data: `ap:reject:${campaign.id}` },
+    ]);
+  } else if (campaign.approvedByOwner && campaign.status === 'active') {
+    rows.push([
+      { text: '🚀 Run Now (/promonow)', callback_data: `ap:run:${campaign.id}` },
+      { text: '⏸️ Pause', callback_data: `ap:pause:${campaign.id}` },
+    ]);
+  } else if (campaign.approvedByOwner && campaign.status === 'paused') {
+    rows.push([
+      { text: '▶️ Resume Campaign', callback_data: `ap:resume:${campaign.id}` },
+    ]);
+  }
+  return rows.length > 0 ? { inline_keyboard: rows } : undefined;
+}
 
 export async function handleAutoPromoTelegramCommand(params: {
   command: string;
@@ -2533,8 +3729,19 @@ export async function handleAutoPromoTelegramCommand(params: {
   const actor = await checkTelegramPromoActor(params.from.id, params.from.username);
   const config = await getAutoPromoConfig();
 
-  const isGlobalOwnerCmd = ['promoon', 'promooff', 'promotime', 'promonow'].includes(cmd);
-  const hasPermission = actor.isOwner || (!isGlobalOwnerCmd && actor.isAuthorizedAdmin && config.allowAdminsManageCampaigns);
+  const isGlobalOwnerCmd = [
+    'promoon',
+    'promooff',
+    'promotime',
+    'promonow',
+    'promoapprove',
+    'promoreject',
+  ].includes(cmd);
+  const hasPermission =
+    actor.isOwner ||
+    (!isGlobalOwnerCmd && actor.isAuthorizedAdmin && config.allowAdminsManageCampaigns) ||
+    (['promostatus', 'promocampaigns', 'promoinfo', 'promogroups', 'promologs'].includes(cmd) &&
+      actor.isAuthorizedAdmin);
 
   if (!hasPermission) {
     await sendTelegramMessage({
@@ -2542,7 +3749,7 @@ export async function handleAutoPromoTelegramCommand(params: {
       parseMode: 'HTML',
       replyToMessageId,
       text: isGlobalOwnerCmd
-        ? '🚫 <b>Owner Only</b>\nGlobal Auto Promotion ON/OFF, schedule, and manual broadcast execution are restricted strictly to the Bot Owner.'
+        ? '🚫 <b>Owner Only</b>\nGlobal Auto Promotion ON/OFF, approvals, schedule, and manual execution are restricted strictly to the Bot Owner.'
         : '🚫 <b>Owner / Permitted Admin Required</b>\nAsk the Bot Owner to enable admin campaign management permission if needed.',
     });
     return { handled: true, reason: 'auto_promo_unauthorized', command: cmd };
@@ -2550,6 +3757,7 @@ export async function handleAutoPromoTelegramCommand(params: {
 
   switch (cmd) {
     case 'promoon': {
+      await ensureLegacyPromoMigrated({ trigger: 'promoon', actorLabel: actor.actorLabel }).catch(() => {});
       const next = await saveAutoPromoConfig(
         {
           enabled: true,
@@ -2575,10 +3783,10 @@ export async function handleAutoPromoTelegramCommand(params: {
           '🟢 <b>AUTO PROMOTION PRO — ENABLED</b>',
           '',
           `• Interval: <b>Every ${next.intervalMinutes} min</b> (${escapeHtml(next.timezone)})`,
-          `• Next Scheduled Run: <code>${next.nextRunAt ? new Date(next.nextRunAt).toUTCString() : 'Soon'}</code>`,
+          `• Next Scheduled Run: <code>${next.nextRunAt ? formatTimestampInTimezone(next.nextRunAt, next.timezone) : 'Soon'}</code>`,
           `• Quiet Hours: <b>${next.quietHoursEnabled ? `${next.quietStartHour}:00 - ${next.quietEndHour}:00` : 'OFF'}</b>`,
           '',
-          '<i>Use <code>/promostatus</code> to monitor live analytics or <code>/promonow</code> for an immediate cycle.</i>',
+          '<i>Use <code>/promocampaigns</code> to inspect/approve campaigns or <code>/promonow</code> for an immediate cycle.</i>',
         ].join('\n'),
       });
       return { handled: true, reason: 'promoon_ok', command: cmd };
@@ -2609,6 +3817,8 @@ export async function handleAutoPromoTelegramCommand(params: {
       const state = await getAutoPromoDashboardState(false);
       const c = state.config;
       const a = state.analytics;
+      const last = c.lastRunSummary;
+      const lastCampIds = last?.campaignIds?.length ? last.campaignIds.map((id) => `<code>${escapeHtml(id)}</code>`).join(', ') : '—';
       await sendTelegramMessage({
         chatId: params.chatId,
         parseMode: 'HTML',
@@ -2620,49 +3830,353 @@ export async function handleAutoPromoTelegramCommand(params: {
           `• Interval: <b>${c.intervalMinutes} min</b> · Timezone: <code>${escapeHtml(c.timezone)}</code>`,
           `• Quiet Hours: <b>${c.quietHoursEnabled ? `${c.quietStartHour}:00–${c.quietEndHour}:00 (${a.inQuietHours ? 'IN QUIET HOURS' : 'CLEAR'})` : 'OFF'}</b>`,
           `• Welcome Promo: <b>${c.welcomePromoEnabled ? 'ON' : 'OFF'}</b>`,
-          `• Next Run: <code>${c.nextRunAt ? new Date(c.nextRunAt).toUTCString() : '—'}</code>`,
+          `• Next Run: <code>${c.nextRunAt ? formatTimestampInTimezone(c.nextRunAt, c.timezone) : '—'}</code>`,
           '',
-          '<b>Real Database &amp; Telegram Delivery Analytics:</b>',
-          `• Approved Active Campaigns: <b>${a.activeCampaigns}</b> / ${a.totalCampaigns} (Ready Now: ${a.eligibleRightNowCampaigns} · Scheduled: ${a.futureScheduledCampaigns} · Pending Approval: ${a.pendingApprovalCampaigns})`,
-          `• Eligible Groups: <b>${a.eligibleGroups}</b> / ${a.totalConnectedGroups} (Opted-Out: ${a.optedOutGroups} · Blocked: ${a.permissionBlockedGroups})`,
+          '<b>Campaigns &amp; Eligibility:</b>',
+          `• Active Approved: <b>${a.activeCampaigns}</b> / ${a.totalCampaigns} (Ready Now: ${a.eligibleRightNowCampaigns} · Pending Approval: ${a.pendingApprovalCampaigns} · Scheduled: ${a.futureScheduledCampaigns} · Rejected: ${a.rejectedCampaigns})`,
+          `• Eligible Verified Groups: <b>${a.eligibleGroups}</b> / ${a.totalConnectedGroups} (Opted-Out: ${a.optedOutGroups} · Blocked: ${a.permissionBlockedGroups})`,
+          '',
+          '<b>Verified Delivery Totals:</b>',
           `• Sent: <b>${a.sentDeliveries}</b> · Failed: <b>${a.failedDeliveries}</b> · Skipped: <b>${a.skippedDeliveries}</b> · Pending Retry: <b>${a.pendingRetries}</b>`,
+          ...(last
+            ? [
+                '',
+                '<b>Last Execution Summary:</b>',
+                `• Campaign ID(s): ${lastCampIds}`,
+                `• Sent: <b>${last.sent}</b> · Failed: <b>${last.failed}</b> · Skipped: <b>${last.skipped}</b> · Pending: <b>${last.pending}</b>`,
+              ]
+            : []),
           ...(state.diagnostics.haltReason
-            ? ['', `⚠️ <b>Cycle Diagnostic:</b> <i>${escapeHtml(state.diagnostics.haltReason)}</i>`]
+            ? [
+                '',
+                `ℹ️ <b>Status Notice:</b> ${escapeHtml(state.diagnostics.haltReason)}`,
+                ...(state.diagnostics.actionableHint
+                  ? [`• <i>${escapeHtml(state.diagnostics.actionableHint)}</i>`]
+                  : []),
+              ]
             : []),
         ].join('\n'),
-        replyMarkup: buildPromoSettingsKeyboard(c),
+        replyMarkup: buildPromoSettingsKeyboard(c, state.diagnostics.pendingApprovalIds[0]),
       });
       return { handled: true, reason: 'promostatus_ok', command: cmd };
     }
 
     case 'promonow': {
+      const targetId = params.args[0]?.trim() || undefined;
       await sendTelegramMessage({
         chatId: params.chatId,
         parseMode: 'HTML',
         replyToMessageId,
-        text: '🚀 <b>Running Auto Promotion delivery cycle on eligible verified groups...</b>',
+        text: targetId
+          ? `🚀 <b>Executing approved campaign <code>${escapeHtml(targetId)}</code> on eligible verified groups...</b>`
+          : '🚀 <b>Running Auto Promotion delivery cycle on eligible verified groups...</b>',
       });
       const res = await runAutoPromoCycle({
         trigger: 'manual',
         actorLabel: actor.actorLabel,
-        campaignId: params.args[0]?.trim() || undefined,
+        campaignId: targetId,
         ignoreQuietHours: true,
       });
+      const formatted = formatCycleResultForTelegram(res);
+      await sendTelegramMessage({
+        chatId: params.chatId,
+        parseMode: 'HTML',
+        replyToMessageId,
+        text: formatted.text,
+        replyMarkup: formatted.replyMarkup,
+      });
+      return { handled: true, reason: res.ok ? 'promonow_ok' : `promonow_${res.haltCode}`, command: cmd };
+    }
+
+    case 'promocampaigns': {
+      const campaigns = await listAutoPromoCampaigns();
+      if (campaigns.length === 0) {
+        const legacy = await getLegacyPromoTemplateSummary();
+        await sendTelegramMessage({
+          chatId: params.chatId,
+          parseMode: 'HTML',
+          replyToMessageId,
+          text: legacy.hasTemplate
+            ? '📭 <b>No Auto Promotion Pro campaigns yet.</b>\nA legacy <code>/setpromo</code> template is saved — run <code>/promoimport</code> to import it for review &amp; approval.'
+            : '📭 <b>No Auto Promotion Pro campaigns yet.</b>\nRun <code>/setpromo &lt;message&gt;</code> or open Promotion Center to create your first campaign.',
+          replyMarkup: legacy.hasTemplate
+            ? { inline_keyboard: [[{ text: '📥 Import /setpromo Template', callback_data: 'ap:import' }]] }
+            : undefined,
+        });
+        return { handled: true, reason: 'promocampaigns_empty', command: cmd };
+      }
+
+      const lines = [
+        `📢 <b>AUTO PROMOTION PRO CAMPAIGNS (${campaigns.length})</b>`,
+        '',
+        ...campaigns.slice(0, 12).map((c) => {
+          const icon =
+            c.status === 'active' && c.approvedByOwner
+              ? '🟢'
+              : c.status === 'pending_approval' || !c.approvedByOwner
+                ? '⏳'
+                : c.status === 'paused'
+                  ? '⏸️'
+                  : c.status === 'rejected'
+                    ? '❌'
+                    : '⌛';
+          return [
+            `${icon} <b>${escapeHtml(c.title)}</b>`,
+            `   ID: <code>${escapeHtml(c.id)}</code> · Status: <b>${c.status.toUpperCase()}</b> · ${c.approvedByOwner ? 'Approved' : 'Needs Approval'}`,
+            `   Sent: <b>${c.sentCount}</b> · Failed: <b>${c.failedCount}</b> · Skipped: <b>${c.skippedCount}</b> · Pending: <b>${c.pendingCount}</b>`,
+          ].join('\n');
+        }),
+        '',
+        '<i>Commands: <code>/promoinfo &lt;id&gt;</code> · <code>/promoapprove &lt;id&gt;</code> · <code>/promoreject &lt;id&gt; [reason]</code> · <code>/promonow &lt;id&gt;</code></i>',
+      ];
+
+      const firstPending = campaigns.find((c) => !c.approvedByOwner && c.status !== 'rejected' && c.status !== 'expired');
+      await sendTelegramMessage({
+        chatId: params.chatId,
+        parseMode: 'HTML',
+        replyToMessageId,
+        text: lines.join('\n'),
+        replyMarkup: firstPending ? buildCampaignControlKeyboard(firstPending) : undefined,
+      });
+      return { handled: true, reason: 'promocampaigns_ok', command: cmd };
+    }
+
+    case 'promoinfo': {
+      const id = params.args[0]?.trim();
+      const campaigns = await listAutoPromoCampaigns();
+      const camp = id ? campaigns.find((c) => c.id === id) : campaigns[0];
+      if (!camp) {
+        await sendTelegramMessage({
+          chatId: params.chatId,
+          parseMode: 'HTML',
+          replyToMessageId,
+          text: id
+            ? `🔎 Campaign ID <code>${escapeHtml(id)}</code> not found. Run <code>/promocampaigns</code> to view all IDs.`
+            : '📭 No promotion campaigns exist yet. Create one with <code>/setpromo &lt;text&gt;</code>.',
+        });
+        return { handled: true, reason: 'promoinfo_not_found', command: cmd };
+      }
+
+      const val =
+        camp.validation ||
+        validateAutoPromoCampaignInput(
+          {
+            title: camp.title,
+            text: camp.text,
+            imageUrl: camp.imageUrl,
+            buttons: camp.buttons,
+            startAt: camp.startAt,
+            expiresAt: camp.expiresAt,
+          },
+          config.timezone
+        );
+
+      const lines = [
+        '📋 <b>CAMPAIGN DETAILS</b>',
+        '',
+        `• Campaign ID: <code>${escapeHtml(camp.id)}</code>`,
+        `• Title: <b>${escapeHtml(camp.title)}</b>`,
+        `• Status: <b>${camp.status.toUpperCase()}</b> · Approval: <b>${camp.approvedByOwner ? `Approved by ${escapeHtml(camp.approvedBy || 'Owner')}` : 'Pending Admin Approval'}</b>`,
+        `• Source: <code>${escapeHtml(camp.source)}</code> · Category: <code>${escapeHtml(camp.categoryFilter)}</code>`,
+        `• Validation: <b>${val.valid ? '✅ PASSED' : '❌ FAILED'}</b>${val.warnings.length ? ` (${val.warnings.length} warning)` : ''}`,
+        ...(val.errors.length ? val.errors.map((e) => `  ⚠️ ${escapeHtml(e)}`) : []),
+        ...(camp.rejectionReason ? [`• Rejection Reason: <i>${escapeHtml(camp.rejectionReason)}</i>`] : []),
+        '',
+        `• Sent: <b>${camp.sentCount}</b> · Failed: <b>${camp.failedCount}</b> · Skipped: <b>${camp.skippedCount}</b> · Pending: <b>${camp.pendingCount}</b>`,
+        `• Last Sent: <code>${camp.lastSentAt ? formatTimestampInTimezone(camp.lastSentAt, config.timezone) : 'Never'}</code>`,
+        '',
+        '<b>Message Preview:</b>',
+        escapeHtml(camp.text.slice(0, 700)),
+      ];
+
+      await sendTelegramMessage({
+        chatId: params.chatId,
+        parseMode: 'HTML',
+        replyToMessageId,
+        text: lines.join('\n'),
+        replyMarkup: buildCampaignControlKeyboard(camp),
+      });
+      return { handled: true, reason: 'promoinfo_ok', command: cmd };
+    }
+
+    case 'promoapprove': {
+      let id = params.args[0]?.trim();
+      if (!id) {
+        const list = await listAutoPromoCampaigns();
+        const pendingList = list.filter((c) => !c.approvedByOwner && c.status !== 'rejected' && c.status !== 'expired');
+        if (pendingList.length === 1) {
+          id = pendingList[0].id;
+        } else {
+          await sendTelegramMessage({
+            chatId: params.chatId,
+            parseMode: 'HTML',
+            replyToMessageId,
+            text:
+              pendingList.length > 1
+                ? `⚠️ Multiple campaigns pending approval. Specify ID:\n${pendingList.map((c) => `• <code>/promoapprove ${escapeHtml(c.id)}</code> — ${escapeHtml(c.title)}`).join('\n')}`
+                : '⚠️ <b>Usage:</b> <code>/promoapprove &lt;campaign_id&gt;</code>\nRun <code>/promocampaigns</code> to list campaign IDs.',
+          });
+          return { handled: true, reason: 'promoapprove_usage', command: cmd };
+        }
+      }
+
+      const approved = await approveAutoPromoCampaign(id, true, { label: actor.actorLabel });
+      if (!approved.ok) {
+        await sendTelegramMessage({
+          chatId: params.chatId,
+          parseMode: 'HTML',
+          replyToMessageId,
+          text: `❌ <b>Approval Failed</b>\n${escapeHtml(approved.error)}`,
+        });
+        return { handled: true, reason: 'promoapprove_failed', command: cmd };
+      }
+
       await sendTelegramMessage({
         chatId: params.chatId,
         parseMode: 'HTML',
         replyToMessageId,
         text: [
-          res.ok ? '✅ <b>Manual Promotion Cycle Complete</b>' : '⚠️ <b>Promotion Cycle Halted</b>',
+          '✅ <b>Campaign Approved &amp; Activated</b>',
           '',
-          `• Sent: <b>${res.sent}</b>`,
-          `• Failed: <b>${res.failed}</b>`,
-          `• Skipped: <b>${res.skipped}</b>`,
-          `• Pending Flood Retry: <b>${res.pending}</b>`,
-          `• Note: <i>${escapeHtml(res.note)}</i>`,
+          `• Campaign ID: <code>${escapeHtml(approved.campaign.id)}</code>`,
+          `• Title: <b>${escapeHtml(approved.campaign.title)}</b>`,
+          `• Status: <b>${approved.campaign.status.toUpperCase()}</b>`,
+          '',
+          `Run <code>/promonow ${escapeHtml(approved.campaign.id)}</code> or tap below to deliver immediately to eligible verified groups.`,
         ].join('\n'),
+        replyMarkup: {
+          inline_keyboard: [[{ text: '🚀 Run /promonow Now', callback_data: `ap:run:${approved.campaign.id}` }]],
+        },
       });
-      return { handled: true, reason: 'promonow_ok', command: cmd };
+      return { handled: true, reason: 'promoapprove_ok', command: cmd };
+    }
+
+    case 'promoreject': {
+      const id = params.args[0]?.trim();
+      if (!id) {
+        await sendTelegramMessage({
+          chatId: params.chatId,
+          parseMode: 'HTML',
+          replyToMessageId,
+          text: '⚠️ <b>Usage:</b> <code>/promoreject &lt;campaign_id&gt; [reason]</code>',
+        });
+        return { handled: true, reason: 'promoreject_usage', command: cmd };
+      }
+      const reason = params.args.slice(1).join(' ').trim() || 'Rejected via Telegram admin review.';
+      const rejected = await rejectAutoPromoCampaign(id, reason, { label: actor.actorLabel });
+      await sendTelegramMessage({
+        chatId: params.chatId,
+        parseMode: 'HTML',
+        replyToMessageId,
+        text: rejected.ok
+          ? `❌ <b>Campaign Rejected</b>\n• Campaign ID: <code>${escapeHtml(rejected.campaign.id)}</code>\n• Reason: <i>${escapeHtml(rejected.campaign.rejectionReason || reason)}</i>`
+          : `⚠️ ${escapeHtml(rejected.error)}`,
+      });
+      return { handled: true, reason: rejected.ok ? 'promoreject_ok' : 'promoreject_failed', command: cmd };
+    }
+
+    case 'promopause':
+    case 'promoresume': {
+      const id = params.args[0]?.trim();
+      if (!id) {
+        await sendTelegramMessage({
+          chatId: params.chatId,
+          parseMode: 'HTML',
+          replyToMessageId,
+          text: `⚠️ <b>Usage:</b> <code>/${cmd} &lt;campaign_id&gt;</code>`,
+        });
+        return { handled: true, reason: `${cmd}_usage`, command: cmd };
+      }
+      const action = cmd === 'promopause' ? 'pause' : 'resume';
+      const result = await setAutoPromoCampaignAction(id, action, {
+        label: actor.actorLabel,
+        isOwner: actor.isOwner,
+      });
+      await sendTelegramMessage({
+        chatId: params.chatId,
+        parseMode: 'HTML',
+        replyToMessageId,
+        text: result.ok && result.campaign
+          ? `✅ Campaign <code>${escapeHtml(result.campaign.id)}</code> is now <b>${result.campaign.status.toUpperCase()}</b>.`
+          : `⚠️ ${escapeHtml(!result.ok ? result.error : 'Update failed.')}`,
+      });
+      return { handled: true, reason: `${cmd}_done`, command: cmd };
+    }
+
+    case 'promoimport': {
+      const forceNew = params.args[0]?.toLowerCase() === 'force';
+      const imported = await importLegacyPromoAsPendingDraft({ label: actor.actorLabel }, { forceNew });
+      if (!imported.ok) {
+        await sendTelegramMessage({
+          chatId: params.chatId,
+          parseMode: 'HTML',
+          replyToMessageId,
+          text: `⚠️ <b>Legacy Import Unavailable</b>\n${escapeHtml(imported.error)}`,
+        });
+        return { handled: true, reason: 'promoimport_failed', command: cmd };
+      }
+      const c = imported.campaign;
+      await sendTelegramMessage({
+        chatId: params.chatId,
+        parseMode: 'HTML',
+        replyToMessageId,
+        text: [
+          imported.alreadyImported
+            ? 'ℹ️ <b>Legacy /setpromo Template Already Migrated</b>'
+            : '📥 <b>Legacy /setpromo Template Imported</b>',
+          '',
+          `• Campaign ID: <code>${escapeHtml(c.id)}</code>`,
+          `• Title: <b>${escapeHtml(c.title)}</b>`,
+          `• Status: <b>${c.status.toUpperCase()}</b> (${c.approvedByOwner ? 'Approved' : 'Awaiting Approval'})`,
+          `• Validation: <b>${imported.validation.valid ? '✅ Valid' : '❌ Needs Fix'}</b>`,
+          '',
+          c.approvedByOwner
+            ? `Run <code>/promonow ${escapeHtml(c.id)}</code> to deliver now.`
+            : `Approve with <code>/promoapprove ${escapeHtml(c.id)}</code> or tap below before running <code>/promonow</code>.`,
+        ].join('\n'),
+        replyMarkup: buildCampaignControlKeyboard(c),
+      });
+      return { handled: true, reason: 'promoimport_ok', command: cmd };
+    }
+
+    case 'promoretries': {
+      const runFlag = params.args[0]?.toLowerCase() === 'run';
+      if (runFlag) {
+        const stats = await processPendingAutoPromoRetries({ ignoreQuietHours: true });
+        await sendTelegramMessage({
+          chatId: params.chatId,
+          parseMode: 'HTML',
+          replyToMessageId,
+          text: [
+            '🔄 <b>Flood-Limit Retry Queue Processed</b>',
+            '',
+            `• Processed: <b>${stats.processed}</b>`,
+            `• Sent: <b>${stats.sent}</b> · Failed: <b>${stats.failed}</b> · Skipped: <b>${stats.skipped}</b> · Rescheduled: <b>${stats.rescheduled}</b>`,
+          ].join('\n'),
+        });
+        return { handled: true, reason: 'promoretries_run', command: cmd };
+      }
+      const history = await getDeliveryHistory();
+      const pendingItems = history.filter((h) => h.status === 'pending');
+      await sendTelegramMessage({
+        chatId: params.chatId,
+        parseMode: 'HTML',
+        replyToMessageId,
+        text:
+          pendingItems.length === 0
+            ? '✅ <b>No pending flood-limit retries in queue.</b>'
+            : [
+                `⏳ <b>PENDING FLOOD RETRIES (${pendingItems.length})</b>`,
+                '',
+                ...pendingItems.slice(0, 12).map(
+                  (h) =>
+                    `• <code>${escapeHtml(h.campaignId)}</code> → <b>${escapeHtml(h.groupTitle)}</b> (Attempt #${h.attempt}${h.retryAfterAt ? ` · Retry: ${escapeHtml(formatTimestampInTimezone(h.retryAfterAt, config.timezone))}` : ''})`
+                ),
+                '',
+                '<i>Run <code>/promoretries run</code> to process all due retries immediately.</i>',
+              ].join('\n'),
+      });
+      return { handled: true, reason: 'promoretries_ok', command: cmd };
     }
 
     case 'promotime': {
@@ -2749,7 +4263,7 @@ export async function handleAutoPromoTelegramCommand(params: {
       const blockedOrOptOut = groupReports.filter((g) => !g.eligibleNow);
 
       const lines = [
-        `📋 <b>CONNECTED PROMO GROUPS (${groupReports.length})</b>`,
+        `📋 <b>CONNECTED VERIFIED PROMO GROUPS (${groupReports.length})</b>`,
         `✅ Eligible Now: <b>${eligible.length}</b> · ⛔ Excluded: <b>${blockedOrOptOut.length}</b>`,
         '',
         ...groupReports.slice(0, 20).map((g) => {
@@ -2814,7 +4328,7 @@ export async function handleAutoPromoTelegramCommand(params: {
                           ? '⏭️ SKIP'
                           : '❌ FAIL';
                   const ts = new Date(h.createdAt).toISOString().slice(11, 19);
-                  return `${badge} <code>${ts}</code> · <b>${escapeHtml(h.groupTitle)}</b> (${escapeHtml(h.campaignTitle)})${h.errorMessage ? ` — <i>${escapeHtml(h.errorMessage.slice(0, 60))}</i>` : ''}`;
+                  return `${badge} <code>${ts}</code> · <code>${escapeHtml(h.campaignId)}</code> · <b>${escapeHtml(h.groupTitle)}</b>${h.errorMessage ? ` — <i>${escapeHtml(h.errorMessage.slice(0, 60))}</i>` : ''}`;
                 }),
               ].join('\n'),
       });
@@ -2826,26 +4340,30 @@ export async function handleAutoPromoTelegramCommand(params: {
   }
 }
 
-function buildPromoSettingsKeyboard(config: AutoPromoConfig) {
-  return {
-    inline_keyboard: [
-      [
-        {
-          text: config.enabled ? '🔴 Turn Auto Promo OFF' : '🟢 Turn Auto Promo ON',
-          callback_data: 'ap:toggle',
-        },
-        {
-          text: config.emergencyStop ? '✅ Clear Emergency Stop' : '🛑 Emergency Stop',
-          callback_data: 'ap:estop',
-        },
-      ],
-      [
-        { text: `🌙 Quiet Hours: ${config.quietHoursEnabled ? 'ON' : 'OFF'}`, callback_data: 'ap:quiet' },
-        { text: `👋 Welcome Promo: ${config.welcomePromoEnabled ? 'ON' : 'OFF'}`, callback_data: 'ap:welcome' },
-      ],
-      [{ text: '🚀 Run Promotion Cycle Now', callback_data: 'ap:runnow' }],
+function buildPromoSettingsKeyboard(config: AutoPromoConfig, pendingCampaignId?: string) {
+  const rows: Array<Array<{ text: string; callback_data: string }>> = [
+    [
+      {
+        text: config.enabled ? '🔴 Turn Auto Promo OFF' : '🟢 Turn Auto Promo ON',
+        callback_data: 'ap:toggle',
+      },
+      {
+        text: config.emergencyStop ? '✅ Clear Emergency Stop' : '🛑 Emergency Stop',
+        callback_data: 'ap:estop',
+      },
     ],
-  };
+    [
+      { text: `🌙 Quiet Hours: ${config.quietHoursEnabled ? 'ON' : 'OFF'}`, callback_data: 'ap:quiet' },
+      { text: `👋 Welcome Promo: ${config.welcomePromoEnabled ? 'ON' : 'OFF'}`, callback_data: 'ap:welcome' },
+    ],
+  ];
+  if (pendingCampaignId) {
+    rows.push([
+      { text: `✅ Approve Pending (${pendingCampaignId})`, callback_data: `ap:approve:${pendingCampaignId}` },
+    ]);
+  }
+  rows.push([{ text: '🚀 Run Promotion Cycle Now', callback_data: 'ap:runnow' }]);
+  return { inline_keyboard: rows };
 }
 
 export async function handleAutoPromoCallbackQuery(
@@ -2860,9 +4378,10 @@ export async function handleAutoPromoCallbackQuery(
 
   const parts = data.split(':');
   const action = parts[1];
+  const targetId = parts.slice(2).join(':');
 
   if (action === 'optout') {
-    const targetChatId = parts[2] || String(chatId);
+    const targetChatId = targetId || String(chatId);
     const [actor, member] = await Promise.all([
       checkTelegramPromoActor(callback.from.id, callback.from.username),
       getTelegramChatMember(targetChatId, callback.from.id),
@@ -2956,19 +4475,100 @@ export async function handleAutoPromoCallbackQuery(
     return { handled: true, reason: `ap_${action}` };
   }
 
-  if (action === 'runnow') {
+  if (action === 'import') {
+    const imported = await importLegacyPromoAsPendingDraft({ label: actor.actorLabel });
+    if (!imported.ok) {
+      await answerTelegramCallbackQuery(callback.id, imported.error, true);
+      return { handled: true, reason: 'ap_import_failed' };
+    }
+    await answerTelegramCallbackQuery(callback.id, `Imported ${imported.campaign.id}`);
+    await sendTelegramMessage({
+      chatId,
+      parseMode: 'HTML',
+      text: [
+        '📥 <b>Legacy /setpromo Template Imported</b>',
+        `• Campaign ID: <code>${escapeHtml(imported.campaign.id)}</code>`,
+        `• Title: <b>${escapeHtml(imported.campaign.title)}</b>`,
+        `• Status: <b>${imported.campaign.status.toUpperCase()}</b>`,
+      ].join('\n'),
+      replyMarkup: buildCampaignControlKeyboard(imported.campaign),
+    });
+    return { handled: true, reason: 'ap_import_ok' };
+  }
+
+  if (action === 'approve' && targetId) {
+    const approved = await approveAutoPromoCampaign(targetId, true, { label: actor.actorLabel });
+    if (!approved.ok) {
+      await answerTelegramCallbackQuery(callback.id, approved.error.slice(0, 180), true);
+      return { handled: true, reason: 'ap_approve_failed' };
+    }
+    await answerTelegramCallbackQuery(callback.id, `Approved & activated ${approved.campaign.id}`);
+    await sendTelegramMessage({
+      chatId,
+      parseMode: 'HTML',
+      text: [
+        '✅ <b>Campaign Approved &amp; Activated</b>',
+        `• Campaign ID: <code>${escapeHtml(approved.campaign.id)}</code>`,
+        `• Title: <b>${escapeHtml(approved.campaign.title)}</b>`,
+        `• Ready for <code>/promonow ${escapeHtml(approved.campaign.id)}</code>.`,
+      ].join('\n'),
+      replyMarkup: buildCampaignControlKeyboard(approved.campaign),
+    });
+    return { handled: true, reason: 'ap_approve_ok' };
+  }
+
+  if (action === 'reject' && targetId) {
+    const rejected = await rejectAutoPromoCampaign(targetId, 'Rejected via Telegram inline button.', {
+      label: actor.actorLabel,
+    });
+    if (!rejected.ok) {
+      await answerTelegramCallbackQuery(callback.id, rejected.error.slice(0, 180), true);
+      return { handled: true, reason: 'ap_reject_failed' };
+    }
+    await answerTelegramCallbackQuery(callback.id, `Rejected ${rejected.campaign.id}`);
+    await sendTelegramMessage({
+      chatId,
+      parseMode: 'HTML',
+      text: `❌ <b>Campaign Rejected</b>\n• Campaign ID: <code>${escapeHtml(rejected.campaign.id)}</code>`,
+    });
+    return { handled: true, reason: 'ap_reject_ok' };
+  }
+
+  if ((action === 'pause' || action === 'resume') && targetId) {
+    const res = await setAutoPromoCampaignAction(targetId, action, {
+      label: actor.actorLabel,
+      isOwner: true,
+    });
+    if (!res.ok || !res.campaign) {
+      await answerTelegramCallbackQuery(callback.id, !res.ok ? res.error.slice(0, 180) : 'Action failed.', true);
+      return { handled: true, reason: `ap_${action}_failed` };
+    }
+    await answerTelegramCallbackQuery(callback.id, `Campaign ${action}d.`);
+    await sendTelegramMessage({
+      chatId,
+      parseMode: 'HTML',
+      text: `✅ Campaign <code>${escapeHtml(res.campaign.id)}</code> updated to <b>${res.campaign.status.toUpperCase()}</b>.`,
+      replyMarkup: buildCampaignControlKeyboard(res.campaign),
+    });
+    return { handled: true, reason: `ap_${action}_ok` };
+  }
+
+  if (action === 'runnow' || (action === 'run' && targetId)) {
     await answerTelegramCallbackQuery(callback.id, 'Starting promotion cycle...');
     const res = await runAutoPromoCycle({
       trigger: 'manual',
       actorLabel: actor.actorLabel,
+      campaignId: action === 'run' ? targetId : undefined,
       ignoreQuietHours: true,
     });
+    const formatted = formatCycleResultForTelegram(res);
     await sendTelegramMessage({
       chatId,
       parseMode: 'HTML',
-      text: `🚀 <b>Manual Run Complete</b>\nSent: <b>${res.sent}</b> · Failed: <b>${res.failed}</b> · Skipped: <b>${res.skipped}</b> · Pending: <b>${res.pending}</b>\n<i>${escapeHtml(res.note)}</i>`,
+      text: formatted.text,
+      replyMarkup: formatted.replyMarkup,
     });
-    return { handled: true, reason: 'ap_runnow' };
+    return { handled: true, reason: action === 'run' ? 'ap_run_campaign' : 'ap_runnow' };
   }
 
   return { handled: false, reason: 'unknown_ap_callback' };
@@ -2995,7 +4595,7 @@ const campaignSchema = z.object({
   targetGroupIds: z.array(z.number().int().positive()).max(500).optional(),
   startAt: z.string().nullable().optional(),
   expiresAt: z.string().nullable().optional(),
-  source: z.enum(['manual', 'ai_draft', 'telegram']).optional(),
+  source: z.enum(['manual', 'ai_draft', 'telegram', 'legacy_setpromo']).optional(),
   approveAndActivate: z.boolean().optional(),
 });
 
@@ -3138,7 +4738,7 @@ export function registerAutoPromoRoutes(app: express.Express): void {
     res.json({ ok: true, config: next });
   });
 
-  // Owner-Only: Run promotion cycle immediately
+  // Owner-Only: Run promotion cycle immediately (all active or specific campaignId)
   app.post('/api/auto-promo/run-now', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     if (!isWebPlatformOwner(req.profile)) {
       res.status(403).json({ error: 'Only the Platform Owner can trigger an immediate delivery cycle.' });
@@ -3153,6 +4753,32 @@ export function registerAutoPromoRoutes(app: express.Express): void {
       ignoreQuietHours: true,
     });
     res.status(result.ok ? 200 : 400).json(result);
+  });
+
+  // Owner-Only: Process due flood-limit retries immediately
+  app.post('/api/auto-promo/retries/process', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    if (!isWebPlatformOwner(req.profile)) {
+      res.status(403).json({ error: 'Only the Platform Owner can process flood retries.' });
+      return;
+    }
+    const result = await processPendingAutoPromoRetries({ ignoreQuietHours: true });
+    res.json({ ok: true, ...result });
+  });
+
+  // Owner OR Permitted Admin: Trigger automatic legacy migration check
+  app.post('/api/auto-promo/migrate-legacy', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const isOwner = isWebPlatformOwner(req.profile);
+    const config = await getAutoPromoConfig();
+    if (!isOwner && !config.allowAdminsManageCampaigns) {
+      res.status(403).json({ error: 'Admin campaign management permission not granted by Owner.' });
+      return;
+    }
+    const result = await ensureLegacyPromoMigrated({
+      trigger: 'manual_api',
+      actorUid: req.profile!.uid,
+      actorLabel: req.profile!.email,
+    });
+    res.json({ ok: true, ...result });
   });
 
   // Owner OR Permitted Admin: Create campaign
@@ -3178,10 +4804,33 @@ export function registerAutoPromoRoutes(app: express.Express): void {
       autoApproveIfOwner: Boolean(isOwner && parsed.data.approveAndActivate),
     });
     if (!created.ok) {
-      res.status(400).json({ error: created.error });
+      res.status(400).json({ error: created.error, validation: created.validation });
       return;
     }
     res.status(201).json({ ok: true, campaign: created.campaign });
+  });
+
+  // Owner OR Permitted Admin: Validate campaign payload or existing campaign
+  app.post('/api/auto-promo/campaigns/:id/validate', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    const [config, list] = await Promise.all([getAutoPromoConfig(), readRawAutoPromoCampaigns()]);
+    const camp = list.find((c) => c.id === req.params.id);
+    if (!camp) {
+      res.status(404).json({ error: 'Campaign not found.' });
+      return;
+    }
+    const validation = validateAutoPromoCampaignInput(
+      {
+        title: camp.title,
+        text: camp.text,
+        imageUrl: camp.imageUrl,
+        buttons: camp.buttons,
+        startAt: camp.startAt,
+        expiresAt: camp.expiresAt,
+        targetGroupIds: camp.targetGroupIds,
+      },
+      config.timezone
+    );
+    res.json({ ok: true, campaignId: camp.id, validation });
   });
 
   // Owner OR Permitted Admin: Edit campaign
@@ -3203,13 +4852,13 @@ export function registerAutoPromoRoutes(app: express.Express): void {
       isOwner,
     });
     if (!updated.ok) {
-      res.status(400).json({ error: updated.error });
+      res.status(400).json({ error: updated.error, validation: updated.validation });
       return;
     }
     res.json({ ok: true, campaign: updated.campaign });
   });
 
-  // Owner-Only: Preview & Approve Campaign before activation
+  // Owner-Only: Preview & Approve Campaign before activation (runs validation first)
   app.post('/api/auto-promo/campaigns/:id/approve', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     if (!isWebPlatformOwner(req.profile)) {
       res.status(403).json({ error: 'Only the Platform Owner can approve promotion campaigns.' });
@@ -3221,10 +4870,28 @@ export function registerAutoPromoRoutes(app: express.Express): void {
       label: req.profile!.email,
     });
     if (!approved.ok) {
-      res.status(404).json({ error: approved.error });
+      res.status(approved.validation ? 400 : 404).json({ error: approved.error, validation: approved.validation });
       return;
     }
     res.json({ ok: true, campaign: approved.campaign });
+  });
+
+  // Owner-Only: Reject Campaign with review reason
+  app.post('/api/auto-promo/campaigns/:id/reject', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+    if (!isWebPlatformOwner(req.profile)) {
+      res.status(403).json({ error: 'Only the Platform Owner can reject promotion campaigns.' });
+      return;
+    }
+    const reason = typeof req.body?.reason === 'string' ? req.body.reason : '';
+    const rejected = await rejectAutoPromoCampaign(req.params.id, reason, {
+      uid: req.profile!.uid,
+      label: req.profile!.email,
+    });
+    if (!rejected.ok) {
+      res.status(404).json({ error: rejected.error });
+      return;
+    }
+    res.json({ ok: true, campaign: rejected.campaign });
   });
 
   // Owner OR Permitted Admin: Pause / Resume / Delete
@@ -3252,7 +4919,7 @@ export function registerAutoPromoRoutes(app: express.Express): void {
     res.json(result);
   });
 
-  // Owner OR Permitted Admin: Import legacy /setpromo message as pending_approval draft (NEVER bypasses Owner approval)
+  // Owner OR Permitted Admin: Import legacy /setpromo message as pending_approval draft (deduplicated & validated)
   app.post('/api/auto-promo/import-legacy', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     const isOwner = isWebPlatformOwner(req.profile);
     const config = await getAutoPromoConfig();
@@ -3260,18 +4927,26 @@ export function registerAutoPromoRoutes(app: express.Express): void {
       res.status(403).json({ error: 'Admin campaign management permission not granted by Owner.' });
       return;
     }
-    const created = await importLegacyPromoAsPendingDraft({
-      uid: req.profile!.uid,
-      label: req.profile!.email,
-    });
+    const forceNew = Boolean(req.body?.forceNew);
+    const created = await importLegacyPromoAsPendingDraft(
+      {
+        uid: req.profile!.uid,
+        label: req.profile!.email,
+      },
+      { forceNew }
+    );
     if (!created.ok) {
       res.status(400).json({ error: created.error });
       return;
     }
-    res.status(201).json({
+    res.status(created.alreadyImported ? 200 : 201).json({
       ok: true,
       campaign: created.campaign,
-      message: 'Legacy /setpromo template imported as a pending draft. Owner preview & approval is still required before sending.',
+      alreadyImported: created.alreadyImported,
+      validation: created.validation,
+      message: created.alreadyImported
+        ? `Legacy /setpromo template is already migrated as campaign ${created.campaign.id} (${created.campaign.status}).`
+        : `Legacy /setpromo template imported as pending draft ${created.campaign.id}. Review and approve it before sending.`,
     });
   });
 

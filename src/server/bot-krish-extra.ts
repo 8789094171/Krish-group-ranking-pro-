@@ -183,8 +183,21 @@ function stylizeUnicode(text: string, mode: 'bold' | 'mono' | 'script'): string 
   return out.join('');
 }
 
-async function isCallerAdminOrOwner(chatId: number, userId: number): Promise<boolean> {
-  if (await isAuthorizedTelegramAdmin(String(userId))) return true;
+async function isCallerAdminOrOwner(
+  chatId: number,
+  userId: number,
+  username?: string,
+  senderChatId?: number | string
+): Promise<boolean> {
+  if (
+    userId === 1087968824 &&
+    senderChatId !== undefined &&
+    String(senderChatId) === String(chatId)
+  ) {
+    return true;
+  }
+  const auth = await isAuthorizedTelegramAdmin(String(userId), username);
+  if (auth.authorized) return true;
   const check = await isTelegramChatAdministrator(chatId, userId);
   return check.isAdmin;
 }
@@ -893,7 +906,7 @@ export async function handleKrishExtraCommand(params: {
 
     if (command === 'dban' || command === 'dwarn' || command === 'tpin') {
       if (!inGroup) return reply(`<code>/${command}</code> only works inside Telegram groups.`);
-      if (!(await isCallerAdminOrOwner(chatId, from.id))) {
+      if (!(await isCallerAdminOrOwner(chatId, from.id, from.username, message.sender_chat?.id))) {
         return reply('Only group administrators can run this moderation command.');
       }
       const replied = message.reply_to_message;
@@ -916,6 +929,12 @@ export async function handleKrishExtraCommand(params: {
 
       const target = replied.from;
       if (!target) return reply('Could not identify the sender of the replied message.');
+
+      const targetIsPlat = await isAuthorizedTelegramAdmin(String(target.id), target.username);
+      const targetIsAdmin = await isTelegramChatAdministrator(chatId, target.id);
+      if (targetIsPlat.authorized || targetIsAdmin.isAdmin) {
+        return reply(`🛡️ <b>Protected Member:</b> Group Administrators and Owners cannot be targeted with <code>/${command}</code>.`);
+      }
 
       await deleteTelegramMessage({ chatId, messageId: repliedMsgId }).catch(() => {});
 

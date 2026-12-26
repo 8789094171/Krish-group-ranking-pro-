@@ -1,29 +1,30 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   ArrowRight,
-  Film,
+  Crown,
+  ExternalLink,
   Flame,
-  Gamepad2,
-  Megaphone,
+  Globe,
   MessageSquare,
-  Radio,
-  Settings,
-  Shield,
+  RefreshCw,
+  Search,
   ShieldCheck,
-  Smartphone,
-  TrendingUp,
+  Sparkles,
   Trophy,
-  UserCheck,
   Users,
   Wand2,
+  Zap,
 } from 'lucide-react';
 import heroBannerImg from '../assets/images/hero_royal_ecosystem_1796667194209.jpg';
-import picWorkBannerImg from '../assets/images/picwork_studio_banner_1796667194643.jpg';
-import { AddToGroupCard } from '../components/AddToGroupCard';
 import { IntegrationBanner } from '../components/IntegrationBanner';
-import type { RouteKey } from '../components/Layout';
-import type { DashboardPayload, LeaderboardEntry } from '../types/api';
+import { BOT_ADD_TO_GROUP_URL, type RouteKey } from '../components/Layout';
+import { apiRequest } from '../lib/api';
+import type {
+  DashboardPayload,
+  LiveAiRecapPayload,
+  LiveOverviewPayload,
+} from '../types/api';
 
 interface HomePageProps {
   data: DashboardPayload | null;
@@ -32,25 +33,10 @@ interface HomePageProps {
   refreshingIntegration: boolean;
   onRefreshDashboard: (forceIntegration?: boolean) => void;
   onSelectGroup: (groupId: number) => void;
+  onSelectUser: (telegramUserId: string) => void;
+  onGlobalSearch: (query: string) => void;
   onNavigate: (route: RouteKey) => void;
   onOpenConnect: (mode: 'group' | 'channel') => void;
-}
-
-function formatTrophy(tier?: string): string {
-  switch (tier) {
-    case 'champion':
-      return 'Champion';
-    case 'diamond':
-      return 'Diamond';
-    case 'gold':
-      return 'Gold';
-    case 'silver':
-      return 'Silver';
-    case 'bronze':
-      return 'Bronze';
-    default:
-      return 'Contender';
-  }
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
@@ -60,34 +46,87 @@ export const HomePage: React.FC<HomePageProps> = ({
   refreshingIntegration,
   onRefreshDashboard,
   onSelectGroup,
+  onSelectUser,
+  onGlobalSearch,
   onNavigate,
   onOpenConnect,
 }) => {
   const [heroImgFailed, setHeroImgFailed] = useState(false);
-  const [picBannerFailed, setPicBannerFailed] = useState(false);
+  const [overview, setOverview] = useState<LiveOverviewPayload | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [groupTab, setGroupTab] = useState<'top' | 'active'>('top');
 
-  if (loading && !data) {
+  const [aiRecap, setAiRecap] = useState<LiveAiRecapPayload | null>(null);
+  const [generatingRecap, setGeneratingRecap] = useState(false);
+
+  const loadOverview = useCallback(async (force = false) => {
+    setOverviewLoading(true);
+    setOverviewError(null);
+    try {
+      const res = await apiRequest<LiveOverviewPayload>(
+        force ? '/api/live/overview?refresh=true' : '/api/live/overview'
+      );
+      setOverview(res);
+      if (res.cachedAiRecap) {
+        setAiRecap(res.cachedAiRecap);
+      }
+    } catch (err) {
+      setOverviewError(err instanceof Error ? err.message : 'Unable to load live leaderboard overview.');
+    } finally {
+      setOverviewLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadOverview(false);
+  }, [loadOverview]);
+
+  const handleGenerateAiRecap = async () => {
+    setGeneratingRecap(true);
+    try {
+      const res = await apiRequest<LiveAiRecapPayload>('/api/live/ai-recap', {
+        method: 'POST',
+      });
+      setAiRecap(res);
+    } catch {
+      // Fall back to deterministic overview recaps cleanly
+    } finally {
+      setGeneratingRecap(false);
+    }
+  };
+
+  const handleHeroSearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    onGlobalSearch(searchTerm.trim());
+  };
+
+  if ((loading || overviewLoading) && !overview && !data) {
     return (
       <div className="space-y-6">
-        <div className="glass-panel h-40 animate-pulse rounded-2xl" />
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="glass-panel h-28 animate-pulse rounded-2xl" />
+        <div className="glass-panel h-56 skeleton-shimmer rounded-3xl" />
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-7">
+          {Array.from({ length: 7 }).map((_, i) => (
+            <div key={i} className="glass-panel h-24 skeleton-shimmer rounded-2xl" />
           ))}
         </div>
       </div>
     );
   }
 
-  if (error && !data) {
+  if ((error || overviewError) && !overview && !data) {
     return (
       <div className="glass-panel rounded-2xl border border-rose-400/35 p-6 text-sm text-rose-100">
-        <p className="font-semibold">Unable to load live platform data</p>
-        <p className="mt-1 text-xs text-rose-200/80">{error}</p>
+        <p className="font-semibold">Unable to load live leaderboard data</p>
+        <p className="mt-1 text-xs text-rose-200/80">{overviewError || error}</p>
         <button
           type="button"
-          onClick={() => onRefreshDashboard(false)}
-          className="glass-btn-primary mt-3 rounded-xl px-4 py-2 text-xs font-semibold"
+          onClick={() => {
+            loadOverview(true);
+            onRefreshDashboard(false);
+          }}
+          className="glass-btn-primary mt-3 rounded-xl px-4 py-2 text-xs font-bold"
         >
           Retry
         </button>
@@ -95,513 +134,642 @@ export const HomePage: React.FC<HomePageProps> = ({
     );
   }
 
-  const kpis = data?.kpis;
-  const top3 = data?.top3 || [];
-  const risingGroups = data?.risingGroups || [];
-  const mostActiveGroups = data?.mostActiveGroups || [];
+  const stats = overview?.statistics;
+  const displayedGroups =
+    groupTab === 'top'
+      ? overview?.topGroups || []
+      : overview?.activeTelegramGroups || [];
+  const topUsers = overview?.topUsers || [];
+  const todayStats = overview?.todayActivity;
+  const recaps = overview?.dataRecaps || [];
+
+  const statCards = [
+    {
+      label: 'Registered Groups',
+      value: stats?.registeredGroups ?? data?.kpis.registeredGroups ?? 0,
+      accent: 'text-sky-300',
+    },
+    {
+      label: 'Active Groups',
+      value: stats?.activeGroups ?? data?.kpis.registeredGroups ?? 0,
+      accent: 'text-emerald-300',
+    },
+    {
+      label: 'Registered Users',
+      value: stats?.registeredUsers ?? 0,
+      accent: 'text-amber-300',
+    },
+    {
+      label: 'Active Users (7d)',
+      value: stats?.activeUsers ?? 0,
+      accent: 'text-sky-300',
+    },
+    {
+      label: 'Total Messages',
+      value: stats?.totalMessages ?? data?.kpis.totalVerifiedEventsAllTime ?? 0,
+      accent: 'text-white',
+    },
+    {
+      label: 'Messages Today',
+      value: stats?.messagesToday ?? data?.kpis.todayMessages ?? 0,
+      accent: 'text-amber-300',
+    },
+    {
+      label: 'Messages This Week',
+      value: stats?.messagesThisWeek ?? 0,
+      accent: 'text-sky-300',
+    },
+  ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <IntegrationBanner
         integration={data?.integration ?? null}
         maintenanceMode={data?.maintenanceMode}
         refreshing={refreshingIntegration}
-        onRefresh={() => onRefreshDashboard(true)}
+        onRefresh={() => {
+          onRefreshDashboard(true);
+          loadOverview(true);
+        }}
         onOpenSetup={() => onNavigate('help')}
       />
 
-      {/* Premium Royal Obsidian + Gold + Purple Hero */}
-      <section className="relative overflow-hidden rounded-3xl border border-amber-400/25 bg-[#08080f] min-h-[260px] flex items-end">
+      {/* Hero Portal Banner + Instant Search + Primary Add CTA */}
+      <section className="relative overflow-hidden rounded-3xl border border-sky-400/25 bg-[#070e21]">
         {!heroImgFailed ? (
           <img
             src={heroBannerImg}
-            alt="KRISH GROUP RANKING PRO Command Ecosystem"
+            alt="KRISH GROUP RANKING PRO"
             referrerPolicy="no-referrer"
             onError={() => setHeroImgFailed(true)}
-            className="absolute inset-0 h-full w-full object-cover opacity-50"
+            className="absolute inset-0 h-full w-full object-cover opacity-30"
           />
-        ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-purple-950/70 via-[#08080f] to-amber-950/40" />
-        )}
+        ) : null}
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-t from-[#060609] via-[#060609]/82 to-[#060609]/35"
+          className="absolute inset-0 bg-gradient-to-br from-[#060c1d]/95 via-[#0a1430]/90 to-[#060b18]/96"
         />
 
-        <div className="relative z-10 flex w-full flex-col justify-between gap-6 p-6 sm:p-8 lg:flex-row lg:items-end">
-          <div className="max-w-2xl space-y-2.5">
-            <p className="font-mono text-[11px] font-bold tracking-[0.2em] text-amber-300 uppercase">
-              KRISH GROUP RANKING PRO · ROYAL EDITION
+        <div className="relative z-10 grid grid-cols-1 gap-6 p-6 sm:p-8 lg:grid-cols-12 lg:items-center">
+          <div className="space-y-4 lg:col-span-7">
+            <p className="font-mono text-xs font-bold tracking-[0.2em] text-amber-300">
+              ୨୧ KRISH GROUP ୨୧ · LIVE LEADERBOARD PORTAL
             </p>
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-4xl">
-              Telegram Ranking, PIC WORK BOT &amp; Android Command Ecosystem
+              KRISH GROUP RANKING PRO
             </h1>
-            <p className="text-sm leading-relaxed text-zinc-300">
-              Real-time group leaderboards, AI photo &amp; sticker editing, voice music queues, moderation locks, and multi-bot clone orchestration verified against Telegram and PostgreSQL.
+            <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
+              Live rankings for Telegram communities and active members powered by real-time PostgreSQL telemetry, verified XP progression, today&apos;s activity tracking, and AI activity recaps.
+            </p>
+
+            {/* Working Portal Search Bar */}
+            <form onSubmit={handleHeroSearch} className="flex flex-col gap-2.5 sm:flex-row">
+              <div className="relative flex-1">
+                <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-sky-400" />
+                <input
+                  type="text"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="Search group name, @username, or Telegram ID…"
+                  className="glass-input w-full rounded-xl py-2.5 pr-4 pl-10 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                className="glass-btn-neon-blue inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs font-bold whitespace-nowrap"
+              >
+                <Search className="h-4 w-4" />
+                Search Portal
+              </button>
+            </form>
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-2xl border border-amber-400/25 bg-[#091228]/90 p-5 lg:col-span-5">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-xs font-bold text-amber-300 uppercase">
+                Deploy In Your Community
+              </span>
+              <span className="font-mono text-xs text-sky-300 tabular-nums">
+                {stats?.totalCommands ? `${stats.totalCommands.toLocaleString()} commands` : 'Live commands'}
+              </span>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-300">
+              Add <span className="font-mono text-white">@cchatfightbot</span> to your Telegram group to start tracking live group rank, member XP, anti-spam protection, games, and weekly recaps automatically.
+            </p>
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              <a
+                href={BOT_ADD_TO_GROUP_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="glass-btn-primary inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold whitespace-nowrap"
+              >
+                <ExternalLink className="h-4 w-4" />
+                ADD KRISH TO YOUR GROUP
+              </a>
+              <button
+                type="button"
+                onClick={() => onOpenConnect('group')}
+                className="glass-btn-secondary inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold whitespace-nowrap"
+              >
+                Link ID
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 1: Live Global Statistics (Database-Backed) */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Globe className="h-4.5 w-4.5 text-sky-400" />
+            <h2 className="font-display text-lg font-bold text-white">Global Statistics</h2>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => loadOverview(true)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 hover:text-white"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${overviewLoading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('global-stats')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-sky-300 hover:text-amber-300"
+            >
+              Full Telemetry <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+          {statCards.map((card) => (
+            <div key={card.label} className="glass-card-3d rounded-2xl p-4">
+              <p className="text-[11px] font-medium text-slate-400">{card.label}</p>
+              <p className={`mt-1.5 font-display text-2xl font-bold tabular-nums ${card.accent}`}>
+                {card.value.toLocaleString()}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 2: Top Groups & Active Telegram Groups */}
+      <section className="glass-panel rounded-2xl p-5 sm:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Trophy className="h-5 w-5 text-amber-400" />
+              <h2 className="font-display text-lg font-bold text-white">
+                {groupTab === 'top' ? 'Top Groups' : 'Active Telegram Groups'}
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Live verified groups ranked by activity score, weekly volume, and member count.
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-sky-400/20 bg-[#081024] p-1">
+              <button
+                type="button"
+                onClick={() => setGroupTab('top')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  groupTab === 'top'
+                    ? 'bg-sky-500/25 text-amber-300'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Top Groups
+              </button>
+              <button
+                type="button"
+                onClick={() => setGroupTab('active')}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  groupTab === 'active'
+                    ? 'bg-sky-500/25 text-amber-300'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Active Now
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => onNavigate('dashboard')}
-              className="glass-btn-primary inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-xl px-5 py-2.5 text-xs font-bold"
+              onClick={() => onNavigate('groups')}
+              className="inline-flex items-center gap-1 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20"
             >
-              <Activity className="h-4 w-4" />
-              Open Dashboard
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('message-control')}
-              className="glass-btn-secondary inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-semibold"
-            >
-              <MessageSquare className="h-4 w-4 text-purple-300" />
-              Message Control
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('pic-work')}
-              className="glass-btn-secondary inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-semibold"
-            >
-              <Wand2 className="h-4 w-4 text-amber-300" />
-              PIC WORK BOT
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('android-app')}
-              className="glass-btn-secondary inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-semibold"
-            >
-              <Smartphone className="h-4 w-4 text-sky-300" />
-              Android App
+              All Groups <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
+
+        {displayedGroups.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-sky-400/20 p-8 text-center">
+            <p className="text-sm font-semibold text-white">No active Telegram groups found</p>
+            <p className="mt-1 text-xs text-slate-400">
+              Add @cchatfightbot to your group to appear here automatically.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-sky-400/15 text-[11px] font-semibold text-slate-400 uppercase">
+                  <th className="py-3 pr-3">Rank</th>
+                  <th className="px-3 py-3">Group Name</th>
+                  <th className="px-3 py-3 text-right">Members</th>
+                  <th className="px-3 py-3 text-right">This Week</th>
+                  <th className="px-3 py-3 text-right">Today</th>
+                  <th className="px-3 py-3 text-right">Activity Score</th>
+                  <th className="py-3 pl-3 text-right">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06] tabular-nums">
+                {displayedGroups.map((g, idx) => (
+                  <tr key={g.id} className="transition-colors hover:bg-sky-500/[0.06]">
+                    <td className="py-3 pr-3 font-mono font-bold">
+                      <span className={idx < 3 ? 'text-amber-300' : 'text-slate-200'}>
+                        #{g.rank}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3">
+                      <button
+                        type="button"
+                        onClick={() => onSelectGroup(g.id)}
+                        className="text-left group"
+                      >
+                        <p className="font-semibold text-white group-hover:text-sky-300">
+                          {g.title}
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-400">
+                          {g.username ? `@${g.username}` : g.telegramChatId}
+                          {g.countryCode ? ` · ${g.countryCode}` : ''}
+                        </p>
+                      </button>
+                    </td>
+                    <td className="px-3 py-3 text-right text-slate-200">
+                      {g.memberCount.toLocaleString()}
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono text-sky-300">
+                      {g.messagesThisWeek.toLocaleString()}
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono text-emerald-300">
+                      {g.messagesToday.toLocaleString()}
+                    </td>
+                    <td className="px-3 py-3 text-right font-mono font-bold text-amber-300">
+                      {g.activityScore.toFixed(1)}
+                    </td>
+                    <td className="py-3 pl-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onSelectGroup(g.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-400/25 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/20"
+                      >
+                        Open <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
-      {/* Scoped Premium Add-to-Group Invitation Card */}
-      <AddToGroupCard compact onOpenGrowthCenter={() => onNavigate('growth-center')} />
-
-      {/* 4 Primary 3D Glass KPI Cards */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="glass-card-3d rounded-2xl p-5">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Verified Groups</span>
-            <Users className="h-4 w-4 text-cyan-400" />
+      {/* Section 3 & 4: User Leaderboard + Today's Activity */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Top Users / User Leaderboard */}
+        <section className="glass-panel rounded-2xl p-5 sm:p-6 lg:col-span-7">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <Users className="h-5 w-5 text-sky-400" />
+                <h2 className="font-display text-lg font-bold text-white">Top Users</h2>
+              </div>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Global member leaderboard ranked by score, messages, and XP level.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('users')}
+              className="inline-flex items-center gap-1 rounded-xl border border-sky-400/30 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-300 hover:bg-sky-500/20"
+            >
+              User Leaderboard <ArrowRight className="h-3.5 w-3.5" />
+            </button>
           </div>
-          <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
-            {(kpis?.registeredGroups ?? 0).toLocaleString()}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-            {(kpis?.totalGroupMembers ?? 0).toLocaleString()} verified group members
-          </p>
-        </div>
 
-        <div className="glass-card-3d rounded-2xl p-5">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Verified Channels</span>
-            <Radio className="h-4 w-4 text-blue-400" />
-          </div>
-          <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
-            {(kpis?.registeredChannels ?? 0).toLocaleString()}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-            {(kpis?.totalChannelSubscribers ?? 0).toLocaleString()} channel subscribers
-          </p>
-        </div>
+          {topUsers.length === 0 ? (
+            <p className="py-6 text-center text-xs text-slate-400">
+              No ranked members recorded yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-sky-400/15 text-[11px] font-semibold text-slate-400 uppercase">
+                    <th className="py-2.5 pr-2">Rank</th>
+                    <th className="px-2 py-2.5">Member</th>
+                    <th className="px-2 py-2.5 text-right">Msgs</th>
+                    <th className="px-2 py-2.5 text-right">XP / Lv</th>
+                    <th className="py-2.5 pl-2 text-right">Score</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06] tabular-nums">
+                  {topUsers.slice(0, 10).map((u) => (
+                    <tr
+                      key={u.telegramUserId}
+                      onClick={() => onSelectUser(u.telegramUserId)}
+                      className="cursor-pointer transition-colors hover:bg-sky-500/[0.06]"
+                    >
+                      <td className="py-2.5 pr-2 font-mono font-bold">
+                        <span className={u.rank <= 3 ? 'text-amber-300' : 'text-slate-300'}>
+                          #{u.rank}
+                        </span>
+                      </td>
+                      <td className="px-2 py-2.5">
+                        <p className="font-semibold text-white hover:text-sky-300">
+                          {u.displayName}
+                        </p>
+                        <p className="font-mono text-[11px] text-slate-400">
+                          {u.username ? `@${u.username}` : `ID ${u.telegramUserId}`}
+                          {u.primaryGroupTitle ? ` · ${u.primaryGroupTitle}` : ''}
+                        </p>
+                      </td>
+                      <td className="px-2 py-2.5 text-right font-mono text-slate-200">
+                        {u.messages.toLocaleString()}
+                      </td>
+                      <td className="px-2 py-2.5 text-right font-mono text-sky-300">
+                        Lv.{u.level} · {u.xp.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 pl-2 text-right font-mono font-bold text-amber-300">
+                        {u.rankingScore.toLocaleString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
-        <div className="glass-card-3d rounded-2xl p-5">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Verified Activity</span>
-            <Activity className="h-4 w-4 text-violet-400" />
-          </div>
-          <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
-            {(kpis?.totalVerifiedEventsAllTime ?? 0).toLocaleString()}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-            {(kpis?.todayMessages ?? 0).toLocaleString()} today ·{' '}
-            {(kpis?.todaySpamBlocked ?? 0).toLocaleString()} spam blocked
-          </p>
-        </div>
-
-        <div className="glass-card-3d rounded-2xl p-5">
-          <div className="flex items-center justify-between text-xs font-semibold text-slate-400">
-            <span>Broadcast Deliveries</span>
-            <Megaphone className="h-4 w-4 text-emerald-400" />
-          </div>
-          <p className="mt-2 font-display text-3xl font-bold text-white tabular-nums">
-            {(kpis?.totalBroadcastsSent ?? 0).toLocaleString()}
-          </p>
-          <p className="mt-1 font-mono text-[11px] text-slate-400 tabular-nums">
-            {(kpis?.totalBroadcastJobs ?? 0).toLocaleString()} logged broadcast jobs
-          </p>
-        </div>
-      </section>
-
-      {/* Global Top 3 Trophy Podium */}
-      <section className="glass-panel rounded-2xl p-6">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        {/* Today's Activity */}
+        <section className="glass-panel flex flex-col justify-between rounded-2xl p-5 sm:p-6 lg:col-span-5">
           <div>
-            <h2 className="font-display text-lg font-bold text-white">
-              Global Top 3 Trophy Podium
-            </h2>
-            <p className="text-xs text-slate-400">
-              Ranked strictly by server-calculated verified Telegram score, active participation, and member growth.
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Flame className="h-5 w-5 text-amber-400" />
+                <h2 className="font-display text-lg font-bold text-white">Today&apos;s Activity</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('today')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300 hover:underline"
+              >
+                Today Page <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="rounded-xl border border-sky-400/20 bg-[#081126] p-3">
+                <p className="text-[10px] font-semibold text-slate-400 uppercase">Messages</p>
+                <p className="mt-1 font-display text-lg font-bold text-amber-300 tabular-nums">
+                  {(todayStats?.messagesToday ?? 0).toLocaleString()}
+                </p>
+              </div>
+              <div className="rounded-xl border border-sky-400/20 bg-[#081126] p-3">
+                <p className="text-[10px] font-semibold text-slate-400 uppercase">Groups</p>
+                <p className="mt-1 font-display text-lg font-bold text-sky-300 tabular-nums">
+                  {(todayStats?.activeGroupsToday ?? 0).toLocaleString()}
+                </p>
+              </div>
+              <div className="rounded-xl border border-sky-400/20 bg-[#081126] p-3">
+                <p className="text-[10px] font-semibold text-slate-400 uppercase">Users</p>
+                <p className="mt-1 font-display text-lg font-bold text-emerald-300 tabular-nums">
+                  {(todayStats?.activeUsersToday ?? 0).toLocaleString()}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-2">
+              <p className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+                Active Communities Today ({todayStats?.scoreDate || 'UTC'})
+              </p>
+              {(todayStats?.topGroupsToday || []).length === 0 ? (
+                <div className="rounded-xl border border-dashed border-sky-400/20 p-5 text-center text-xs text-slate-400">
+                  Waiting for today&apos;s first verified Telegram messages.
+                </div>
+              ) : (
+                <div className="divide-y divide-white/[0.06]">
+                  {(todayStats?.topGroupsToday || []).slice(0, 5).map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => onSelectGroup(g.id)}
+                      className="flex w-full items-center justify-between gap-3 py-2.5 text-left transition-colors hover:bg-white/[0.03]"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-white">{g.title}</p>
+                        <p className="font-mono text-[11px] text-slate-400 tabular-nums">
+                          {g.activeParticipantsToday.toLocaleString()} active users · +{g.joinsToday} joins
+                        </p>
+                      </div>
+                      <div className="shrink-0 text-right font-mono tabular-nums">
+                        <p className="text-xs font-bold text-amber-300">
+                          {g.messagesToday.toLocaleString()} msgs
+                        </p>
+                        <p className="text-[10px] text-sky-300">{g.scoreToday.toFixed(1)} pts</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('today')}
+            className="glass-btn-secondary mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold"
+          >
+            <Activity className="h-4 w-4 text-sky-400" />
+            Explore Today&apos;s Live Stream
+          </button>
+        </section>
+      </div>
+
+      {/* Section 5: AI Activity Recaps */}
+      <section className="glass-panel rounded-2xl p-5 sm:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-5 w-5 text-sky-400" />
+              <h2 className="font-display text-lg font-bold text-white">AI Activity Recaps</h2>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Real-time community insights grounded strictly in live PostgreSQL metrics.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={generatingRecap}
+              onClick={handleGenerateAiRecap}
+              className="glass-btn-neon-blue inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold disabled:opacity-60"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {generatingRecap ? 'Generating Recap…' : 'Generate AI Recap'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('ai-recaps')}
+              className="glass-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
+            >
+              Open Recaps <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {aiRecap && (
+          <div className="mb-4 rounded-2xl border border-amber-400/30 bg-[#0a142d] p-4">
+            <div className="mb-1.5 flex items-center justify-between text-[11px] font-mono text-amber-300">
+              <span>
+                {aiRecap.source === 'generated' && aiRecap.model
+                  ? `AI BRIEFING · ${aiRecap.model}`
+                  : 'LIVE DATA BRIEFING'}
+              </span>
+              <span>{new Date(aiRecap.generatedAt).toLocaleTimeString()}</span>
+            </div>
+            <p className="text-sm leading-relaxed text-slate-100">{aiRecap.narrative}</p>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {recaps.map((recap) => (
+            <button
+              key={recap.id}
+              type="button"
+              onClick={() => {
+                if (recap.targetType === 'group' && recap.targetId) {
+                  onSelectGroup(Number(recap.targetId));
+                } else if (recap.targetType === 'user' && recap.targetId) {
+                  onSelectUser(recap.targetId);
+                } else {
+                  onNavigate('ai-recaps');
+                }
+              }}
+              className="glass-card-3d rounded-2xl p-4 text-left"
+            >
+              <p className="font-mono text-[11px] font-bold text-sky-300 uppercase">
+                {recap.label}
+              </p>
+              <p className="mt-1 truncate font-display text-base font-bold text-white">
+                {recap.headline}
+              </p>
+              <p className="mt-0.5 font-mono text-sm font-bold text-amber-300 tabular-nums">
+                {recap.metric}
+              </p>
+              <p className="mt-2 text-xs leading-relaxed text-slate-400">{recap.detail}</p>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 6: Premium Features Showcase */}
+      <section className="glass-panel rounded-2xl p-5 sm:p-6">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Crown className="h-5 w-5 text-amber-400" />
+              <h2 className="font-display text-lg font-bold text-white">
+                KRISH Pro &amp; Bot Feature Suite
+              </h2>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Complete suite of ranking, protection, games, AI studio, and Telegram Stars utilities.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => onNavigate('leaderboard')}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-300 hover:text-cyan-200"
+            onClick={() => onNavigate('pro')}
+            className="glass-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
           >
-            Full Leaderboard <ArrowRight className="h-3.5 w-3.5" />
+            Explore Pro Features <ArrowRight className="h-3.5 w-3.5" />
           </button>
-        </div>
-
-        {top3.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-white/15 p-8 text-center">
-            <p className="text-sm font-semibold text-white">No active groups yet</p>
-            <p className="mt-1 text-xs text-slate-400">
-              Add @cchatfightbot to any Telegram group to automatically activate ranking tracking and appear on the live leaderboard.
-            </p>
-            <button
-              type="button"
-              onClick={() => onOpenConnect('group')}
-              className="glass-btn-primary mt-4 rounded-xl px-4 py-2 text-xs font-semibold"
-            >
-              Add Bot to Group
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-            {top3.map((g: LeaderboardEntry, idx: number) => (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => onSelectGroup(g.id)}
-                className={`glass-card-3d group flex flex-col justify-between rounded-2xl p-5 text-left ${
-                  idx === 0 ? 'border-amber-400/55' : ''
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span
-                      className={`inline-flex items-center gap-1.5 font-mono text-xs font-bold ${
-                        idx === 0 ? 'text-amber-300' : 'text-amber-200/80'
-                      }`}
-                    >
-                      <Trophy className={`h-4 w-4 ${idx === 0 ? 'text-amber-400' : 'text-amber-300/75'}`} />
-                      #{g.rank} · {formatTrophy(g.trophyTier)}
-                    </span>
-                    <span className="font-mono text-xs font-semibold text-slate-400 tabular-nums">
-                      Lv.{g.level ?? 1}
-                    </span>
-                  </div>
-
-                  <p className="mt-3 truncate font-display text-base font-bold text-white group-hover:text-cyan-200">
-                    {g.title}
-                  </p>
-                  <p className="mt-0.5 truncate font-mono text-xs text-slate-400">
-                    {g.username ? `@${g.username}` : g.telegramChatId}
-                    {g.countryCode ? ` · ${g.countryCode}` : ''}
-                  </p>
-                </div>
-
-                <div className="mt-4 flex items-end justify-between border-t border-white/10 pt-3">
-                  <div>
-                    <p className="text-[11px] font-medium text-slate-400">Verified Score</p>
-                    <p className="font-display text-xl font-bold text-white tabular-nums">
-                      {g.totalScore.toFixed(1)}
-                    </p>
-                  </div>
-                  <div className="text-right text-xs text-slate-300 tabular-nums">
-                    <p className="font-semibold text-white">
-                      {g.memberCount.toLocaleString()} members
-                    </p>
-                    <p className="font-mono text-[11px] text-cyan-300">
-                      {(g.xp ?? 0).toLocaleString()} XP
-                    </p>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Rising Groups & Most Active Groups */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="glass-panel rounded-2xl p-6">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <TrendingUp className="h-4.5 w-4.5 text-cyan-400" />
-              <h2 className="font-display text-base font-bold text-white">Rising Groups</h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('leaderboard')}
-              className="text-xs font-semibold text-cyan-300 hover:underline"
-            >
-              Explore Rankings
-            </button>
-          </div>
-
-          {risingGroups.length === 0 ? (
-            <p className="text-xs text-slate-400">No verified groups available yet.</p>
-          ) : (
-            <div className="divide-y divide-white/8">
-              {risingGroups.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => onSelectGroup(g.id)}
-                  className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-3 text-left transition hover:bg-white/[0.04]"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-white">{g.title}</p>
-                    <p className="text-xs text-slate-400 tabular-nums">
-                      Rank #{g.rank} · {g.memberCount.toLocaleString()} members
-                      {g.countryCode ? ` · ${g.countryCode}` : ''}
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right tabular-nums">
-                    <p className="font-mono text-xs font-bold text-emerald-400">
-                      {(g.netGrowth ?? 0) >= 0 ? `+${g.netGrowth ?? 0}` : g.netGrowth} growth
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-400">
-                      {g.totalScore.toFixed(1)} pts
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="glass-panel rounded-2xl p-6">
-          <div className="mb-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Flame className="h-4.5 w-4.5 text-violet-400" />
-              <h2 className="font-display text-base font-bold text-white">Most Active Groups</h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('analytics')}
-              className="text-xs font-semibold text-cyan-300 hover:underline"
-            >
-              View Analytics
-            </button>
-          </div>
-
-          {mostActiveGroups.length === 0 ? (
-            <p className="text-xs text-slate-400">No verified activity recorded yet.</p>
-          ) : (
-            <div className="divide-y divide-white/8">
-              {mostActiveGroups.map((g) => (
-                <button
-                  key={g.id}
-                  type="button"
-                  onClick={() => onSelectGroup(g.id)}
-                  className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-3 text-left transition hover:bg-white/[0.04]"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-white">{g.title}</p>
-                    <p className="font-mono text-xs text-slate-400 tabular-nums">
-                      Lv.{g.level ?? 1} · {(g.xp ?? 0).toLocaleString()} XP
-                    </p>
-                  </div>
-                  <div className="shrink-0 text-right tabular-nums">
-                    <p className="font-mono text-xs font-bold text-cyan-300">
-                      {(g.totalVerifiedEvents ?? 0).toLocaleString()} events
-                    </p>
-                    <p className="font-mono text-[11px] text-slate-400">
-                      {g.totalScore.toFixed(1)} pts
-                    </p>
-                  </div>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* PIC WORK BOT Studio Spotlight */}
-      <section className="relative overflow-hidden rounded-3xl border border-purple-400/30 bg-[#0b0a14]">
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
-          <div className="lg:col-span-7 p-6 sm:p-8 space-y-3">
-            <p className="font-mono text-[11px] font-bold tracking-[0.18em] text-purple-300 uppercase">
-              INTEGRATED IN TELEGRAM &amp; ANDROID · SHARP + GEMINI VISION
-            </p>
-            <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white">
-              PIC WORK BOT — 9 AI &amp; Studio Image Tools
-            </h2>
-            <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
-              Remove backgrounds cleanly, apply Royal Gold &amp; Neon Purple studio grades, crop &amp; resize, render headline text overlays, convert formats, or generate 512×512 Telegram WebP stickers from any photo.
-            </p>
-            <div className="flex flex-wrap gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => onNavigate('pic-work')}
-                className="glass-btn-primary inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold whitespace-nowrap"
-              >
-                <Wand2 className="h-4 w-4" />
-                Open PIC WORK Studio
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('android-app')}
-                className="glass-btn-secondary inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold whitespace-nowrap"
-              >
-                <Smartphone className="h-4 w-4 text-amber-300" />
-                Android Companion App
-              </button>
-            </div>
-          </div>
-          <div className="lg:col-span-5 h-48 lg:h-full min-h-[200px] relative overflow-hidden">
-            {!picBannerFailed ? (
-              <img
-                src={picWorkBannerImg}
-                alt="PIC WORK BOT Crystal Studio"
-                referrerPolicy="no-referrer"
-                onError={() => setPicBannerFailed(true)}
-                className="h-full w-full object-cover opacity-85"
-              />
-            ) : (
-              <div className="h-full w-full bg-gradient-to-br from-purple-900/60 to-amber-900/40" />
-            )}
-            <div className="absolute inset-0 bg-gradient-to-r from-[#0b0a14] via-transparent to-transparent hidden lg:block" />
-          </div>
-        </div>
-      </section>
-
-      {/* 12-Module Ecosystem Launchers */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-lg font-bold text-white">
-              12-Module Platform Hub
-            </h2>
-            <p className="text-xs text-zinc-400">
-              Unified architecture across Web Dashboard, 136+ Telegram Commands, and Kotlin Android App.
-            </p>
-          </div>
-          <span className="font-mono text-xs text-amber-300 tabular-nums">
-            {data?.activeRuleCount ?? 0} live security rules
-          </span>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[
             {
-              route: 'dashboard' as RouteKey,
+              route: 'groups' as RouteKey,
               icon: Trophy,
-              accent: 'text-amber-400',
-              cardClass: 'neon-card-gold',
-              title: '1. Ranking Engine',
-              desc: 'Daily, weekly, monthly & all-time scores with automatic updates.',
-            },
-            {
-              route: 'leaderboard' as RouteKey,
-              icon: TrendingUp,
-              accent: 'text-sky-400',
-              cardClass: 'neon-card-blue',
-              title: '2. Leaderboard',
-              desc: 'Global podium, country filters, and live member rank tables.',
-            },
-            {
-              route: 'my-groups' as RouteKey,
-              icon: Users,
-              accent: 'text-emerald-400',
-              cardClass: 'glass-card-3d',
-              title: '3. Group Management',
-              desc: 'Verified chats, score controls, rules & broadcast dispatch.',
-            },
-            {
-              route: 'pic-work' as RouteKey,
-              icon: Wand2,
-              accent: 'text-purple-400',
-              cardClass: 'neon-card-purple',
-              title: '4. PIC WORK BOT',
-              desc: 'AI photo editing, remove BG, filters, text overlay & WebP stickers.',
-            },
-            {
-              route: 'message-control' as RouteKey,
-              icon: MessageSquare,
-              accent: 'text-purple-300',
-              cardClass: 'neon-card-purple',
-              title: '5. Message Control',
-              desc: 'Message editor, delete & auto-delete, search, keywords & logs.',
+              title: 'Live Group & User Rankings',
+              desc: 'Daily, weekly, monthly, and all-time rankings backed by PostgreSQL anti-spam scoring.',
+              accent: 'text-amber-300',
             },
             {
               route: 'security-center' as RouteKey,
               icon: ShieldCheck,
+              title: 'Group Protection & Locks',
+              desc: 'Anti-spam, anti-flood, anti-link, /tagall controls, and verified moderation rules.',
               accent: 'text-sky-300',
-              cardClass: 'glass-card-3d',
-              title: '6. Auto Moderation',
-              desc: 'Anti-spam, anti-link, anti-flood, slowmode & admin shields.',
+            },
+            {
+              route: 'pic-work' as RouteKey,
+              icon: Wand2,
+              title: 'AI Photo & Sticker Studio',
+              desc: 'PIC WORK Studio filters, background cleanup, and 512×512 Telegram WebP sticker creator.',
+              accent: 'text-amber-300',
             },
             {
               route: 'command-center' as RouteKey,
-              icon: Shield,
-              accent: 'text-amber-300',
-              cardClass: 'glass-card-3d',
-              title: '7. Tag & Commands',
-              desc: 'Rate-limited /tagall, /tagadmins & 136+ Telegram bot commands.',
-            },
-            {
-              route: 'gaming-center' as RouteKey,
-              icon: Gamepad2,
-              accent: 'text-amber-300',
-              cardClass: 'glass-card-3d',
-              title: '8. Games & Arena',
-              desc: '/mines, /quiz, /trivia, /wordgame, /rps & XP missions.',
-            },
-            {
-              route: 'video-center' as RouteKey,
-              icon: Film,
+              icon: Zap,
+              title: stats?.totalCommands
+                ? `${stats.totalCommands.toLocaleString()} Bot Commands`
+                : 'Verified Bot Commands',
+              desc: 'Games, economy, giveaways, music tools, AI chat, and owner utilities via @cchatfightbot.',
               accent: 'text-sky-300',
-              cardClass: 'glass-card-3d',
-              title: '9. Video Center',
-              desc: 'MP4 video library, group video queue & HTML5 player.',
             },
-            {
-              route: 'profile' as RouteKey,
-              icon: UserCheck,
-              accent: 'text-amber-300',
-              cardClass: 'glass-card-3d',
-              title: '10. User Profile',
-              desc: 'Firebase account linking, Telegram ID binding & notifications.',
-            },
-            {
-              route: 'settings' as RouteKey,
-              icon: Settings,
-              accent: 'text-zinc-300',
-              cardClass: 'glass-card-3d',
-              title: '11. Settings & Health',
-              desc: 'Bot permissions, clone sync, maintenance & DB health.',
-            },
-            {
-              route: 'android-app' as RouteKey,
-              icon: Smartphone,
-              accent: 'text-sky-400',
-              cardClass: 'neon-card-blue',
-              title: '12. Android App Hub',
-              desc: '12-module Kotlin Compose mobile client & live REST API verification.',
-            },
-          ].map((card) => {
-            const Icon = card.icon;
+          ].map((item) => {
+            const Icon = item.icon;
             return (
               <button
-                key={card.title}
+                key={item.title}
                 type="button"
-                onClick={() => onNavigate(card.route)}
-                className={`${card.cardClass} rounded-2xl p-5 text-left transition-transform hover:-translate-y-0.5`}
+                onClick={() => onNavigate(item.route)}
+                className="glass-card-3d rounded-2xl p-4 text-left"
               >
-                <Icon className={`h-5 w-5 ${card.accent}`} />
-                <h3 className="mt-3 font-display text-sm font-bold text-white">{card.title}</h3>
-                <p className="mt-1 text-xs leading-relaxed text-zinc-400">{card.desc}</p>
+                <Icon className={`h-5 w-5 ${item.accent}`} />
+                <h3 className="mt-3 font-display text-sm font-bold text-white">{item.title}</h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-400">{item.desc}</p>
               </button>
             );
           })}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/20 bg-[#081126] px-4 py-3 text-xs">
+          <div className="flex items-center gap-2 text-slate-300">
+            <MessageSquare className="h-4 w-4 text-amber-300 shrink-0" />
+            <span>
+              Bot Policy:{' '}
+              <strong className="text-white">
+                {overview?.proSummary.memberPaidMode
+                  ? `${overview.proSummary.monthlyStars} ⭐ / ${overview.proSummary.monthlyDays}d Member VIP`
+                  : 'Open Access · All Core Bot Features Active'}
+              </strong>
+            </span>
+          </div>
+          <a
+            href={BOT_ADD_TO_GROUP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 font-bold text-amber-300 hover:underline"
+          >
+            Add @cchatfightbot to Group <ExternalLink className="h-3.5 w-3.5" />
+          </a>
         </div>
       </section>
     </div>

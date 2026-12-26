@@ -17,6 +17,7 @@ import {
   type TelegramWebhookUpdate,
 } from './ranking.ts';
 import { getAllAuthorizedTelegramAdminIds } from './broadcast.ts';
+import { getActiveBotContext } from './bot-context.ts';
 
 // Cluster-wide PostgreSQL advisory lock key so only ONE server instance polls getUpdates at a time
 const TELEGRAM_POLLER_ADVISORY_LOCK_KEY = 889123451;
@@ -608,21 +609,25 @@ export async function runSingleConflictSafePollCycle(options?: {
         if (outcome.deferredRecompute) {
           deferredRecomputes.push(outcome.deferredRecompute);
         }
-        const logLine = `[Telegram Poller] update_id=${update.update_id} status=${outcome.failed ? 'retry' : 'ok'} handled=${outcome.handled} reason=${outcome.reason}${outcome.command ? ` command=/${outcome.command}` : ''}${outcome.replyMessageId ? ` reply_message_id=${outcome.replyMessageId}` : ''}`;
-        if (outcome.failed) {
+        const isPermanentSendReason = Boolean(
+          outcome.failed &&
+            !outcome.handled &&
+            outcome.reason &&
+            /(send_failed|reply_failed|chat_inaccessible|not enough rights|have no rights|chat_write_forbidden|chat_send_|topic_closed|message to be replied not found|message_to_reply_not_found|user_is_blocked|bot was blocked|bot was kicked|group chat was deactivated|need administrator rights|forbidden|restricted|\b400\b|\b403\b|\b404\b)/i.test(
+              outcome.reason
+            ) &&
+            !/(429|5\d\d|network|timeout)/i.test(outcome.reason)
+        );
+        const logLine = `[Telegram Poller] update_id=${update.update_id} status=${
+          isPermanentSendReason ? 'skipped_send' : outcome.failed ? 'retry' : 'ok'
+        } handled=${outcome.handled} reason=${outcome.reason}${outcome.command ? ` command=/${outcome.command}` : ''}${outcome.replyMessageId ? ` reply_message_id=${outcome.replyMessageId}` : ''}`;
+        if (outcome.failed && !isPermanentSendReason) {
           console.error(logLine);
         } else {
           console.log(logLine);
         }
 
         if (outcome.failed && !outcome.handled) {
-          const isPermanentSendReason = Boolean(
-            outcome.reason &&
-              /(send_failed|reply_failed|chat_inaccessible|not enough rights|forbidden|\b400\b|\b403\b|\b404\b)/i.test(
-                outcome.reason
-              ) &&
-              !/(429|5\d\d|network|timeout)/i.test(outcome.reason)
-          );
           if (isPermanentSendReason) {
             consecutiveUpdateFailures.delete(update.update_id);
             markPollUpdateCompleted(update.update_id);
@@ -933,6 +938,9 @@ export function restartTelegramPollerServices(): {
   previousOffset: number | null;
 } {
   const previousOffset = lastConfirmedOffset ?? null;
+  if (getActiveBotContext()?.dryRunCapture) {
+    return { restarted: true, previousOffset };
+  }
   stopTelegramPoller();
   consecutiveUpdateFailures.clear();
   completedPollUpdateIds.clear();

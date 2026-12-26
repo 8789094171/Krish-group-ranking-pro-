@@ -7,6 +7,7 @@ import { isAuthorizedTelegramAdmin } from './broadcast.ts';
 import { isBotOwner } from './group-removal-system.ts';
 import { sendTelegramMessage, sendTelegramChatAction } from './telegram.ts';
 import { escapeHtml } from './bot-leaderboard.ts';
+import { ALL_BOT_COMMAND_NAMES } from './bot-registry.ts';
 import {
   computeLiveLevelProgress,
   ensureLiveEconomyProfile,
@@ -993,10 +994,10 @@ export async function handleUltimateGamingEconomyCommand(params: {
             '• ✨ <b>All Members:</b> <code>0 ⭐</code> (100% Free &amp; Unlimited)',
             '',
             '<b>Unlocked Free Features:</b>',
-            '• All 775+ Commands, Ranking System, Challenges, Tag All, Group Games, Daily Rewards, Badges, Analytics, Security, Group Links, Video, AI Chat &amp; PIC WORK Studio!',
+            `• All ${ALL_BOT_COMMAND_NAMES.size.toLocaleString()} Commands, Ranking System, Challenges, Tag All, Group Games, Daily Rewards, Badges, Analytics, Security, Group Links, Video, AI Chat &amp; PIC WORK Studio!`,
           ].join('\n'),
           replyMarkup: {
-            inline_keyboard: [[{ text: '🏠 Main Menu', callback_data: 'menu:open' }]],
+            inline_keyboard: [[{ text: '🏠 Main Menu', callback_data: 'home:main' }]],
           },
         });
         return { handled: true, command: cmd, reason: 'member_free_access_unlocked' };

@@ -10,6 +10,7 @@ import { isAuthorizedTelegramAdmin } from './broadcast.ts';
 import type { TelegramCallbackQuery } from './broadcast-commands.ts';
 import { isBotOwner } from './group-removal-system.ts';
 import { isMemberUnlimited } from './member-access-control.ts';
+import { ALL_BOT_COMMAND_NAMES } from './bot-registry.ts';
 import {
   answerTelegramCallbackQuery,
   editTelegramMessageText,
@@ -593,7 +594,7 @@ export function buildPaidPlansKeyboard(config: PaidMembershipConfig) {
       ],
       [
         { text: '🔄 Check My Plan', callback_data: 'pay:status' },
-        { text: '🏠 Main Menu', callback_data: 'menu:open' },
+        { text: '🏠 Main Menu', callback_data: 'home:main' },
       ],
     ],
   };
@@ -696,7 +697,7 @@ export async function handlePaidPlanCallbackQuery(
     const statusLine = access.isOwner
       ? '👑 Bot Owner — 100% Free & Unlimited Forever!'
       : !access.config.memberPaidMode
-      ? '🎉 Free Mode Active — All 775+ bot features are 100% FREE for all members!'
+      ? `🎉 Free Mode Active — All ${ALL_BOT_COMMAND_NAMES.size.toLocaleString()} bot features are 100% FREE for all members!`
       : access.accessMode === 'paid_member'
       ? `✅ ${access.vipTier} active${access.expiresAt ? ` until ${access.expiresAt.toUTCString()}` : ''}`
       : '🔒 Standard Member (No active paid plan)';

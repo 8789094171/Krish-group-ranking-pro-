@@ -274,7 +274,7 @@ export const FirebaseStatusPage: React.FC<FirebaseStatusPageProps> = ({ onNaviga
             <div className="flex justify-between gap-2 border-b border-white/8 pb-2">
               <dt className="text-slate-400">Active Commands</dt>
               <dd className="font-mono font-semibold text-white tabular-nums">
-                {status?.telegram.registeredCommandsCount ?? 208} commands
+                {(status?.telegram.registeredCommandsCount ?? 0).toLocaleString()} commands
               </dd>
             </div>
             <div className="flex justify-between gap-2 border-b border-white/8 pb-2">

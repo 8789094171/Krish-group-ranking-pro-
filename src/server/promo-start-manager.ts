@@ -22,9 +22,23 @@ import {
 } from './paid-membership.ts';
 import {
   AUTO_PROMO_PRO_COMMANDS,
+  buildCampaignControlKeyboard,
   getAutoPromoDashboardState,
   handleAutoPromoTelegramCommand,
+  listAutoPromoCampaigns,
+  setAutoPromoCampaignAction,
+  syncLegacySetPromoToAutoPromoCampaign,
 } from './auto-promo-pro.ts';
+import { ALL_BOT_COMMAND_NAMES } from './bot-registry.ts';
+import {
+  buildFirstTimeWelcomeCard,
+  checkAndRecordUserOnboarding,
+} from './viral-ux-engine.ts';
+import {
+  buildMenuRefreshRecoveryPayload,
+  registerOrUpdateMenuSession,
+} from './menu-session-manager.ts';
+import { removePersistentBottomKeyboardInDm } from './infinite-keyboard-and-explorer.ts';
 import type { BroadcastCommandMessage as TelegramMessage, TelegramCallbackQuery } from './broadcast-commands.ts';
 
 export const PROMO_START_COMMAND_NAMES = new Set([
@@ -50,6 +64,14 @@ export const PROMO_START_COMMAND_NAMES = new Set([
   'promologs',
   'promooptout',
   'promooptin',
+  'promocampaigns',
+  'promoinfo',
+  'promoapprove',
+  'promoreject',
+  'promopause',
+  'promoresume',
+  'promoimport',
+  'promoretries',
 ]);
 
 function buildDefaultStartMessage(): string {
@@ -57,25 +79,24 @@ function buildDefaultStartMessage(): string {
   const trophy = resolveEmojiSlot('trophy', '🏆');
   const spark = resolveEmojiSlot('spark', '✧');
   const chart = resolveEmojiSlot('chart', '📊');
+  const totalCmds = ALL_BOT_COMMAND_NAMES.size;
   return [
     '<blockquote>',
-    `╭━━━〔 ${crown} KRISH GROUP ${crown} 〕━━━╮`,
+    `${crown} KRISH GROUP ${crown}`,
+    '✦ <b>KRISH GROUP RANKING PRO</b> ✦',
     '',
-    '♡ <b>WELCOME TO KRISH GROUP RANKING PRO</b> ♡',
+    '♡ <i>All-in-one Telegram community ranking, games, protection &amp; rewards bot!</i> ʚɞ',
     '',
-    '╭─〔 ✧ CORE SUITES ACTIVE ✧ 〕',
-    `│ ${trophy} <b>Ranking &amp; Leaderboard</b> — Global, Daily, Weekly &amp; Monthly`,
-    `│ ${spark} <b>Profiles &amp; Group Analytics</b> — XP, Levels, Bio &amp; Activity`,
-    '│ 🛡️ <b>Moderation &amp; Security</b> — Locks, Anti-Flood, Anti-Spam &amp; Auto-Approve',
-    '│ 🎮 <b>Games, Challenges &amp; Fun</b> — Wordle, Hangman, Cricket &amp; Trivia',
-    `│ ${chart} <b>AI Assistant &amp; Smart Tools</b> — Vision, Image, Voice &amp; Utilities`,
+    '╭─〔 ꒰ <b>FEATURE CATEGORIES</b> ꒱ 〕',
+    `│ ${trophy} <b>Rankings &amp; Competition</b> — Daily, Weekly &amp; Group Battles`,
+    '│ 🎮 <b>Games &amp; Quiz</b> — Wordle, UNO, Mines, Cricket &amp; Trivia',
+    '│ 🛡️ <b>Protection &amp; Admin</b> — Anti-Spam, Anti-Flood &amp; Bio Shield',
+    `│ ${chart} <b>Profiles &amp; Statistics</b> — Live Levels, XP, Badges &amp; Growth`,
+    `│ ${spark} <b>${totalCmds.toLocaleString()} Verified Commands</b> — 20 Organized Help Categories`,
     '╰──────────────',
     '',
-    '♡ <i>Your group journey starts here — basic features are 100% FREE for all members!</i>',
-    '✧ <i>Tap a button below or type</i> <code>/help</code> <i>to explore all 15 categories.</i>',
-    '',
-    '╰━━━━━━━━━━━━━━━━━━━━╯',
-    '꒰ঌ ♡ KRISH GROUP RANKING PRO ♡ ໒꒱',
+    '✧ <i>Tap a button below, run</i> <code>/guide</code> <i>or</i> <code>/help</code><i>, or tap</i> <b>➕ ADD ME TO YOUR GROUP</b><i>!</i>',
+    '꒰ ✧ <i>Add to Group → Promote to Admin → Enjoy Auto Tracking</i> ✧ ꒱',
     '</blockquote>',
   ].join('\n');
 }
@@ -232,31 +253,36 @@ export async function incrementPromoStat(type: 'views' | 'clicks'): Promise<void
   await saveStoredPromoSettings(current);
 }
 
-export const START_INLINE_KEYBOARD = {
+export const START_INLINE_KEYBOARD: {
+  inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>>;
+} = {
   inline_keyboard: [
     [
       { text: '🏆 Rankings', callback_data: 'home:rankings' },
-      { text: '👥 Members', callback_data: 'home:members' },
-    ],
-    [
       { text: '🎮 Games', callback_data: 'home:games' },
-      { text: '💰 Economy', callback_data: 'home:economy' },
     ],
     [
-      { text: '🤖 AI Center', callback_data: 'home:ai' },
-      { text: '🔍 Search', callback_data: 'home:search' },
+      { text: '👤 My Profile', callback_data: 'kui:profile' },
+      { text: '🎁 Rewards', callback_data: 'ux:rewards' },
     ],
     [
-      { text: '📢 Promotion', callback_data: 'home:promotion' },
-      { text: '📊 Analytics', callback_data: 'home:analytics' },
+      { text: '🛡️ Protection', callback_data: 'ux:protection' },
+      { text: '📊 Statistics', callback_data: 'home:analytics' },
     ],
     [
-      { text: '🌸 Achievements', callback_data: 'home:achievements' },
-      { text: '⚙️ Settings', callback_data: 'home:settings' },
+      { text: '⚔️ Competition', callback_data: 'ux:competition' },
+      { text: '📚 All Commands', callback_data: 'cmdexp:home' },
     ],
     [
-      { text: '📚 All Commands', callback_data: 'home:allcommands' },
-      { text: '🆘 Help', callback_data: 'home:help' },
+      { text: '➕ ADD ME TO YOUR GROUP', url: 'https://t.me/cchatfightbot?startgroup=true' },
+    ],
+    [
+      { text: '📢 Updates & Support', callback_data: 'ux:updates_hub' },
+      { text: '👑 Owner', callback_data: 'ux:owner' },
+    ],
+    [
+      { text: '📖 Quick Guide', callback_data: 'ux:guide:1' },
+      { text: '⚙️ Settings', callback_data: 'kui:settings' },
     ],
   ],
 };
@@ -400,26 +426,41 @@ export async function buildPersonalizedStartPayload(params: {
     }
   }
 
+  let streakDays = 0;
+  if (params.user?.id) {
+    try {
+      const profRow = await ensureTgUserProfile(params.user);
+      streakDays = Number(profRow.streakDays || 0);
+    } catch {
+      streakDays = 0;
+    }
+  }
+
   const funVersePoints = Math.max(0, coins + xp);
 
+  const totalCmds = ALL_BOT_COMMAND_NAMES.size;
   const lines = [
     '<blockquote>',
-    `╭━━〔 ${crown} <b>WELCOME TO KRISH WORLD</b> ${crown} 〕━━╮`,
+    `${crown} KRISH GROUP ${crown}`,
     '✦ <b>KRISH GROUP RANKING PRO</b> ✦',
-    `♡ Hello <b>${escapeHtml(memberName)}</b>  ·  ID: <code>${escapeHtml(userIdText)}</code>`,
+    `♡ Hello <b>${escapeHtml(memberName)}</b>! ʚɞ`,
+    '✧ <i>Track live group rankings, play games, protect your chat &amp; win weekly battles.</i>',
     ...(customHeaderNote ? [customHeaderNote] : []),
     '',
-    '╭─〔 ʚɞ <b>YOUR ANIME PROFILE</b> ʚɞ 〕',
-    `│ ${spark} Account: <b>${escapeHtml(memberStatus)}</b>`,
+    '╭─〔 ꒰ <b>YOUR LIVE STATUS</b> ꒱ 〕',
+    `│ ${spark} <b>${escapeHtml(memberStatus)}</b> · <b>Lv.${level}</b> (<code>${xp.toLocaleString()} XP</code>) · 🔥 ${streakDays}d`,
     `│ 💎 Plan: <b>${escapeHtml(subscriptionStatus)}</b>`,
     ...(currentGroupName
       ? [`│ 🏰 Group: <b>${escapeHtml(currentGroupName)}</b> (<code>${escapeHtml(groupRankLabel)}</code>)`]
       : [`│ 🏆 Group Rank: <b>${escapeHtml(groupRankLabel)}</b>`]),
-    `│ ★ Level &amp; XP: <b>Lv.${level}</b> (<code>${xp.toLocaleString()} XP</code>)`,
-    `│ ✿ FunVerse Points: <b>${funVersePoints.toLocaleString()} pts</b>`,
     '╰──────────────',
     '',
-    '❀ <i>Select any Anime Suite below — Rankings, AI, Search, Games &amp; More!</i>',
+    '╭─〔 ✧ <b>CATEGORIES (10 MODULES)</b> ✧ 〕',
+    '│ 🏆 Rankings · 🎮 Games · 👤 Member Info · 🏰 Group Mgmt',
+    `│ 🛡️ Protection · 📊 Statistics · 🎁 Rewards · 📚 ${totalCmds.toLocaleString()} Cmds`,
+    '╰──────────────',
+    '',
+    '♡ <i>Tap any inline button below, try</i> <code>/guide</code> <i>or</i> <code>/help</code><i>!</i>',
     '꒰ঌ ♡ KRISH GROUP RANKING PRO ♡ ໒꒱',
     '</blockquote>',
   ];
@@ -428,12 +469,14 @@ export async function buildPersonalizedStartPayload(params: {
   if (caption.length > 980) {
     caption = [
       '<blockquote>',
-      `╭━━〔 ${crown} <b>WELCOME TO KRISH WORLD</b> ${crown} 〕━━╮`,
+      `${crown} KRISH GROUP ${crown}`,
       '✦ <b>KRISH GROUP RANKING PRO</b> ✦',
-      `♡ <b>${escapeHtml(memberName)}</b> · ID: <code>${escapeHtml(userIdText)}</code>`,
-      `• Account: <b>${escapeHtml(memberStatus)}</b> · Plan: <b>${escapeHtml(subscriptionStatus)}</b>`,
-      `• Rank: <b>${escapeHtml(groupRankLabel)}</b> · <b>Lv.${level}</b> (<code>${xp.toLocaleString()} XP</code>)`,
-      `• FunVerse: <b>${funVersePoints.toLocaleString()} pts</b>`,
+      `♡ Hello <b>${escapeHtml(memberName)}</b>! ʚɞ`,
+      '✧ <i>Live rankings, games, protection, rewards &amp; group battles.</i>',
+      `• <b>${escapeHtml(memberStatus)}</b> · <b>Lv.${level}</b> (<code>${xp.toLocaleString()} XP</code>) · 🔥 ${streakDays}d`,
+      `• Rank: <b>${escapeHtml(groupRankLabel)}</b> · Plan: <b>${escapeHtml(subscriptionStatus)}</b>`,
+      `• <b>${totalCmds.toLocaleString()} Cmds</b> across <b>10 Categories</b>`,
+      '♡ <i>Tap a button below or type</i> <code>/help</code> <i>or</i> <code>/guide</code><i>!</i>',
       '꒰ঌ ♡ KRISH GROUP RANKING PRO ♡ ໒꒱',
       '</blockquote>',
     ].join('\n');
@@ -464,6 +507,18 @@ export async function sendStartWelcomeBanner(params: {
   };
   isGroup: boolean;
 }): Promise<{ ok: boolean; messageId?: number; fallbackText: string; usedPhoto: boolean }> {
+  // Record first-time visit & remove any previously displayed persistent bottom ReplyKeyboard in DM
+  if (!params.isGroup && params.user?.id) {
+    await checkAndRecordUserOnboarding(params.user.id).catch(() => {});
+    const displayName =
+      [params.user.first_name, params.user.last_name].filter(Boolean).join(' ').trim() ||
+      (params.user.username ? `@${params.user.username}` : 'Friend');
+    await removePersistentBottomKeyboardInDm({
+      chatId: params.chatId,
+      userName: displayName,
+    }).catch(() => {});
+  }
+
   const payload = await buildPersonalizedStartPayload({
     user: params.user,
     chatId: params.chatId,
@@ -482,6 +537,16 @@ export async function sendStartWelcomeBanner(params: {
       replyMarkup: payload.replyMarkup,
     });
     if (sentPhoto.ok) {
+      if (sentPhoto.messageId && params.user?.id) {
+        await registerOrUpdateMenuSession({
+          chatId: params.chatId,
+          messageId: sentPhoto.messageId,
+          ownerUserId: params.user.id,
+          isGroup: params.isGroup,
+          route: 'home:main',
+          pushHistory: false,
+        }).catch(() => {});
+      }
       return {
         ok: true,
         messageId: sentPhoto.messageId,
@@ -498,6 +563,16 @@ export async function sendStartWelcomeBanner(params: {
     text: payload.caption,
     replyMarkup: payload.replyMarkup,
   });
+  if (sentText.ok && sentText.messageId && params.user?.id) {
+    await registerOrUpdateMenuSession({
+      chatId: params.chatId,
+      messageId: sentText.messageId,
+      ownerUserId: params.user.id,
+      isGroup: params.isGroup,
+      route: 'home:main',
+      pushHistory: false,
+    }).catch(() => {});
+  }
   return {
     ok: sentText.ok,
     messageId: sentText.ok ? sentText.messageId : undefined,
@@ -591,13 +666,22 @@ export async function handlePromoStartCommand(params: {
         '<b>Owner Auto Promotion Pro Controls:</b>',
         '• <code>/promoon</code> · <code>/promooff</code> — Enable/disable persistent auto-promotion scheduler',
         '• <code>/promostatus</code> — Live scheduler, eligible groups &amp; delivery metrics',
-        '• <code>/promonow</code> — Execute real delivery cycle immediately',
-        '• <code>/promotime &lt;30m|4h&gt; [timezone]</code> — Set schedule interval &amp; timezone',
+        '• <code>/promonow [campaign_id]</code> — Execute approved campaign delivery cycle immediately',
+        '• <code>/promotime &lt;15m|4h&gt; [timezone]</code> — Set schedule interval &amp; timezone',
         '• <code>/promogroups [verify]</code> — List eligible, opted-out &amp; permission-checked groups',
         '• <code>/promosettings</code> — Interactive inline control panel (Quiet Hours, Welcome, E-Stop)',
         '• <code>/promologs</code> — Recent delivery history &amp; flood retry statuses',
+        '• <code>/promoretries [run]</code> — View or execute due Telegram flood-limit retries',
         '',
-        '<b>Legacy Promo Templates:</b>',
+        '<b>Campaign Approval &amp; Management Commands:</b>',
+        '• <code>/promocampaigns</code> — List all Auto Promotion Pro campaigns with IDs &amp; stats',
+        '• <code>/promoinfo &lt;campaign_id&gt;</code> — Full campaign details, validation &amp; inline controls',
+        '• <code>/promoapprove &lt;campaign_id&gt;</code> — Validate, approve &amp; activate a campaign',
+        '• <code>/promoreject &lt;campaign_id&gt; [reason]</code> — Reject a pending campaign with reason',
+        '• <code>/promopause &lt;campaign_id&gt;</code> · <code>/promoresume &lt;campaign_id&gt;</code> — Pause/resume campaign',
+        '• <code>/promoimport</code> — Import saved <code>/setpromo</code> template as a validated draft',
+        '',
+        '<b>Legacy Promo Templates (Preserved &amp; Synced):</b>',
         '• <code>/setpromo &lt;text&gt;</code> · <code>/getpromo</code> · <code>/delpromo</code> · <code>/setstart &lt;text&gt;</code> · <code>/getstart</code>',
         '• <code>/promostats</code> · <code>/campaign &lt;title&gt;</code> · <code>/campaignlist</code> · <code>/campaignpause</code> · <code>/campaignresume</code>',
       ].join('\n'),
@@ -632,11 +716,51 @@ export async function handlePromoStartCommand(params: {
         return { handled: true, failed: false, command: cmd, reason: 'setpromo_usage' };
       }
       await saveStoredPromoSettings({ text: textArg, enabled: true }, actorName);
+      const synced = await syncLegacySetPromoToAutoPromoCampaign({
+        text: textArg,
+        actorLabel: actorName,
+      });
+
+      if (synced.ok) {
+        const camp = synced.campaign;
+        const val = synced.validation;
+        const valLine = val.valid
+          ? '✅ Validated for Telegram HTML delivery'
+          : `⚠️ Validation issues: ${escapeHtml(val.errors.join('; '))}`;
+        const warnLine =
+          val.warnings.length > 0
+            ? `• Warnings: <i>${escapeHtml(val.warnings.join('; '))}</i>`
+            : null;
+        await sendTelegramMessage({
+          chatId,
+          parseMode: 'HTML',
+          replyToMessageId: isGroup ? messageId : undefined,
+          text: [
+            '✅ <b>Promotional Template Saved &amp; Synced to Auto Promotion Pro</b>',
+            '',
+            `• Campaign ID: <code>${escapeHtml(camp.id)}</code>`,
+            `• Title: <b>${escapeHtml(camp.title)}</b>`,
+            `• Sync Action: <b>${synced.action.toUpperCase()}</b> · Status: <b>${escapeHtml(camp.status.toUpperCase())}</b>`,
+            `• Validation: ${valLine}`,
+            ...(warnLine ? [warnLine] : []),
+            '',
+            camp.approvedByOwner && camp.status === 'active'
+              ? `Tap <b>Run Now</b> below or send <code>/promonow ${escapeHtml(camp.id)}</code> to deliver to eligible groups.`
+              : `Approve below or run <code>/promoapprove ${escapeHtml(camp.id)}</code> (or approve in Promotion Center), then run <code>/promonow</code>.`,
+          ].join('\n'),
+          replyMarkup: buildCampaignControlKeyboard(camp),
+        });
+        return { handled: true, command: cmd, reason: 'setpromo_synced' };
+      }
+
       await sendTelegramMessage({
         chatId,
         parseMode: 'HTML',
         replyToMessageId: isGroup ? messageId : undefined,
-        text: '✅ <b>Promotional message updated successfully!</b>',
+        text: [
+          '✅ <b>Promotional template saved for /promo.</b>',
+          `⚠️ Auto Promotion Pro sync note: ${escapeHtml(synced.error)}`,
+        ].join('\n'),
       });
       return { handled: true, command: cmd, reason: 'setpromo_success' };
     }
@@ -759,17 +883,34 @@ export async function handlePromoStartCommand(params: {
     }
 
     case 'campaignlist': {
-      const promo = await getStoredPromoSettings();
-      const camps = promo.campaigns || [];
-      const lines = camps.map((c) => `• <b>${escapeHtml(c.title)}</b> (ID: <code>${c.id}</code>) — Status: <b>${c.status.toUpperCase()}</b> · Conversions: ${c.conversions}`);
+      const [promo, autoCamps] = await Promise.all([
+        getStoredPromoSettings(),
+        listAutoPromoCampaigns(),
+      ]);
+      const legacyCamps = promo.campaigns || [];
+      const autoLines = autoCamps.slice(0, 12).map(
+        (c) =>
+          `• <code>${escapeHtml(c.id)}</code> — <b>${escapeHtml(c.title)}</b>\n  Status: <b>${escapeHtml(c.status.toUpperCase())}</b> (${c.approvedByOwner ? 'Approved' : 'Unapproved'}) · Sent: <b>${c.sentCount}</b> · Failed: <b>${c.failedCount}</b> · Skipped: <b>${c.skippedCount}</b> · Pending: <b>${c.pendingCount}</b>`
+      );
+      const legacyLines = legacyCamps.map(
+        (c) =>
+          `• <code>${escapeHtml(c.id)}</code> — <b>${escapeHtml(c.title)}</b> (${c.status.toUpperCase()} · Conversions: ${c.conversions})`
+      );
       await sendTelegramMessage({
         chatId,
         parseMode: 'HTML',
         replyToMessageId: isGroup ? messageId : undefined,
         text: [
-          '📢 <b>Active Promotional Campaigns</b>',
+          '📢 <b>Auto Promotion Pro Campaigns</b>',
           '',
-          lines.length > 0 ? lines.join('\n') : '<i>No campaigns created yet.</i>',
+          autoLines.length > 0
+            ? autoLines.join('\n')
+            : '<i>No Auto Promotion Pro campaigns yet. Use /setpromo or /promoimport.</i>',
+          ...(legacyLines.length > 0
+            ? ['', '<b>Legacy Showcase Campaigns:</b>', ...legacyLines]
+            : []),
+          '',
+          '<i>Use /promoinfo &lt;id&gt;, /promoapprove &lt;id&gt;, /promopause &lt;id&gt;, or /promonow &lt;id&gt;.</i>',
         ].join('\n'),
       });
       return { handled: true, command: cmd, reason: 'campaignlist_success' };
@@ -782,10 +923,27 @@ export async function handlePromoStartCommand(params: {
         await sendTelegramMessage({
           chatId,
           parseMode: 'HTML',
-          replyToMessageId: messageId,
+          replyToMessageId: isGroup ? messageId : undefined,
           text: `⚠️ <b>Usage:</b> <code>/${cmd} &lt;campaign_id&gt;</code>`,
         });
         return { handled: true, failed: false, command: cmd, reason: 'campaign_toggle_usage' };
+      }
+
+      if (campId.startsWith('ap_')) {
+        const action = cmd === 'campaignpause' ? 'pause' : 'resume';
+        const res = await setAutoPromoCampaignAction(campId, action, {
+          label: actorName,
+          isOwner: true,
+        });
+        await sendTelegramMessage({
+          chatId,
+          parseMode: 'HTML',
+          replyToMessageId: isGroup ? messageId : undefined,
+          text: res.ok
+            ? `✅ Auto Promotion campaign <code>${escapeHtml(campId)}</code> updated to <b>${action === 'pause' ? 'PAUSED' : 'ACTIVE'}</b>.`
+            : `⚠️ ${escapeHtml(res.error)}`,
+        });
+        return { handled: true, failed: !res.ok, command: cmd, reason: res.ok ? 'auto_campaign_toggled' : 'auto_campaign_toggle_failed' };
       }
 
       const promo = await getStoredPromoSettings();
@@ -803,7 +961,8 @@ export async function handlePromoStartCommand(params: {
         await sendTelegramMessage({
           chatId,
           parseMode: 'HTML',
-          text: `⚠️ Campaign ID <code>${escapeHtml(campId)}</code> not found.`,
+          replyToMessageId: isGroup ? messageId : undefined,
+          text: `⚠️ Campaign ID <code>${escapeHtml(campId)}</code> not found. Run <code>/promocampaigns</code> to view valid IDs.`,
         });
         return { handled: true, failed: false, command: cmd, reason: 'campaign_not_found' };
       }
@@ -812,6 +971,7 @@ export async function handlePromoStartCommand(params: {
       await sendTelegramMessage({
         chatId,
         parseMode: 'HTML',
+        replyToMessageId: isGroup ? messageId : undefined,
         text: `✅ Campaign <code>${escapeHtml(campId)}</code> status updated to <b>${targetStatus.toUpperCase()}</b>.`,
       });
       return { handled: true, command: cmd, reason: 'campaign_toggle_success' };
@@ -824,171 +984,186 @@ export async function handlePromoStartCommand(params: {
 
 export async function handlePromoCallbackQuery(callback: TelegramCallbackQuery): Promise<{ handled: boolean; reason: string }> {
   const data = callback.data || '';
-  const chatId = callback.message?.chat.id;
+  const chatId = callback.message?.chat.id ?? callback.from?.id;
   const messageId = callback.message?.message_id;
+  const inlineMessageId = callback.inline_message_id;
 
-  if (!chatId || !messageId) {
-    await answerTelegramCallbackQuery(callback.id, 'Please run /start to open a fresh menu.', true).catch(() => {});
-    return { handled: true, reason: 'missing_chat_or_message' };
+  if (chatId === undefined && !inlineMessageId) {
+    await answerTelegramCallbackQuery(callback.id, 'Could not locate chat context.', false).catch(() => {});
+    return { handled: true, reason: 'missing_chat_context' };
   }
 
-  if (data === 'promo_view') {
-    await answerTelegramCallbackQuery(callback.id, 'Loading Premium Services & Promo...', false);
-    await incrementPromoStat('views');
-    await incrementPromoStat('clicks');
-    const promo = await getStoredPromoSettings();
-    await editTelegramMessageText({
+  const editOrSend = async (text: string, replyMarkup?: { inline_keyboard: Array<Array<Record<string, unknown>>> }) => {
+    if (inlineMessageId) {
+      await editTelegramMessageText({
+        inlineMessageId,
+        parseMode: 'HTML',
+        text,
+        replyMarkup,
+      });
+      return;
+    }
+    if (chatId === undefined) return;
+    if (!messageId || messageId <= 0) {
+      await sendTelegramMessage({ chatId, parseMode: 'HTML', text, replyMarkup });
+      return;
+    }
+    const ok = await editTelegramMessageText({
       chatId,
       messageId,
       parseMode: 'HTML',
-      text: promo.text,
-      replyMarkup: PROMO_INLINE_KEYBOARD,
+      text,
+      replyMarkup,
     });
-    return { handled: true, reason: 'promo_callback_viewed' };
-  }
+    if (!ok) {
+      await sendTelegramMessage({ chatId, parseMode: 'HTML', text, replyMarkup });
+    }
+  };
 
-  if (data === 'sub_free') {
-    await answerTelegramCallbackQuery(callback.id, 'Access Policy Loaded', false);
-    const config = await getPaidMembershipConfig();
-    const isOwner = await isBotOwner(callback.from.id, callback.from.username);
-    await editTelegramMessageText({
-      chatId,
-      messageId,
-      parseMode: 'HTML',
-      text: !config.memberPaidMode
-        ? [
-            '🎉 <b>KRISH GROUP RANKING PRO — 100% FREE FOR EVERYONE</b>',
-            '',
-            '• 👑 <b>Bot Owner:</b> <code>0 ⭐</code> (100% Free &amp; Unlimited)',
-            '• ✨ <b>All Members:</b> <code>0 ⭐</code> (100% Free &amp; Unlimited)',
-            '',
-            '<i>All 775+ commands, AI Studio, Games, Tag All, Challenges, Analytics &amp; Links are completely free!</i>',
-          ].join('\n')
-        : isOwner
-        ? [
-            '👑 <b>BOT OWNER — 100% FREE LIFETIME ACCESS</b>',
-            '',
-            '• <b>Price for Owner:</b> 0 ⭐ / Always Free',
-            '• <b>Status:</b> All features &amp; unlimited quotas unlocked!',
-            '',
-            '<i>Regular members require an active Paid VIP plan.</i>',
-          ].join('\n')
-        : [
-            '🔒 <b>KRISH GROUP RANKING PRO — ACCESS POLICY</b>',
-            '',
-            '• 👑 <b>Bot Owner:</b> 100% Free &amp; Unlimited',
-            `• ⭐ <b>Members:</b> Paid Plan Required (${config.monthlyStars} ⭐/mo or ${config.yearlyStars} ⭐/yr)`,
-            '',
-            '<i>Select Monthly or Yearly VIP below to unlock all bot features!</i>',
-          ].join('\n'),
-      replyMarkup: {
-        inline_keyboard: !config.memberPaidMode
-          ? [[{ text: '« Back to Start', callback_data: 'start_view' }]]
-          : [
-              ...buildPaidPlansKeyboard(config).inline_keyboard.slice(0, 1),
-              [{ text: '« Back to Start', callback_data: 'start_view' }],
-            ],
-      },
-    });
-    return { handled: true, reason: 'sub_free_viewed' };
-  }
+  try {
+    if (data === 'promo_view') {
+      await answerTelegramCallbackQuery(callback.id, 'Loading Premium Services & Promo...', false);
+      await incrementPromoStat('views');
+      await incrementPromoStat('clicks');
+      const promo = await getStoredPromoSettings();
+      await editOrSend(promo.text, PROMO_INLINE_KEYBOARD);
+      return { handled: true, reason: 'promo_callback_viewed' };
+    }
 
-  if (data === 'sub_plans') {
-    await answerTelegramCallbackQuery(callback.id, 'Loading Membership Info...', false);
-    const config = await getPaidMembershipConfig();
-    await editTelegramMessageText({
-      chatId,
-      messageId,
-      parseMode: 'HTML',
-      text: !config.memberPaidMode
-        ? [
-            '✨ <b>KRISH GROUP RANKING PRO — 100% FREE ACCESS</b> ✨',
-            '',
-            '👑 <b>Bot Owner:</b> <code>0 ⭐</code> — <b>100% Free &amp; Unlimited Forever</b>',
-            '🎉 <b>Group Members:</b> <code>0 ⭐</code> — <b>100% Free &amp; Unlimited</b>',
-            '',
-            '• All 775+ commands, AI Chat, PIC WORK Studio, Tag All, Challenges, Games, Analytics, Video, Links &amp; Smart Tools are open for everyone!',
-          ].join('\n')
-        : [
-            '✨ <b>KRISH GROUP RANKING PRO — MEMBERSHIP PLANS</b> ✨',
-            '',
-            '👑 <b>Bot Owner:</b> <code>0 ⭐</code> — <b>100% Free &amp; Unlimited Forever</b>',
-            '',
-            '<b>1. ⭐ Monthly Member Plan:</b>',
-            `• <b>Price:</b> <code>${config.monthlyStars} ⭐</code> (XTR) / ${config.monthlyDays} days`,
-            '• <b>Unlocks:</b> All Bot Features, AI Chat, PIC WORK Studio, Tag All, Challenges, Games, Analytics, Links &amp; Tools.',
-            '',
-            '<b>2. 💎 Yearly Member Plan:</b>',
-            `• <b>Price:</b> <code>${config.yearlyStars} ⭐</code> (XTR) / ${config.yearlyDays} days`,
-            '• <b>Unlocks:</b> All Paid Features + Clone Bot Support + Priority Ranking Sync.',
-            '',
-            'Tap a button below to pay directly via Telegram Stars (XTR):',
-          ].join('\n'),
-      replyMarkup: {
-        inline_keyboard: !config.memberPaidMode
-          ? [[{ text: '« Back to Start', callback_data: 'start_view' }]]
+    if (data === 'sub_free') {
+      await answerTelegramCallbackQuery(callback.id, 'Access Policy Loaded', false);
+      const config = await getPaidMembershipConfig();
+      const isOwner = await isBotOwner(callback.from.id, callback.from.username);
+      await editOrSend(
+        !config.memberPaidMode
+          ? [
+              '🎉 <b>KRISH GROUP RANKING PRO — 100% FREE FOR EVERYONE</b>',
+              '',
+              '• 👑 <b>Bot Owner:</b> <code>0 ⭐</code> (100% Free &amp; Unlimited)',
+              '• ✨ <b>All Members:</b> <code>0 ⭐</code> (100% Free &amp; Unlimited)',
+              '',
+              `<i>All ${ALL_BOT_COMMAND_NAMES.size} live commands, AI Studio, Games, Tag All, Challenges, Analytics &amp; Links are completely free!</i>`,
+            ].join('\n')
+          : isOwner
+          ? [
+              '👑 <b>BOT OWNER — 100% FREE LIFETIME ACCESS</b>',
+              '',
+              '• <b>Price for Owner:</b> 0 ⭐ / Always Free',
+              '• <b>Status:</b> All features &amp; unlimited quotas unlocked!',
+              '',
+              '<i>Regular members require an active Paid VIP plan.</i>',
+            ].join('\n')
           : [
-              [
-                { text: `⭐ Subscribe Monthly (${config.monthlyStars} ⭐)`, callback_data: 'pay:monthly' },
-                { text: `💎 Subscribe Yearly (${config.yearlyStars} ⭐)`, callback_data: 'pay:yearly' },
+              '🔒 <b>KRISH GROUP RANKING PRO — ACCESS POLICY</b>',
+              '',
+              '• 👑 <b>Bot Owner:</b> 100% Free &amp; Unlimited',
+              `• ⭐ <b>Members:</b> Paid Plan Required (${config.monthlyStars} ⭐/mo or ${config.yearlyStars} ⭐/yr)`,
+              '',
+              '<i>Select Monthly or Yearly VIP below to unlock all bot features!</i>',
+            ].join('\n'),
+        {
+          inline_keyboard: !config.memberPaidMode
+            ? [[{ text: '« Back to Start', callback_data: 'start_view' }]]
+            : [
+                ...buildPaidPlansKeyboard(config).inline_keyboard.slice(0, 1),
+                [{ text: '« Back to Start', callback_data: 'start_view' }],
               ],
-              [{ text: '« Back to Start', callback_data: 'start_view' }],
-            ],
-      },
-    });
-    return { handled: true, reason: 'sub_plans_viewed' };
-  }
+        }
+      );
+      return { handled: true, reason: 'sub_free_viewed' };
+    }
 
-  if (data === 'sub_mine' || data === 'sub_history') {
-    await answerTelegramCallbackQuery(callback.id, 'Loading Membership Status...', false);
-    const access = await checkMemberPaidAccess({
-      userId: callback.from.id,
-      username: callback.from.username,
-    });
-    await editTelegramMessageText({
-      chatId,
-      messageId,
-      parseMode: 'HTML',
-      text: [
-        '💎 <b>Your Membership Status</b>',
-        '',
-        `• Telegram User ID: <code>${callback.from.id}</code>`,
-        `• Current Tier: <b>${escapeHtml(access.vipTier)}</b>`,
-        access.isOwner
-          ? '• Validity: <b>👑 Owner Lifetime Free (Unlimited)</b>'
-          : !access.config.memberPaidMode
-          ? '• Validity: <b>🎉 Free Unlimited Access (0 ⭐ for Members)</b>'
-          : access.accessMode === 'paid_member'
-          ? `• Valid Until: <b>${access.expiresAt ? access.expiresAt.toUTCString() : 'Active'}</b>`
-          : '• Status: <b>🔒 Payment Required for Full Features</b>',
-      ].join('\n'),
-      replyMarkup: {
-        inline_keyboard: [
-          [{ text: access.config.memberPaidMode ? '✨ View Paid Plans' : '✨ View Free Access Info', callback_data: 'sub_plans' }],
-          [{ text: '« Back to Start', callback_data: 'start_view' }],
-        ],
-      },
-    });
-    return { handled: true, reason: 'sub_mine_viewed' };
-  }
+    if (data === 'sub_plans') {
+      await answerTelegramCallbackQuery(callback.id, 'Loading Membership Info...', false);
+      const config = await getPaidMembershipConfig();
+      await editOrSend(
+        !config.memberPaidMode
+          ? [
+              '✨ <b>KRISH GROUP RANKING PRO — 100% FREE ACCESS</b> ✨',
+              '',
+              '👑 <b>Bot Owner:</b> <code>0 ⭐</code> — <b>100% Free &amp; Unlimited Forever</b>',
+              '🎉 <b>Group Members:</b> <code>0 ⭐</code> — <b>100% Free &amp; Unlimited</b>',
+              '',
+              `• All ${ALL_BOT_COMMAND_NAMES.size} live commands, AI Chat, PIC WORK Studio, Tag All, Challenges, Games, Analytics, Video, Links &amp; Smart Tools are open for everyone!`,
+            ].join('\n')
+          : [
+              '✨ <b>KRISH GROUP RANKING PRO — MEMBERSHIP PLANS</b> ✨',
+              '',
+              '👑 <b>Bot Owner:</b> <code>0 ⭐</code> — <b>100% Free &amp; Unlimited Forever</b>',
+              '',
+              '<b>1. ⭐ Monthly Member Plan:</b>',
+              `• <b>Price:</b> <code>${config.monthlyStars} ⭐</code> (XTR) / ${config.monthlyDays} days`,
+              '• <b>Unlocks:</b> All Bot Features, AI Chat, PIC WORK Studio, Tag All, Challenges, Games, Analytics, Links &amp; Tools.',
+              '',
+              '<b>2. 💎 Yearly Member Plan:</b>',
+              `• <b>Price:</b> <code>${config.yearlyStars} ⭐</code> (XTR) / ${config.yearlyDays} days`,
+              '• <b>Unlocks:</b> All Paid Features + Clone Bot Support + Priority Ranking Sync.',
+              '',
+              'Tap a button below to pay directly via Telegram Stars (XTR):',
+            ].join('\n'),
+        {
+          inline_keyboard: !config.memberPaidMode
+            ? [[{ text: '« Back to Start', callback_data: 'start_view' }]]
+            : [
+                [
+                  { text: `⭐ Subscribe Monthly (${config.monthlyStars} ⭐)`, callback_data: 'pay:monthly' },
+                  { text: `💎 Subscribe Yearly (${config.yearlyStars} ⭐)`, callback_data: 'pay:yearly' },
+                ],
+                [{ text: '« Back to Start', callback_data: 'start_view' }],
+              ],
+        }
+      );
+      return { handled: true, reason: 'sub_plans_viewed' };
+    }
 
-  if (data === 'start_view') {
-    await answerTelegramCallbackQuery(callback.id, 'Returning to Start Menu...', false);
-    const isGroup = callback.message?.chat.type === 'group' || callback.message?.chat.type === 'supergroup';
-    const personalized = await buildPersonalizedStartPayload({
-      user: callback.from,
-      chatId,
-      isGroup,
-    });
-    await editTelegramMessageText({
-      chatId,
-      messageId,
-      parseMode: 'HTML',
-      text: personalized.caption,
-      replyMarkup: personalized.replyMarkup,
-    });
-    return { handled: true, reason: 'start_callback_viewed' };
-  }
+    if (data === 'sub_mine' || data === 'sub_history') {
+      await answerTelegramCallbackQuery(callback.id, 'Loading Membership Status...', false);
+      const access = await checkMemberPaidAccess({
+        userId: callback.from.id,
+        username: callback.from.username,
+      });
+      await editOrSend(
+        [
+          '💎 <b>Your Membership Status</b>',
+          '',
+          `• Telegram User ID: <code>${callback.from.id}</code>`,
+          `• Current Tier: <b>${escapeHtml(access.vipTier)}</b>`,
+          access.isOwner
+            ? '• Validity: <b>👑 Owner Lifetime Free (Unlimited)</b>'
+            : !access.config.memberPaidMode
+            ? '• Validity: <b>🎉 Free Unlimited Access (0 ⭐ for Members)</b>'
+            : access.accessMode === 'paid_member'
+            ? `• Valid Until: <b>${access.expiresAt ? access.expiresAt.toUTCString() : 'Active'}</b>`
+            : '• Status: <b>🔒 Payment Required for Full Features</b>',
+        ].join('\n'),
+        {
+          inline_keyboard: [
+            [{ text: access.config.memberPaidMode ? '✨ View Paid Plans' : '✨ View Free Access Info', callback_data: 'sub_plans' }],
+            [{ text: '« Back to Start', callback_data: 'start_view' }],
+          ],
+        }
+      );
+      return { handled: true, reason: 'sub_mine_viewed' };
+    }
 
-  return { handled: false, reason: 'unknown_promo_callback' };
+    if (data === 'start_view') {
+      await answerTelegramCallbackQuery(callback.id, 'Returning to Start Menu...', false);
+      const isGroup = callback.message?.chat.type === 'group' || callback.message?.chat.type === 'supergroup';
+      const personalized = await buildPersonalizedStartPayload({
+        user: callback.from,
+        chatId: chatId!,
+        isGroup,
+      });
+      await editOrSend(personalized.caption, personalized.replyMarkup);
+      return { handled: true, reason: 'start_callback_viewed' };
+    }
+
+    return { handled: false, reason: 'unknown_promo_callback' };
+  } catch (err) {
+    console.error('[PromoCallback] Error:', err instanceof Error ? err.stack || err.message : err);
+    const recovery = buildMenuRefreshRecoveryPayload();
+    await editOrSend(recovery.text, recovery.replyMarkup).catch(() => {});
+    await answerTelegramCallbackQuery(callback.id, 'Your menu needs refreshing.', false).catch(() => {});
+    return { handled: true, reason: 'promo_callback_error_recovered' };
+  }
 }

@@ -39,7 +39,7 @@ export interface BotExecutionContext {
   enabledModules: CloneEnabledModules;
   /** Optional synthetic interceptor used ONLY by internal diagnostics tests (never sends fake Telegram success). */
   dryRunCapture?: {
-    messages: Array<{ chatId: number | string; text: string }>;
+    messages: Array<{ chatId: number | string; text: string; replyMarkup?: Record<string, unknown> }>;
     simulatedMemberStatus?: 'creator' | 'administrator' | 'member';
   };
 }

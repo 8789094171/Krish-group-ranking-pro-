@@ -8,9 +8,12 @@ import {
   Cpu,
   Crown,
   Database,
+  ExternalLink,
   FileSpreadsheet,
   Film,
+  Flame,
   Gamepad2,
+  Globe,
   Heart,
   HelpCircle,
   Home,
@@ -22,7 +25,6 @@ import {
   Megaphone,
   Menu,
   MessageSquare,
-  Plus,
   Radio,
   Search,
   Settings,
@@ -49,6 +51,8 @@ import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/api';
 import { PWAInstallButton } from './PWAInstallButton';
 
+export const BOT_ADD_TO_GROUP_URL = 'https://t.me/cchatfightbot?startgroup=true';
+
 export type RouteKey =
   | 'home'
   | 'dashboard'
@@ -59,6 +63,13 @@ export type RouteKey =
   | 'top50'
   | 'top100'
   | 'groups'
+  | 'users'
+  | 'user-detail'
+  | 'today'
+  | 'global-stats'
+  | 'ai-recaps'
+  | 'pro'
+  | 'search'
   | 'group-detail'
   | 'channel-detail'
   | 'analytics'
@@ -132,16 +143,27 @@ interface NavItem {
   accent?: 'gold' | 'purple' | 'blue';
 }
 
+const PORTAL_NAV: Array<{ key: RouteKey; label: string }> = [
+  { key: 'groups', label: 'Groups' },
+  { key: 'users', label: 'Users' },
+  { key: 'today', label: 'Today' },
+  { key: 'global-stats', label: 'Global Stats' },
+  { key: 'ai-recaps', label: 'AI Recaps' },
+  { key: 'pro', label: 'Pro' },
+  { key: 'search', label: 'Search' },
+];
+
 const OVERVIEW_NAV: NavItem[] = [
-  { key: 'home', label: 'Home Dashboard', icon: Home, accent: 'gold' },
+  { key: 'home', label: 'Live Leaderboard Hub', icon: Home, accent: 'gold' },
+  { key: 'groups', label: 'Groups Leaderboard', icon: Trophy, accent: 'gold' },
+  { key: 'users', label: 'Users Leaderboard', icon: Users, accent: 'blue' },
+  { key: 'today', label: "Today's Activity", icon: Flame, accent: 'gold' },
+  { key: 'global-stats', label: 'Global Statistics', icon: Globe, accent: 'blue' },
+  { key: 'ai-recaps', label: 'AI Activity Recaps', icon: Sparkles, accent: 'blue' },
+  { key: 'pro', label: 'Pro Features & VIP', icon: Crown, accent: 'gold' },
+  { key: 'search', label: 'Search Groups & Users', icon: Search, accent: 'blue' },
   { key: 'dashboard', label: 'User Workspace', icon: LayoutDashboard, accent: 'blue' },
-  { key: 'leaderboard', label: 'Group Ranking', icon: Trophy, accent: 'gold' },
-  { key: 'members', label: 'Member Ranking', icon: Users, accent: 'purple' },
-  { key: 'analytics', label: 'Statistics', icon: BarChart3, accent: 'blue' },
-  { key: 'ai-info', label: 'AI Intelligence', icon: Cpu, accent: 'purple' },
-  { key: 'member-info', label: 'Member Inspector', icon: Users, accent: 'gold' },
-  { key: 'user-info', label: 'User Directory', icon: ShieldCheck, accent: 'blue' },
-  { key: 'group-growth', label: 'Group Growth Charts', icon: Activity, accent: 'gold' },
+  { key: 'analytics', label: 'Analytics Deep Dive', icon: BarChart3, accent: 'blue' },
 ];
 
 const MEDIA_TOOLS_NAV: NavItem[] = [
@@ -204,10 +226,10 @@ const MOBILE_BOTTOM_NAV: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { key: 'home', label: 'Home', icon: Home },
-  { key: 'leaderboard', label: 'Ranks', icon: Trophy },
-  { key: 'pic-work', label: 'PIC WORK', icon: Wand2 },
-  { key: 'video-center', label: 'Videos', icon: Film },
-  { key: 'android-app', label: 'Android', icon: Smartphone },
+  { key: 'groups', label: 'Groups', icon: Trophy },
+  { key: 'users', label: 'Users', icon: Users },
+  { key: 'today', label: 'Today', icon: Flame },
+  { key: 'search', label: 'Search', icon: Search },
 ];
 
 interface HeaderNotificationItem {
@@ -323,12 +345,17 @@ export const Layout: React.FC<LayoutProps> = ({
   const isNavActive = (key: RouteKey) => {
     if (currentRoute === key) return true;
     if (
-      key === 'leaderboard' &&
-      ['top3', 'top10', 'top20', 'top50', 'top100', 'groups'].includes(currentRoute)
+      (key === 'leaderboard' || key === 'groups') &&
+      ['leaderboard', 'top3', 'top10', 'top20', 'top50', 'top100', 'groups', 'group-detail'].includes(
+        currentRoute
+      )
     ) {
       return true;
     }
-    if (key === 'my-groups' && currentRoute === 'group-detail') return true;
+    if ((key === 'users' || key === 'members') && ['users', 'members', 'user-detail'].includes(currentRoute)) {
+      return true;
+    }
+    if (key === 'pro' && ['pro', 'subscriptions'].includes(currentRoute)) return true;
     if (key === 'my-channels' && currentRoute === 'channel-detail') return true;
     return false;
   };
@@ -344,24 +371,18 @@ export const Layout: React.FC<LayoutProps> = ({
 
     return (
       <div className="space-y-1">
-        <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.14em] text-zinc-500 uppercase">
+        <p className="px-3 pb-1 text-[10px] font-bold tracking-[0.14em] text-slate-500 uppercase">
           {title}
         </p>
         {visible.map((item) => {
           const Icon = item.icon;
           const active = isNavActive(item.key);
           const activeClasses =
-            item.accent === 'purple'
-              ? 'border border-purple-400/50 bg-gradient-to-r from-purple-500/25 via-purple-500/10 to-transparent text-purple-200 shadow-[0_0_20px_-6px_rgba(168,85,247,0.5)]'
-              : item.accent === 'blue'
-              ? 'border border-sky-400/50 bg-gradient-to-r from-sky-500/25 via-sky-500/10 to-transparent text-sky-200 shadow-[0_0_20px_-6px_rgba(56,189,248,0.45)]'
-              : 'border border-amber-400/50 bg-gradient-to-r from-amber-500/25 via-amber-400/10 to-transparent text-amber-200 shadow-[0_0_20px_-6px_rgba(245,196,81,0.45)]';
+            item.accent === 'gold'
+              ? 'border border-amber-400/50 bg-gradient-to-r from-amber-500/20 via-amber-400/10 to-transparent text-amber-200'
+              : 'border border-sky-400/50 bg-gradient-to-r from-sky-500/20 via-blue-500/10 to-transparent text-sky-200';
           const activeIconColor =
-            item.accent === 'purple'
-              ? 'text-purple-400'
-              : item.accent === 'blue'
-              ? 'text-sky-400'
-              : 'text-amber-400';
+            item.accent === 'gold' ? 'text-amber-400' : 'text-sky-400';
 
           return (
             <button
@@ -374,11 +395,11 @@ export const Layout: React.FC<LayoutProps> = ({
               className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13px] font-semibold transition-all duration-150 ${
                 active
                   ? activeClasses
-                  : 'border border-transparent text-zinc-400 hover:border-purple-500/20 hover:bg-white/[0.04] hover:text-zinc-100'
+                  : 'border border-transparent text-slate-400 hover:border-sky-500/20 hover:bg-white/[0.04] hover:text-white'
               }`}
             >
               <Icon
-                className={`h-4 w-4 shrink-0 ${active ? activeIconColor : 'text-zinc-500'}`}
+                className={`h-4 w-4 shrink-0 ${active ? activeIconColor : 'text-slate-500'}`}
               />
               <span className="truncate">{item.label}</span>
             </button>
@@ -389,16 +410,16 @@ export const Layout: React.FC<LayoutProps> = ({
   };
 
   return (
-    <div className="flex min-h-screen bg-[#060609] text-[#f8fafc] ultra-workspace">
+    <div className="flex min-h-screen bg-[#050a18] text-[#f8fafc] ultra-workspace">
       {/* Desktop Left Sidebar */}
       <aside className="sticky top-0 hidden h-screen w-66 shrink-0 flex-col glass-sidebar lg:flex">
         {/* Brand */}
         <button
           type="button"
           onClick={() => onNavigate('home')}
-          className="flex items-center gap-3 border-b border-amber-400/15 bg-gradient-to-r from-[#0d0c14] via-[#090910] to-[#0b0b12] px-5 py-4 text-left"
+          className="flex items-center gap-3 border-b border-sky-400/15 bg-gradient-to-r from-[#0b142c] via-[#081024] to-[#060c1d] px-5 py-4 text-left"
         >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-amber-400/50 bg-gradient-to-br from-amber-500/25 via-purple-600/20 to-[#0b0b12] text-amber-400 shadow-[0_0_22px_rgba(245,196,81,0.28)]">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-amber-400/50 bg-gradient-to-br from-amber-500/20 via-blue-600/20 to-[#081024] text-amber-400">
             {!emblemFailed ? (
               <img
                 src={crownAvatar}
@@ -412,18 +433,18 @@ export const Layout: React.FC<LayoutProps> = ({
             )}
           </div>
           <div className="min-w-0">
+            <p className="font-mono text-[10px] font-bold tracking-wider text-amber-300">
+              ୨୧ KRISH GROUP ୨୧
+            </p>
             <p className="font-display truncate text-xs font-extrabold tracking-tight text-white">
               KRISH GROUP RANKING PRO
-            </p>
-            <p className="font-mono text-[10px] font-semibold tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-sky-400 to-purple-400">
-              NEON EDITION · LIVE
             </p>
           </div>
         </button>
 
         {/* Nav Groups */}
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
-          {renderNavSection('Overview', OVERVIEW_NAV)}
+          {renderNavSection('Live Portal', OVERVIEW_NAV)}
           {renderNavSection('Media, AI & Stars', MEDIA_TOOLS_NAV)}
           {renderNavSection('Group & Growth Studio', WORKSPACE_NAV)}
           {renderNavSection('Arena Gaming', ARENA_NAV)}
@@ -544,28 +565,48 @@ export const Layout: React.FC<LayoutProps> = ({
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="rounded-xl border border-purple-500/30 bg-[#10101a] p-2 text-zinc-300 hover:border-amber-400/50 hover:text-amber-300 lg:hidden"
+              className="rounded-xl border border-sky-400/25 bg-[#0c142a] p-2 text-slate-200 hover:border-amber-400/50 hover:text-amber-300 lg:hidden"
               aria-label="Open menu"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="min-w-0">
-              <p className="truncate font-display text-sm font-bold text-white sm:text-base">
+              <p className="truncate font-display text-sm font-bold text-white sm:text-base lg:hidden">
                 {breadcrumb}
               </p>
             </div>
+            {/* Desktop Top Navigation Links */}
+            <nav className="hidden lg:flex items-center gap-1" aria-label="Primary navigation">
+              {PORTAL_NAV.map((item) => {
+                const active = isNavActive(item.key);
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => onNavigate(item.key)}
+                    className={`whitespace-nowrap shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? 'bg-sky-500/20 text-amber-300 border border-amber-400/35'
+                        : 'text-slate-300 border border-transparent hover:bg-white/[0.05] hover:text-white'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
           {/* Search + Actions */}
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <form onSubmit={handleSearchSubmit} className="relative hidden md:block">
-              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search verified groups…"
-                className="glass-input w-56 rounded-xl py-1.5 pr-3 pl-8 text-xs lg:w-64"
+                placeholder="Search groups, @users, ID…"
+                className="glass-input w-48 rounded-xl py-1.5 pr-3 pl-8 text-xs xl:w-60"
               />
             </form>
 
@@ -578,14 +619,14 @@ export const Layout: React.FC<LayoutProps> = ({
                     setNotifOpen(next);
                     if (next) fetchNotifications();
                   }}
-                  className="relative rounded-xl border border-purple-500/30 bg-[#11111d] p-2 text-zinc-300 transition-colors hover:border-sky-400/60 hover:text-sky-300"
+                  className="relative rounded-xl border border-sky-400/25 bg-[#0d1630] p-2 text-slate-200 transition-colors hover:border-sky-400/60 hover:text-sky-300"
                   title="Notification Center"
                   aria-label="Notifications"
                   aria-expanded={notifOpen}
                 >
                   <Bell className="h-4 w-4" />
                   {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-r from-amber-400 to-purple-500 px-1 text-[10px] font-bold text-black tabular-nums">
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-400 px-1 text-[10px] font-bold text-slate-950 tabular-nums">
                       {unreadCount > 9 ? '9+' : unreadCount}
                     </span>
                   )}
@@ -596,7 +637,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2.5">
                       <div>
                         <p className="font-display text-sm font-bold text-white">Notifications</p>
-                        <p className="font-mono text-[11px] text-zinc-400 tabular-nums">
+                        <p className="font-mono text-[11px] text-slate-400 tabular-nums">
                           {unreadCount} unread alert{unreadCount === 1 ? '' : 's'}
                         </p>
                       </div>
@@ -613,7 +654,7 @@ export const Layout: React.FC<LayoutProps> = ({
                     </div>
 
                     {notificationsList.length === 0 ? (
-                      <p className="py-6 text-center text-xs text-zinc-400">
+                      <p className="py-6 text-center text-xs text-slate-400">
                         No notifications yet. Activity alerts appear here automatically.
                       </p>
                     ) : (
@@ -626,7 +667,7 @@ export const Layout: React.FC<LayoutProps> = ({
                             className={`w-full rounded-xl border p-2.5 text-left transition-colors ${
                               item.isRead
                                 ? 'border-white/5 bg-white/[0.02] hover:bg-white/[0.05]'
-                                : 'border-purple-400/35 bg-purple-500/10 hover:bg-purple-500/15'
+                                : 'border-sky-400/35 bg-sky-500/10 hover:bg-sky-500/15'
                             }`}
                           >
                             <div className="flex items-start justify-between gap-2">
@@ -635,10 +676,10 @@ export const Layout: React.FC<LayoutProps> = ({
                                 <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-amber-400" />
                               )}
                             </div>
-                            <p className="mt-0.5 line-clamp-2 text-[11px] text-zinc-300">
+                            <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-300">
                               {item.message}
                             </p>
-                            <p className="mt-1 font-mono text-[10px] text-zinc-500 tabular-nums">
+                            <p className="mt-1 font-mono text-[10px] text-slate-500 tabular-nums">
                               {new Date(item.createdAt).toLocaleString()}
                             </p>
                           </button>
@@ -663,15 +704,16 @@ export const Layout: React.FC<LayoutProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => onOpenConnect('group')}
+            <a
+              href={BOT_ADD_TO_GROUP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
               className="glass-btn-primary inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-bold"
             >
-              <Plus className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Connect Telegram</span>
-              <span className="sm:hidden">Connect</span>
-            </button>
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">ADD KRISH TO GROUP</span>
+              <span className="sm:hidden">Add Bot</span>
+            </a>
           </div>
         </header>
 

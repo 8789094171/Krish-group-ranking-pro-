@@ -149,7 +149,7 @@ export const CommandCenterPage: React.FC = () => {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search any command (/play, /vplay, /kang, /calc, /autodelete, /donate, /free, /ban)..."
+            placeholder="Search any command (/vplay, /kang, /calc, /autodelete, /donate, /free, /ban)..."
             className="glass-input w-full rounded-xl py-2.5 pr-4 pl-10 text-xs"
           />
         </div>

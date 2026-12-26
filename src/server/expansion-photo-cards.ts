@@ -7,7 +7,12 @@
 import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
-import { sendTelegramMessage, sendTelegramPhoto } from './telegram.ts';
+import {
+  isChatMediaRestricted,
+  isTelegramMediaRestrictedError,
+  sendTelegramMessage,
+  sendTelegramPhoto,
+} from './telegram.ts';
 
 const CARD_WIDTH = 900;
 const CARD_HEIGHT = 560;
@@ -82,21 +87,30 @@ export async function sendVerifiedPhotoCard(params: {
   replyToMessageId?: number;
   replyMarkup?: Record<string, unknown>;
 }): Promise<{ ok: boolean; via: 'photo' | 'text_fallback'; messageId?: number; error?: string }> {
-  const photoRes = await sendTelegramPhoto({
-    chatId: params.chatId,
-    photoBuffer: params.photoBuffer,
-    filename: params.filename,
-    mimeType: 'image/png',
-    caption: params.caption.slice(0, 1020),
-    replyToMessageId: params.replyToMessageId,
-    replyMarkup: params.replyMarkup,
-  });
+  let photoError: string | undefined;
+  if (!isChatMediaRestricted(params.chatId)) {
+    const photoRes = await sendTelegramPhoto({
+      chatId: params.chatId,
+      photoBuffer: params.photoBuffer,
+      filename: params.filename,
+      mimeType: 'image/png',
+      caption: params.caption.slice(0, 1020),
+      replyToMessageId: params.replyToMessageId,
+      replyMarkup: params.replyMarkup,
+    });
 
-  if (photoRes.ok) {
-    return { ok: true, via: 'photo', messageId: photoRes.messageId };
+    if (photoRes.ok) {
+      return { ok: true, via: 'photo', messageId: photoRes.messageId };
+    }
+
+    photoError = photoRes.error;
+    if (photoRes.photoPermissionDenied || isTelegramMediaRestrictedError(photoRes.error)) {
+      console.log('[ExpansionPhotoCards] Chat photo permission restricted; delivering HTML text fallback.');
+    } else {
+      console.warn(`[ExpansionPhotoCards] sendPhoto failed (${photoRes.error}); delivering HTML text fallback.`);
+    }
   }
 
-  console.warn(`[ExpansionPhotoCards] sendPhoto failed (${photoRes.error}); delivering HTML text fallback.`);
   const fallbackRes = await sendTelegramMessage({
     chatId: params.chatId,
     text: params.fallbackHtml,
@@ -109,7 +123,7 @@ export async function sendVerifiedPhotoCard(params: {
     ok: fallbackRes.ok,
     via: 'text_fallback',
     messageId: fallbackRes.ok ? fallbackRes.messageId : undefined,
-    error: photoRes.error,
+    error: photoError,
   };
 }
 

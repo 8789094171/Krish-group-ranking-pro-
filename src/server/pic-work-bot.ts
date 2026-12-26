@@ -28,12 +28,41 @@ import { generateContentWithFallback } from './ai-telemetry.ts';
 import { createRateLimiter } from './platform-routes.ts';
 import {
   downloadTelegramFileBuffer,
+  isTelegramMediaRestrictedError,
   sendTelegramChatAction,
   sendTelegramDocument,
   sendTelegramMessage,
   sendTelegramPhoto,
   sendTelegramSticker,
 } from './telegram.ts';
+
+function buildPicWorkReplyOutcome(
+  sendRes: { ok: boolean; messageId?: number; error?: string },
+  baseReason: string,
+  command: string
+): {
+  handled: boolean;
+  failed: boolean;
+  reason: string;
+  command: string;
+  replyMessageId?: number;
+} {
+  if (sendRes.ok) {
+    return {
+      handled: true,
+      failed: false,
+      reason: baseReason,
+      command,
+      replyMessageId: sendRes.messageId,
+    };
+  }
+  return {
+    handled: false,
+    failed: true,
+    reason: `send_failed:${baseReason}:${sendRes.error || 'unknown'}`,
+    command,
+  };
+}
 
 export const PIC_WORK_MAX_FILE_BYTES = 12 * 1024 * 1024; // 12 MB
 export const PIC_WORK_PROCESSING_TIMEOUT_MS = 28_000;
@@ -1999,13 +2028,7 @@ export async function handlePicWorkBotCommand(params: {
       replyToMessageId: replyToId,
       text: guide,
     });
-    return {
-      handled: sent.ok,
-      failed: !sent.ok,
-      reason: 'picwork_help',
-      command: params.command,
-      replyMessageId: sent.ok ? sent.messageId : undefined,
-    };
+    return buildPicWorkReplyOutcome(sent, 'picwork_help', params.command);
   }
 
   // Non-image account inspection commands (/pichistory, /picprojects, /piclimits)
@@ -2034,7 +2057,7 @@ export async function handlePicWorkBotCommand(params: {
         lines,
       }),
     });
-    return { handled: sent.ok, failed: !sent.ok, reason: 'picwork_history', command: params.command, replyMessageId: sent.ok ? sent.messageId : undefined };
+    return buildPicWorkReplyOutcome(sent, 'picwork_history', params.command);
   }
 
   if (params.command === 'picprojects') {
@@ -2061,7 +2084,7 @@ export async function handlePicWorkBotCommand(params: {
         lines,
       }),
     });
-    return { handled: sent.ok, failed: !sent.ok, reason: 'picwork_projects', command: params.command, replyMessageId: sent.ok ? sent.messageId : undefined };
+    return buildPicWorkReplyOutcome(sent, 'picwork_projects', params.command);
   }
 
   const [isOwner, paidCfg, isUnlimitedUser] = await Promise.all([
@@ -2102,7 +2125,7 @@ export async function handlePicWorkBotCommand(params: {
         ],
       }),
     });
-    return { handled: sent.ok, failed: !sent.ok, reason: 'picwork_limits', command: params.command, replyMessageId: sent.ok ? sent.messageId : undefined };
+    return buildPicWorkReplyOutcome(sent, 'picwork_limits', params.command);
   }
 
   const mediaRef = extractTelegramReplyImageFileId(params.message);
@@ -2124,13 +2147,7 @@ export async function handlePicWorkBotCommand(params: {
           '</code>.',
       }),
     });
-    return {
-      handled: missing.ok,
-      failed: !missing.ok,
-      reason: 'picwork_missing_image',
-      command: params.command,
-      replyMessageId: missing.ok ? missing.messageId : undefined,
-    };
+    return buildPicWorkReplyOutcome(missing, 'picwork_missing_image', params.command);
   }
 
   await sendTelegramChatAction({
@@ -2154,13 +2171,7 @@ export async function handlePicWorkBotCommand(params: {
           resultContent: `❌ Unable to download image from Telegram: ${escapeHtml(downloaded.error)}`,
         }),
       });
-      return {
-        handled: dlErr.ok,
-        failed: !dlErr.ok,
-        reason: 'picwork_download_failed',
-        command: params.command,
-        replyMessageId: dlErr.ok ? dlErr.messageId : undefined,
-      };
+      return buildPicWorkReplyOutcome(dlErr, 'picwork_download_failed', params.command);
     }
     downloadedBuffer = downloaded.buffer;
   }
@@ -2319,13 +2330,7 @@ export async function handlePicWorkBotCommand(params: {
             resultContent: `Usage: reply to a photo with <code>/${escapeHtml(params.command)} &lt;your text&gt;</code>`,
           }),
         });
-        return {
-          handled: usageSent.ok,
-          failed: !usageSent.ok,
-          reason: 'picwork_addtext_missing_text',
-          command: params.command,
-          replyMessageId: usageSent.ok ? usageSent.messageId : undefined,
-        };
+        return buildPicWorkReplyOutcome(usageSent, 'picwork_addtext_missing_text', params.command);
       }
       break;
     case 'editphoto':
@@ -2361,7 +2366,7 @@ export async function handlePicWorkBotCommand(params: {
         resultContent: `⛔ Daily free limit reached (${quota.dailyCount}/${quota.limit} edits today UTC). Quota resets at 00:00 UTC.`,
       }),
     });
-    return { handled: qErr.ok, failed: !qErr.ok, reason: 'picwork_quota_exceeded', command: params.command, replyMessageId: qErr.ok ? qErr.messageId : undefined };
+    return buildPicWorkReplyOutcome(qErr, 'picwork_quota_exceeded', params.command);
   }
 
   const t0 = Date.now();
@@ -2385,13 +2390,7 @@ export async function handlePicWorkBotCommand(params: {
         resultContent: `❌ ${escapeHtml(res.error)}`,
       }),
     });
-    return {
-      handled: errMsg.ok,
-      failed: !errMsg.ok,
-      reason: `picwork_error:${tool}`,
-      command: params.command,
-      replyMessageId: errMsg.ok ? errMsg.messageId : undefined,
-    };
+    return buildPicWorkReplyOutcome(errMsg, `picwork_error:${tool}`, params.command);
   }
 
   await persistPicWorkEditRecord({
@@ -2429,13 +2428,16 @@ export async function handlePicWorkBotCommand(params: {
       emoji: '👑',
       replyToMessageId: replyToId,
     });
-    return {
-      handled: sentSticker.ok,
-      failed: !sentSticker.ok,
-      reason: 'picwork_sticker_sent',
-      command: params.command,
-      replyMessageId: sentSticker.ok ? sentSticker.messageId : undefined,
-    };
+    if (!sentSticker.ok && isTelegramMediaRestrictedError(sentSticker.error)) {
+      const fb = await sendTelegramMessage({
+        chatId,
+        parseMode: 'HTML',
+        replyToMessageId: replyToId,
+        text: `${caption}\n\n<i>⚠️ Stickers are restricted in this chat — try in private DM to receive your sticker!</i>`,
+      });
+      return buildPicWorkReplyOutcome(fb, 'picwork_sticker_fallback', params.command);
+    }
+    return buildPicWorkReplyOutcome(sentSticker, 'picwork_sticker_sent', params.command);
   }
 
   if (tool === 'remove_bg' || tool === 'convert' || tool === 'compress' || tool === 'logo') {
@@ -2447,13 +2449,16 @@ export async function handlePicWorkBotCommand(params: {
       caption,
       replyToMessageId: replyToId,
     });
-    return {
-      handled: sentDoc.ok,
-      failed: !sentDoc.ok,
-      reason: `picwork_doc_sent:${tool}`,
-      command: params.command,
-      replyMessageId: sentDoc.ok ? sentDoc.messageId : undefined,
-    };
+    if (!sentDoc.ok && isTelegramMediaRestrictedError(sentDoc.error)) {
+      const fb = await sendTelegramMessage({
+        chatId,
+        parseMode: 'HTML',
+        replyToMessageId: replyToId,
+        text: `${caption}\n\n<i>⚠️ Sending files is restricted in this chat — try in private DM to download your file!</i>`,
+      });
+      return buildPicWorkReplyOutcome(fb, `picwork_doc_fallback:${tool}`, params.command);
+    }
+    return buildPicWorkReplyOutcome(sentDoc, `picwork_doc_sent:${tool}`, params.command);
   }
 
   const sentPhoto = await sendTelegramPhoto({
@@ -2464,13 +2469,16 @@ export async function handlePicWorkBotCommand(params: {
     caption,
     replyToMessageId: replyToId,
   });
-  return {
-    handled: sentPhoto.ok,
-    failed: !sentPhoto.ok,
-    reason: `picwork_photo_sent:${tool}`,
-    command: params.command,
-    replyMessageId: sentPhoto.ok ? sentPhoto.messageId : undefined,
-  };
+  if (!sentPhoto.ok && (sentPhoto.photoPermissionDenied || isTelegramMediaRestrictedError(sentPhoto.error))) {
+    const fb = await sendTelegramMessage({
+      chatId,
+      parseMode: 'HTML',
+      replyToMessageId: replyToId,
+      text: `${caption}\n\n<i>⚠️ Photo sending is restricted in this chat — try in private DM to receive the edited image!</i>`,
+    });
+    return buildPicWorkReplyOutcome(fb, `picwork_photo_fallback:${tool}`, params.command);
+  }
+  return buildPicWorkReplyOutcome(sentPhoto, `picwork_photo_sent:${tool}`, params.command);
 }
 
 const picWorkRequestSchema = z.object({

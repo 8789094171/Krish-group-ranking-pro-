@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   groupKeywords,
@@ -19,6 +19,14 @@ import {
 import { isUserApprovedInGroup } from './group-approval-system.ts';
 import { isMemberAllFree } from './free-permissions.ts';
 import { getOrCreateGroupSettings } from './platform.ts';
+import {
+  executeAlexaBioViolation,
+  getAlexaBioConfig,
+  recordBioInspectionTelemetry,
+} from './alexa-protection-referral.ts';
+import { evaluateSecurityGuardMessage } from './krish-guard-couple-tag.ts';
+import { observeUserIdentityForSangmata } from './sangmata-name-tracker.ts';
+import { recordMessageEditSnapshot } from './snipe-and-anime.ts';
 import {
   deleteTelegramMessage,
   getTelegramUserBio,
@@ -230,8 +238,69 @@ export async function recordRetainedMessage(params: {
 
 export async function markRetainedMessageDeleted(
   telegramChatId: string,
-  telegramMessageId: number
+  telegramMessageId: number,
+  fallback?: {
+    groupId?: number | null;
+    senderTelegramId?: string | number | null;
+    senderUsername?: string | null;
+    senderName?: string | null;
+    messageType?: 'text' | 'photo' | 'video' | 'document' | 'sticker' | 'service' | 'other';
+    textContent?: string | null;
+  }
 ): Promise<void> {
+  if (!telegramChatId || !telegramMessageId || telegramMessageId <= 0) return;
+  try {
+    const now = new Date();
+    const updated = await db
+      .update(retainedMessages)
+      .set({ isDeleted: true, updatedAt: now })
+      .where(
+        and(
+          eq(retainedMessages.telegramChatId, telegramChatId),
+          eq(retainedMessages.telegramMessageId, telegramMessageId)
+        )
+      )
+      .returning({ id: retainedMessages.id });
+
+    if (updated.length === 0 && fallback) {
+      const cleanText = (fallback.textContent || '').slice(0, 4000);
+      await db
+        .insert(retainedMessages)
+        .values({
+          groupId: fallback.groupId ?? null,
+          telegramChatId,
+          telegramMessageId,
+          senderTelegramId: fallback.senderTelegramId ? String(fallback.senderTelegramId) : null,
+          senderUsername: fallback.senderUsername || null,
+          senderName: (fallback.senderName || fallback.senderUsername || 'Member').slice(0, 120),
+          senderIsAdmin: false,
+          sentByBot: false,
+          messageType: fallback.messageType || 'text',
+          textContent: cleanText || `[${fallback.messageType || 'text'}]`,
+          hasLink: containsBlockedLink(cleanText),
+          isEdited: false,
+          editCount: 0,
+          isService: false,
+          isDeleted: true,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [retainedMessages.telegramChatId, retainedMessages.telegramMessageId],
+          set: { isDeleted: true, updatedAt: now },
+        });
+    }
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function markRetainedMessagesDeletedBatch(
+  telegramChatId: string,
+  telegramMessageIds: number[]
+): Promise<void> {
+  const validIds = telegramMessageIds.filter((id) => Number.isInteger(id) && id > 0);
+  if (!telegramChatId || validIds.length === 0) return;
   try {
     await db
       .update(retainedMessages)
@@ -239,7 +308,7 @@ export async function markRetainedMessageDeleted(
       .where(
         and(
           eq(retainedMessages.telegramChatId, telegramChatId),
-          eq(retainedMessages.telegramMessageId, telegramMessageId)
+          inArray(retainedMessages.telegramMessageId, validIds)
         )
       );
   } catch {
@@ -280,11 +349,24 @@ export async function logModerationAction(params: {
       params.action !== 'policy_updated' &&
       !getActiveBotContext()?.dryRunCapture
     ) {
-      const [logCfg] = await db
-        .select()
-        .from(groupLogConfig)
-        .where(eq(groupLogConfig.telegramChatId, params.telegramChatId))
-        .limit(1);
+      let forwardingAllowedBySetting = true;
+      if (params.groupId) {
+        const [grpSet] = await db
+          .select({ moderationLogEnabled: groupSettings.moderationLogEnabled })
+          .from(groupSettings)
+          .where(eq(groupSettings.groupId, params.groupId))
+          .limit(1);
+        if (grpSet && grpSet.moderationLogEnabled === false) {
+          forwardingAllowedBySetting = false;
+        }
+      }
+      const [logCfg] = forwardingAllowedBySetting
+        ? await db
+            .select()
+            .from(groupLogConfig)
+            .where(eq(groupLogConfig.telegramChatId, params.telegramChatId))
+            .limit(1)
+        : [undefined];
       if (logCfg?.isEnabled && logCfg.logChatId) {
         const lines = [
           `╭━━━〔 ✧ <b>MODERATION LOG</b> ✧ 〕━━━╮`,
@@ -351,6 +433,17 @@ export async function handleEditedGroupMessage(params: {
   const newText = (msg.text || msg.caption || '').trim();
   const hasLink = containsBlockedLink(newText);
 
+  if (msg.from && !msg.from.is_bot) {
+    void observeUserIdentityForSangmata({
+      userId: msg.from.id,
+      firstName: msg.from.first_name,
+      lastName: (msg.from as { last_name?: string }).last_name,
+      username: msg.from.username,
+      chatId,
+      isBot: msg.from.is_bot,
+    }).catch(() => {});
+  }
+
   // Update retained message record if present, or insert edited snapshot
   const [existing] = await db
     .select()
@@ -364,6 +457,15 @@ export async function handleEditedGroupMessage(params: {
     .limit(1);
 
   if (existing) {
+    await recordMessageEditSnapshot({
+      telegramChatId: chatId,
+      telegramMessageId: msg.message_id,
+      senderTelegramId: msg.from?.id ?? existing.senderTelegramId,
+      senderName: msg.from?.first_name || existing.senderName || 'Member',
+      senderUsername: msg.from?.username ?? existing.senderUsername,
+      previousText: existing.textContent || '',
+      newText,
+    }).catch(() => {});
     await db
       .update(retainedMessages)
       .set({
@@ -385,6 +487,17 @@ export async function handleEditedGroupMessage(params: {
       messageType: 'text',
       textContent: newText,
     });
+    if (newText) {
+      await recordMessageEditSnapshot({
+        telegramChatId: chatId,
+        telegramMessageId: msg.message_id,
+        senderTelegramId: msg.from.id,
+        senderName: msg.from.first_name || msg.from.username || 'Member',
+        senderUsername: msg.from.username,
+        previousText: '',
+        newText,
+      }).catch(() => {});
+    }
     await db
       .update(retainedMessages)
       .set({ isEdited: true, editCount: 1, updatedAt: new Date() })
@@ -431,6 +544,19 @@ export async function handleEditedGroupMessage(params: {
     }
   }
 
+  const guardEdited = await evaluateSecurityGuardMessage({
+    group,
+    chatId,
+    messageId: msg.message_id,
+    fromUser: msg.from,
+    text: newText,
+    isEdited: true,
+  }).catch(() => ({ blocked: false as const }));
+  if (guardEdited.blocked) {
+    await markRetainedMessageDeleted(chatId, msg.message_id).catch(() => {});
+    return { handled: true, reason: guardEdited.reason || 'edit_protect_deleted' };
+  }
+
   return { handled: true, reason: 'edited_message_tracked' };
 }
 
@@ -475,14 +601,22 @@ export async function enforceAdvancedAutoModeration(params: {
     : { blocked: false, reason: null };
 
   let hasBioLink = false;
-  if (protectionCfg.protectionEnabled && policy.cleanBio) {
+  let detectedBioText = '';
+  const alexaBioCfg = await getAlexaBioConfig(params.group.id, params.chatId).catch(() => null);
+  const bioCheckEnabled =
+    protectionCfg.protectionEnabled && Boolean(policy.cleanBio || alexaBioCfg?.enabled);
+
+  if (bioCheckEnabled) {
     const cacheKey = String(params.fromUser.id);
     const cached = bioCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       hasBioLink = cached.hasLink;
+      detectedBioText = cached.bio || '';
     } else {
       const bioRes = await getTelegramUserBio(params.fromUser.id);
-      const bioHasLink = Boolean(bioRes.ok && bioRes.bio && containsBlockedLink(bioRes.bio));
+      const bioAvailable = Boolean(bioRes.ok && bioRes.bio);
+      const bioHasLink = Boolean(bioAvailable && bioRes.bio && containsBlockedLink(bioRes.bio));
+      detectedBioText = bioRes.bio || '';
       bioCache.set(cacheKey, {
         bio: bioRes.bio,
         hasLink: bioHasLink,
@@ -493,6 +627,11 @@ export async function enforceAdvancedAutoModeration(params: {
         if (oldest !== undefined) bioCache.delete(oldest);
       }
       hasBioLink = bioHasLink;
+      await recordBioInspectionTelemetry({
+        groupId: params.group.id,
+        chatId: params.chatId,
+        bioAvailable,
+      }).catch(() => {});
     }
   }
 
@@ -526,6 +665,23 @@ export async function enforceAdvancedAutoModeration(params: {
     const exempt = isAnonAdmin || free || trusted || (policy.protectAdmins && adminCheck.isAdmin);
 
     if (!exempt) {
+      if (candidateViolation === 'clean_bio') {
+        await executeAlexaBioViolation({
+          group: params.group,
+          chatId: params.chatId,
+          messageId: params.messageId,
+          userId: params.fromUser.id,
+          username: params.fromUser.username,
+          firstName: params.fromUser.first_name,
+          source: 'message',
+          bioText: detectedBioText,
+        });
+        if (params.messageId) {
+          await markRetainedMessageDeleted(params.chatId, params.messageId).catch(() => {});
+        }
+        return { blocked: true, reason: 'clean_bio', isAdmin: isSenderAdmin };
+      }
+
       if (params.group.canDeleteMessages && params.messageId) {
         await deleteTelegramMessage({ chatId: params.chatId, messageId: params.messageId });
         await markRetainedMessageDeleted(params.chatId, params.messageId);
@@ -592,13 +748,11 @@ export async function enforceAdvancedAutoModeration(params: {
         reason:
           candidateViolation === 'badword_filter' && matchedBadword
             ? `Matched blocked word "${matchedBadword.triggerText}"`
-            : candidateViolation === 'clean_bio'
-              ? 'Sender Telegram bio contains a prohibited link'
-              : candidateViolation === 'messages_locked'
-                ? 'Messages are currently locked in this group'
-                : candidateViolation === 'blocked_domain'
-                  ? `Blocked domain link (${linkEval.matchedDomain || 'link'}) detected`
-                  : 'Blocked link detected in message',
+            : candidateViolation === 'messages_locked'
+              ? 'Messages are currently locked in this group'
+              : candidateViolation === 'blocked_domain'
+                ? `Blocked domain link (${linkEval.matchedDomain || 'link'}) detected`
+                : 'Blocked link detected in message',
         telegramMessageId: params.messageId,
       });
 

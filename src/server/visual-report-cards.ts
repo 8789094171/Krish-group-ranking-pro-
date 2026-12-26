@@ -2,6 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
 import {
+  isChatMediaRestricted,
+  isTelegramMediaRestrictedError,
   sendTelegramMessage,
   sendTelegramPhoto,
 } from './telegram.ts';
@@ -1076,28 +1078,34 @@ export async function sendPhotoWithTextFallback(params: {
   replyToMessageId?: number;
   replyMarkup?: TelegramInlineKeyboardMarkup;
 }): Promise<{ ok: boolean; usedPhoto: boolean; messageId?: number; error?: string }> {
-  try {
-    const pngBuffer = await withRenderTimeout(params.renderPng());
-    if (pngBuffer && pngBuffer.length > 0) {
-      const photoRes = await sendTelegramPhoto({
-        chatId: params.chatId,
-        photoBuffer: pngBuffer,
-        filename: params.filename,
-        mimeType: 'image/png',
-        caption: params.caption,
-        replyToMessageId: params.replyToMessageId,
-        replyMarkup: params.replyMarkup,
-      });
-      if (photoRes.ok) {
-        return { ok: true, usedPhoto: true, messageId: photoRes.messageId };
+  if (!isChatMediaRestricted(params.chatId)) {
+    try {
+      const pngBuffer = await withRenderTimeout(params.renderPng());
+      if (pngBuffer && pngBuffer.length > 0) {
+        const photoRes = await sendTelegramPhoto({
+          chatId: params.chatId,
+          photoBuffer: pngBuffer,
+          filename: params.filename,
+          mimeType: 'image/png',
+          caption: params.caption,
+          replyToMessageId: params.replyToMessageId,
+          replyMarkup: params.replyMarkup,
+        });
+        if (photoRes.ok) {
+          return { ok: true, usedPhoto: true, messageId: photoRes.messageId };
+        }
+        if (photoRes.photoPermissionDenied || isTelegramMediaRestrictedError(photoRes.error)) {
+          console.log('[VisualReportCards] Chat photo permission restricted, using HTML text fallback.');
+        } else {
+          console.warn('[VisualReportCards] sendTelegramPhoto failed, falling back to text:', photoRes.error);
+        }
       }
-      console.warn('[VisualReportCards] sendTelegramPhoto failed, falling back to text:', photoRes.error);
+    } catch (err) {
+      console.warn(
+        '[VisualReportCards] PNG rendering failed, falling back to text:',
+        err instanceof Error ? err.message : err
+      );
     }
-  } catch (err) {
-    console.warn(
-      '[VisualReportCards] PNG rendering failed, falling back to text:',
-      err instanceof Error ? err.message : err
-    );
   }
 
   const textRes = await sendTelegramMessage({

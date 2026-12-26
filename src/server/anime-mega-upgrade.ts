@@ -15,7 +15,7 @@
 import crypto from 'crypto';
 import { GoogleGenAI } from '@google/genai';
 import { and, desc, eq, gte, ilike, or, sql } from 'drizzle-orm';
-import { db } from '../db/index.ts';
+import { db, withDbRetry } from '../db/index.ts';
 import {
   auditLogs,
   channels,
@@ -26,6 +26,7 @@ import {
   groups,
   promoAdvertisements,
   promoCampaigns,
+  systemSettings,
   tgEconomyTransactions,
   tgPlayableGames,
   tgUserProfiles,
@@ -69,6 +70,7 @@ import {
   getVerifiedBotInfo,
   sendTelegramMessage,
 } from './telegram.ts';
+import { buildMenuRefreshRecoveryPayload } from './menu-session-manager.ts';
 import {
   renderAchievementCardPng,
   renderAiInsightsCardPng,
@@ -379,8 +381,11 @@ export function analyzePublicPhoneMetadata(input: string): {
 }
 
 // ============================================================
-// IN-MEMORY BOUNDED CACHE FOR INTERACTIVE /aiquiz SESSIONS
+// PERSISTENT + MEMORY CACHE FOR INTERACTIVE /aiquiz SESSIONS
 // ============================================================
+export const AI_QUIZ_STORAGE_KEY = 'anime_ai_quizzes_v1';
+const AI_QUIZ_TTL_MS = 24 * 60 * 60 * 1000;
+
 interface AiQuizSession {
   id: string;
   topic: string;
@@ -393,10 +398,31 @@ interface AiQuizSession {
   winnerUserId: number | null;
 }
 
+interface StoredAiQuizSession {
+  id: string;
+  topic: string;
+  question: string;
+  options: [string, string, string, string];
+  correctIndex: number;
+  explanation: string;
+  createdAt: number;
+  answeredBy: number[];
+  winnerUserId: number | null;
+}
+
 const activeAiQuizzes = new Map<string, AiQuizSession>();
+let aiQuizzesLoaded = false;
+let aiQuizLoadPromise: Promise<void> | null = null;
+let aiQuizPersistChain: Promise<void> = Promise.resolve();
+
+export function resetAiQuizMemoryCacheForTest(): void {
+  activeAiQuizzes.clear();
+  aiQuizzesLoaded = false;
+  aiQuizLoadPromise = null;
+}
 
 function pruneOldQuizzes(): void {
-  const cutoff = Date.now() - 30 * 60 * 1000;
+  const cutoff = Date.now() - AI_QUIZ_TTL_MS;
   for (const [id, q] of activeAiQuizzes.entries()) {
     if (q.createdAt < cutoff) activeAiQuizzes.delete(id);
   }
@@ -405,6 +431,102 @@ function pruneOldQuizzes(): void {
     if (oldest) activeAiQuizzes.delete(oldest);
     else break;
   }
+}
+
+async function ensureAiQuizzesLoaded(): Promise<void> {
+  if (aiQuizzesLoaded) return;
+  if (aiQuizLoadPromise) return aiQuizLoadPromise;
+
+  aiQuizLoadPromise = (async () => {
+    try {
+      const [row] = await withDbRetry(() =>
+        db
+          .select()
+          .from(systemSettings)
+          .where(eq(systemSettings.settingKey, AI_QUIZ_STORAGE_KEY))
+          .limit(1)
+      );
+      const val = row?.settingValue as { quizzes?: Record<string, StoredAiQuizSession> } | null | undefined;
+      if (val && val.quizzes && typeof val.quizzes === 'object') {
+        const cutoff = Date.now() - AI_QUIZ_TTL_MS;
+        for (const [id, rec] of Object.entries(val.quizzes)) {
+          if (
+            rec &&
+            typeof rec.id === 'string' &&
+            Array.isArray(rec.options) &&
+            rec.options.length === 4 &&
+            typeof rec.createdAt === 'number' &&
+            rec.createdAt >= cutoff
+          ) {
+            activeAiQuizzes.set(id, {
+              id: rec.id,
+              topic: rec.topic,
+              question: rec.question,
+              options: [
+                String(rec.options[0]),
+                String(rec.options[1]),
+                String(rec.options[2]),
+                String(rec.options[3]),
+              ],
+              correctIndex: Number(rec.correctIndex),
+              explanation: String(rec.explanation || 'Great answer!'),
+              createdAt: rec.createdAt,
+              answeredBy: new Set(Array.isArray(rec.answeredBy) ? rec.answeredBy.map(Number) : []),
+              winnerUserId: typeof rec.winnerUserId === 'number' ? rec.winnerUserId : null,
+            });
+          }
+        }
+        pruneOldQuizzes();
+      }
+    } catch (err) {
+      console.warn('[AiQuiz] Could not load persisted quizzes:', err);
+    }
+    aiQuizzesLoaded = true;
+    aiQuizLoadPromise = null;
+  })();
+
+  return aiQuizLoadPromise;
+}
+
+async function persistAiQuizzesSnapshot(): Promise<void> {
+  pruneOldQuizzes();
+  const quizzes: Record<string, StoredAiQuizSession> = {};
+  for (const [id, q] of activeAiQuizzes.entries()) {
+    quizzes[id] = {
+      id: q.id,
+      topic: q.topic,
+      question: q.question,
+      options: q.options,
+      correctIndex: q.correctIndex,
+      explanation: q.explanation,
+      createdAt: q.createdAt,
+      answeredBy: Array.from(q.answeredBy),
+      winnerUserId: q.winnerUserId,
+    };
+  }
+  aiQuizPersistChain = aiQuizPersistChain
+    .then(async () => {
+      await withDbRetry(() =>
+        db
+          .insert(systemSettings)
+          .values({
+            settingKey: AI_QUIZ_STORAGE_KEY,
+            settingValue: { quizzes, updatedAt: new Date().toISOString() },
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: systemSettings.settingKey,
+            set: {
+              settingValue: { quizzes, updatedAt: new Date().toISOString() },
+              updatedAt: new Date(),
+            },
+          })
+      );
+    })
+    .catch((err) => {
+      console.warn('[AiQuiz] Failed persisting quizzes:', err);
+    });
+  await aiQuizPersistChain;
 }
 
 async function resolveTargetGroup(chatId: string, isGroup: boolean, queryArg?: string) {
@@ -1142,7 +1264,7 @@ export async function handleAnimeMegaCommand(params: {
         replyToMessageId: replyTo,
         text,
         replyMarkup: AnimeInlineKeyboard(
-          [[{ text: '🌸 10 Help Suites', callback_data: 'ahelp:home' }, { text: '📚 All Commands', callback_data: 'allcmd:1' }]],
+          [[{ text: '🌸 20 Help Categories', callback_data: 'ahelp:home:1' }, { text: '📚 All Commands', callback_data: 'allcmd:1' }]],
           { homeCallback: 'home:main', closeCallback: 'kui:close' }
         ),
       });
@@ -1273,7 +1395,7 @@ export async function handleAnimeMegaCommand(params: {
           ],
         }),
         replyMarkup: AnimeInlineKeyboard(
-          [[{ text: '🤖 AI Commands', callback_data: 'ahelp:cat:4:1' }, { text: '📊 Analytics', callback_data: 'home:analytics' }]],
+          [[{ text: '🤖 AI Commands', callback_data: 'dir:cat:9:1' }, { text: '📊 Analytics', callback_data: 'home:analytics' }]],
           { homeCallback: 'home:main', closeCallback: 'kui:close' }
         ),
       });
@@ -1394,26 +1516,48 @@ export async function handleAnimeMegaCommand(params: {
         `Category: ${grp.category}, Level: ${grp.level}`,
       ].join('\n');
 
-      const aiRes = await ai.models.generateContent({
-        model: AI_MODEL,
-        contents: prompt,
-        config: { responseMimeType: 'application/json' },
-      });
-
       let headline = `Executive Report for ${grp.title}`;
       let bullets: string[] = [];
       try {
-        const parsed = JSON.parse((aiRes.text || '').trim()) as {
-          headline?: string;
-          bullets?: string[];
-        };
-        if (parsed.headline) headline = String(parsed.headline).slice(0, 72);
-        if (Array.isArray(parsed.bullets)) {
-          bullets = parsed.bullets.map((b) => String(b).trim()).filter(Boolean).slice(0, 4);
+        const aiRes = await ai.models.generateContent({
+          model: AI_MODEL,
+          contents: prompt,
+          config: { responseMimeType: 'application/json' },
+        });
+        try {
+          const parsed = JSON.parse((aiRes.text || '').trim()) as {
+            headline?: string;
+            bullets?: string[];
+          };
+          if (parsed.headline) headline = String(parsed.headline).slice(0, 72);
+          if (Array.isArray(parsed.bullets)) {
+            bullets = parsed.bullets.map((b) => String(b).trim()).filter(Boolean).slice(0, 4);
+          }
+        } catch {
+          const plain = (aiRes.text || '').trim();
+          if (plain) bullets = [plain.slice(0, 140)];
         }
-      } catch {
-        const plain = (aiRes.text || '').trim();
-        if (plain) bullets = [plain.slice(0, 140)];
+      } catch (aiErr) {
+        const errMsg = aiErr instanceof Error ? aiErr.message : String(aiErr);
+        const isQuota = /429|quota|rate/i.test(errMsg);
+        const errRes = await sendTelegramMessage({
+          chatId,
+          parseMode: 'HTML',
+          replyToMessageId: replyTo,
+          text: AnimeErrorMessage({
+            commandName: 'aigroupreport',
+            reason: isQuota
+              ? 'Gemini AI quota is temporarily exhausted for live executive summaries.'
+              : 'Gemini AI service is temporarily unavailable.',
+            solution: 'Retry shortly or use /groupinsights and /groupstats for live database analytics.',
+          }),
+        });
+        return {
+          handled: true,
+          command: cmd,
+          reason: isQuota ? 'aigroupreport_ai_quota_limit' : 'aigroupreport_ai_error',
+          replyMessageId: errRes.ok ? errRes.messageId : undefined,
+        };
       }
       if (bullets.length === 0) {
         bullets = [
@@ -1496,6 +1640,7 @@ export async function handleAnimeMegaCommand(params: {
         throw new Error('AI Quiz response did not match expected 4-option format.');
       }
 
+      await ensureAiQuizzesLoaded();
       pruneOldQuizzes();
       const qid = crypto.randomBytes(4).toString('hex');
       const session: AiQuizSession = {
@@ -1515,6 +1660,7 @@ export async function handleAnimeMegaCommand(params: {
         winnerUserId: null,
       };
       activeAiQuizzes.set(qid, session);
+      await persistAiQuizzesSnapshot();
 
       const labels = ['A', 'B', 'C', 'D'];
       const res = await sendTelegramMessage({
@@ -2049,22 +2195,45 @@ export async function handleAnimeMegaCallbackQuery(
     return { handled: false, reason: 'not_anime_mega_callback' };
   }
 
-  const chatId = callback.message?.chat.id;
+  const chatId = callback.message?.chat.id ?? callback.from?.id;
   const messageId = callback.message?.message_id;
-  if (!chatId || !messageId) {
-    await answerTelegramCallbackQuery(callback.id, 'Session expired — run the command again.', true).catch(() => {});
-    return { handled: true, reason: 'missing_callback_message' };
+  const inlineMessageId = callback.inline_message_id;
+  if (chatId === undefined && !inlineMessageId) {
+    await answerTelegramCallbackQuery(callback.id, 'Could not locate chat context.', false).catch(() => {});
+    return { handled: true, reason: 'missing_callback_chat' };
   }
+
+  const editOrSend = async (
+    text: string,
+    replyMarkup?: { inline_keyboard: Array<Array<Record<string, unknown>>> }
+  ): Promise<void> => {
+    if (inlineMessageId) {
+      await editTelegramMessageText({ inlineMessageId, parseMode: 'HTML', text, replyMarkup });
+      return;
+    }
+    if (chatId === undefined) return;
+    if (!messageId || messageId <= 0) {
+      await sendTelegramMessage({ chatId, parseMode: 'HTML', text, replyMarkup });
+      return;
+    }
+    const ok = await editTelegramMessageText({ chatId, messageId, parseMode: 'HTML', text, replyMarkup });
+    if (!ok) {
+      await sendTelegramMessage({ chatId, parseMode: 'HTML', text, replyMarkup });
+    }
+  };
 
   try {
     // 1. Live AI Quiz answer button
     if (data.startsWith('aiquiz:')) {
+      await ensureAiQuizzesLoaded();
       const [, qid, optStr] = data.split(':');
       const optIdx = Number(optStr);
       const session = activeAiQuizzes.get(qid || '');
       if (!session || !Number.isInteger(optIdx) || optIdx < 0 || optIdx > 3) {
-        await answerTelegramCallbackQuery(callback.id, 'This AI Quiz expired. Run /aiquiz for a new one!', true);
-        return { handled: true, reason: 'aiquiz_expired' };
+        await answerTelegramCallbackQuery(callback.id, 'This quiz round finished — tap Refresh Menu or run /aiquiz for a new one!', false);
+        const rec = buildMenuRefreshRecoveryPayload('This quiz round finished — run /aiquiz for a fresh question.');
+        await editOrSend(rec.text, rec.replyMarkup).catch(() => {});
+        return { handled: true, reason: 'aiquiz_finished_recovered' };
       }
 
       if (session.winnerUserId !== null) {
@@ -2080,6 +2249,7 @@ export async function handleAnimeMegaCallbackQuery(
       const labels = ['A', 'B', 'C', 'D'];
       if (optIdx === session.correctIndex) {
         session.winnerUserId = callback.from.id;
+        await persistAiQuizzesSnapshot();
         const quizChange = await executeAtomicWalletChange({
           user: callback.from,
           coinsDelta: 25,
@@ -2097,11 +2267,8 @@ export async function handleAnimeMegaCallbackQuery(
             : 'Correct answer recorded!',
           true
         );
-        await editTelegramMessageText({
-          chatId,
-          messageId,
-          parseMode: 'HTML',
-          text: AnimeSuccessMessage({
+        await editOrSend(
+          AnimeSuccessMessage({
             title: `AI Quiz Solved by ${callback.from.first_name || 'Member'}!`,
             action: 'QUIZ REWARD CREDITED',
             details: [
@@ -2112,11 +2279,12 @@ export async function handleAnimeMegaCallbackQuery(
             ],
             nextAction: 'Run /aiquiz [topic] for the next challenge!',
           }),
-          replyMarkup: AnimeInlineKeyboard([], { homeCallback: 'home:main', closeCallback: 'kui:close' }),
-        }).catch(() => {});
+          AnimeInlineKeyboard([], { homeCallback: 'home:main', closeCallback: 'kui:close' })
+        ).catch(() => {});
         return { handled: true, reason: 'aiquiz_won' };
       }
 
+      await persistAiQuizzesSnapshot();
       await answerTelegramCallbackQuery(
         callback.id,
         `Not quite! Option ${labels[optIdx]} is incorrect.`,
@@ -2156,11 +2324,8 @@ export async function handleAnimeMegaCallbackQuery(
         await answerTelegramCallbackQuery(callback.id, 'Preferences loaded ⚙️');
       }
 
-      await editTelegramMessageText({
-        chatId,
-        messageId,
-        parseMode: 'HTML',
-        text: AnimeInfoCard({
+      await editOrSend(
+        AnimeInfoCard({
           theme: 'settings',
           headerLabel: '୨୧ ⚙️ PERSONAL SETTINGS ⚙️ ୨୧',
           title: `${callback.from.first_name || 'Member'}'s Preferences`,
@@ -2171,7 +2336,7 @@ export async function handleAnimeMegaCallbackQuery(
             '<i>Saved live in PostgreSQL.</i>',
           ],
         }),
-        replyMarkup: AnimeInlineKeyboard(
+        AnimeInlineKeyboard(
           [
             [
               {
@@ -2186,8 +2351,8 @@ export async function handleAnimeMegaCallbackQuery(
             ],
           ],
           { homeCallback: 'home:main', closeCallback: 'kui:close' }
-        ),
-      }).catch(() => {});
+        )
+      ).catch(() => {});
       return { handled: true, reason: 'myset_updated' };
     }
 
@@ -2218,11 +2383,8 @@ export async function handleAnimeMegaCallbackQuery(
             .orderBy(desc(sql`count(*)`))
             .limit(6),
         ]);
-        await editTelegramMessageText({
-          chatId,
-          messageId,
-          parseMode: 'HTML',
-          text: AnimeInfoCard({
+        await editOrSend(
+          AnimeInfoCard({
             theme: 'admin',
             headerLabel: '୨୧ 📊 COMMAND TELEMETRY 📊 ୨୧',
             title: 'Live Command Stats',
@@ -2233,11 +2395,11 @@ export async function handleAnimeMegaCallbackQuery(
               ...topCmds.map((r, i) => `${i + 1}. <code>/${escapeReplyHtml(r.command)}</code> — <b>${r.runs}</b>`),
             ],
           }),
-          replyMarkup: AnimeInlineKeyboard(
+          AnimeInlineKeyboard(
             [[{ text: '👑 Admin Panel', callback_data: 'adm:panel' }, { text: '🩺 Feature Status', callback_data: 'adm:features' }]],
             { homeCallback: 'home:main', closeCallback: 'kui:close' }
-          ),
-        }).catch(() => {});
+          )
+        ).catch(() => {});
         await answerTelegramCallbackQuery(callback.id, 'Command stats refreshed 📊');
         return { handled: true, reason: 'adm_stats_viewed' };
       }
@@ -2247,11 +2409,8 @@ export async function handleAnimeMegaCallbackQuery(
         await db.execute(sql`SELECT 1`);
         const ms = Date.now() - t0;
         const hasGemini = Boolean((process.env.GEMINI_API_KEY || '').trim());
-        await editTelegramMessageText({
-          chatId,
-          messageId,
-          parseMode: 'HTML',
-          text: AnimeInfoCard({
+        await editOrSend(
+          AnimeInfoCard({
             theme: 'admin',
             headerLabel: '୨୧ 🩺 LIVE FEATURE STATUS 🩺 ୨୧',
             title: 'Subsystem Health Matrix',
@@ -2263,11 +2422,11 @@ export async function handleAnimeMegaCallbackQuery(
               '12 Anime PNG Card Templates: <b>READY 🟢</b>',
             ],
           }),
-          replyMarkup: AnimeInlineKeyboard(
+          AnimeInlineKeyboard(
             [[{ text: '👑 Admin Panel', callback_data: 'adm:panel' }, { text: '📊 Command Stats', callback_data: 'adm:stats' }]],
             { homeCallback: 'home:main', closeCallback: 'kui:close' }
-          ),
-        }).catch(() => {});
+          )
+        ).catch(() => {});
         await answerTelegramCallbackQuery(callback.id, 'Feature status refreshed 🩺');
         return { handled: true, reason: 'adm_features_viewed' };
       }
@@ -2278,11 +2437,8 @@ export async function handleAnimeMegaCallbackQuery(
         db.select({ count: sql<number>`count(*)::int` }).from(tgUserProfiles),
         db.select({ count: sql<number>`count(*)::int` }).from(promoCampaigns),
       ]);
-      await editTelegramMessageText({
-        chatId,
-        messageId,
-        parseMode: 'HTML',
-        text: AnimeInfoCard({
+      await editOrSend(
+        AnimeInfoCard({
           theme: 'owner',
           headerLabel: '୨୧ 👑 OWNER & ADMIN CONTROL PANEL 👑 ୨୧',
           title: 'KRISH Live System Deck',
@@ -2293,22 +2449,21 @@ export async function handleAnimeMegaCallbackQuery(
             `Promo Campaigns: <b>${Number(campCnt[0]?.count || 0).toLocaleString()}</b>`,
           ],
         }),
-        replyMarkup: AnimeInlineKeyboard(
+        AnimeInlineKeyboard(
           [[{ text: '📊 Command Stats', callback_data: 'adm:stats' }, { text: '🩺 Feature Status', callback_data: 'adm:features' }]],
           { homeCallback: 'home:main', closeCallback: 'kui:close' }
-        ),
-      }).catch(() => {});
+        )
+      ).catch(() => {});
       await answerTelegramCallbackQuery(callback.id, 'Admin Panel refreshed 👑');
       return { handled: true, reason: 'adm_panel_viewed' };
     }
 
     return { handled: false, reason: 'unrecognized_anime_mega_callback' };
   } catch (err) {
-    await answerTelegramCallbackQuery(
-      callback.id,
-      err instanceof Error ? err.message.slice(0, 120) : 'Unable to process action.',
-      true
-    ).catch(() => {});
-    return { handled: true, reason: 'anime_mega_callback_error' };
+    console.error('[AnimeMegaCallback] Error:', err instanceof Error ? err.stack || err.message : err);
+    const recovery = buildMenuRefreshRecoveryPayload();
+    await editOrSend(recovery.text, recovery.replyMarkup).catch(() => {});
+    await answerTelegramCallbackQuery(callback.id, 'Your menu needs refreshing.', false).catch(() => {});
+    return { handled: true, reason: 'anime_mega_callback_error_recovered' };
   }
 }

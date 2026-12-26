@@ -26,6 +26,7 @@ import {
   editTelegramMessageText,
   sendTelegramMessage,
 } from './telegram.ts';
+import { buildMenuRefreshRecoveryPayload } from './menu-session-manager.ts';
 
 export const PET_GARDEN_COMMAND_NAMES = new Set<string>([
   'pet',
@@ -890,12 +891,38 @@ export async function handlePetGardenAndMenuCallback(
     return { handled: false, reason: 'not_pet_garden_or_menu_cat' };
   }
 
-  const chatId = callback.message?.chat.id;
+  const chatId = callback.message?.chat.id ?? callback.from?.id;
   const messageId = callback.message?.message_id;
-  if (!chatId || !messageId) {
-    await answerTelegramCallbackQuery(callback.id, 'Menu button unavailable.', true).catch(() => {});
-    return { handled: true, reason: 'missing_callback_message' };
+  const inlineMessageId = callback.inline_message_id;
+  if (chatId === undefined && !inlineMessageId) {
+    await answerTelegramCallbackQuery(callback.id, 'Could not locate chat context.', false).catch(() => {});
+    return { handled: true, reason: 'missing_callback_chat' };
   }
+
+  const editOrSendPanel = async (
+    text: string,
+    replyMarkup?: { inline_keyboard: Array<Array<Record<string, unknown>>> }
+  ): Promise<void> => {
+    if (inlineMessageId) {
+      await editTelegramMessageText({ inlineMessageId, parseMode: 'HTML', text, replyMarkup });
+      return;
+    }
+    if (chatId === undefined) return;
+    if (!messageId || messageId <= 0) {
+      await sendTelegramMessage({ chatId, parseMode: 'HTML', text, replyMarkup });
+      return;
+    }
+    const ok = await editTelegramMessageText({
+      chatId,
+      messageId,
+      parseMode: 'HTML',
+      text,
+      replyMarkup,
+    });
+    if (!ok) {
+      await sendTelegramMessage({ chatId, parseMode: 'HTML', text, replyMarkup });
+    }
+  };
 
   const user = callback.from;
   const userId = String(user.id);
@@ -913,13 +940,7 @@ export async function handlePetGardenAndMenuCallback(
           return { handled: true, reason: 'pet_adopt_failed' };
         }
         const panel = buildPetProfilePanel(res.pet, ownerName);
-        await editTelegramMessageText({
-          chatId,
-          messageId,
-          parseMode: 'HTML',
-          text: panel.text,
-          replyMarkup: panel.replyMarkup,
-        });
+        await editOrSendPanel(panel.text, panel.replyMarkup);
         await answerTelegramCallbackQuery(callback.id, `Adopted ${res.pet.name}! ✧`);
         return { handled: true, reason: 'pet_adopted_cb' };
       }
@@ -931,13 +952,7 @@ export async function handlePetGardenAndMenuCallback(
           return { handled: true, reason: 'pet_feed_cooldown' };
         }
         const panel = buildPetProfilePanel(res.pet, ownerName);
-        await editTelegramMessageText({
-          chatId,
-          messageId,
-          parseMode: 'HTML',
-          text: panel.text,
-          replyMarkup: panel.replyMarkup,
-        });
+        await editOrSendPanel(panel.text, panel.replyMarkup);
         await answerTelegramCallbackQuery(callback.id, `Fed ${res.pet.name}! +15 Coins ♡`);
         return { handled: true, reason: 'pet_fed_cb' };
       }
@@ -949,26 +964,14 @@ export async function handlePetGardenAndMenuCallback(
           return { handled: true, reason: 'pet_play_cooldown' };
         }
         const panel = buildPetProfilePanel(res.pet, ownerName);
-        await editTelegramMessageText({
-          chatId,
-          messageId,
-          parseMode: 'HTML',
-          text: panel.text,
-          replyMarkup: panel.replyMarkup,
-        });
+        await editOrSendPanel(panel.text, panel.replyMarkup);
         await answerTelegramCallbackQuery(callback.id, `Played with ${res.pet.name}! +20 Coins ✧`);
         return { handled: true, reason: 'pet_played_cb' };
       }
 
       const pet = await getVirtualPet(userId);
       const panel = pet ? buildPetProfilePanel(pet, ownerName) : buildAdoptSelectionCard(ownerName);
-      await editTelegramMessageText({
-        chatId,
-        messageId,
-        parseMode: 'HTML',
-        text: panel.text,
-        replyMarkup: panel.replyMarkup,
-      });
+      await editOrSendPanel(panel.text, panel.replyMarkup);
       await answerTelegramCallbackQuery(callback.id, 'Virtual Pet refreshed ♡');
       return { handled: true, reason: 'pet_profile_cb' };
     }
@@ -984,13 +987,7 @@ export async function handlePetGardenAndMenuCallback(
           return { handled: true, reason: 'garden_plant_error' };
         }
         const panel = buildGardenPanel(res.garden, ownerName);
-        await editTelegramMessageText({
-          chatId,
-          messageId,
-          parseMode: 'HTML',
-          text: panel.text,
-          replyMarkup: panel.replyMarkup,
-        });
+        await editOrSendPanel(panel.text, panel.replyMarkup);
         await answerTelegramCallbackQuery(callback.id, `Planted in Plot #${res.planted.slot}! 🌱`);
         return { handled: true, reason: 'garden_planted_cb' };
       }
@@ -1002,13 +999,7 @@ export async function handlePetGardenAndMenuCallback(
           return { handled: true, reason: 'garden_harvest_not_ready' };
         }
         const panel = buildGardenPanel(res.garden, ownerName);
-        await editTelegramMessageText({
-          chatId,
-          messageId,
-          parseMode: 'HTML',
-          text: panel.text,
-          replyMarkup: panel.replyMarkup,
-        });
+        await editOrSendPanel(panel.text, panel.replyMarkup);
         await answerTelegramCallbackQuery(
           callback.id,
           `Harvested! +${res.coins} Coins & +${res.xp} XP 🌾`,
@@ -1019,13 +1010,7 @@ export async function handlePetGardenAndMenuCallback(
 
       const garden = await getVirtualGarden(userId);
       const panel = buildGardenPanel(garden, ownerName);
-      await editTelegramMessageText({
-        chatId,
-        messageId,
-        parseMode: 'HTML',
-        text: panel.text,
-        replyMarkup: panel.replyMarkup,
-      });
+      await editOrSendPanel(panel.text, panel.replyMarkup);
       await answerTelegramCallbackQuery(callback.id, 'Garden refreshed 🌱');
       return { handled: true, reason: 'garden_refreshed_cb' };
     }
@@ -1037,13 +1022,7 @@ export async function handlePetGardenAndMenuCallback(
     if (cat === 'pet') {
       const pet = await getVirtualPet(userId);
       const panel = pet ? buildPetProfilePanel(pet, ownerName) : buildAdoptSelectionCard(ownerName);
-      await editTelegramMessageText({
-        chatId,
-        messageId,
-        parseMode: 'HTML',
-        text: panel.text,
-        replyMarkup: panel.replyMarkup,
-      });
+      await editOrSendPanel(panel.text, panel.replyMarkup);
       await answerTelegramCallbackQuery(callback.id, 'Virtual Pet Hub loaded 🐻');
       return { handled: true, reason: 'menu_cat_pet' };
     }
@@ -1051,13 +1030,7 @@ export async function handlePetGardenAndMenuCallback(
     if (cat === 'garden') {
       const garden = await getVirtualGarden(userId);
       const panel = buildGardenPanel(garden, ownerName);
-      await editTelegramMessageText({
-        chatId,
-        messageId,
-        parseMode: 'HTML',
-        text: panel.text,
-        replyMarkup: panel.replyMarkup,
-      });
+      await editOrSendPanel(panel.text, panel.replyMarkup);
       await answerTelegramCallbackQuery(callback.id, 'Garden loaded 🌱');
       return { handled: true, reason: 'menu_cat_garden' };
     }
@@ -1077,27 +1050,21 @@ export async function handlePetGardenAndMenuCallback(
         ],
         nextAction: 'Try /ai, /fortune, or tap a panel below!',
       });
-      await editTelegramMessageText({
-        chatId,
-        messageId,
-        parseMode: 'HTML',
-        text,
-        replyMarkup: {
-          inline_keyboard: [
-            [
-              { text: '🎮 Open Games', callback_data: 'menu_cat:games' },
-              { text: '🐻 Virtual Pet', callback_data: 'menu_cat:pet' },
-            ],
-            [
-              { text: '📖 AI Commands', callback_data: 'dir:cat:9:1' },
-              { text: '✨ Fun Directory', callback_data: 'dir:cat:6:1' },
-            ],
-            [
-              { text: '୨୧ Back to Start', callback_data: 'start_view' },
-              { text: 'Close', callback_data: 'kui:close' },
-            ],
+      await editOrSendPanel(text, {
+        inline_keyboard: [
+          [
+            { text: '🎮 Open Games', callback_data: 'menu_cat:games' },
+            { text: '🐻 Virtual Pet', callback_data: 'menu_cat:pet' },
           ],
-        },
+          [
+            { text: '📖 AI Commands', callback_data: 'dir:cat:9:1' },
+            { text: '✨ Fun Directory', callback_data: 'dir:cat:6:1' },
+          ],
+          [
+            { text: '୨୧ Back to Start', callback_data: 'start_view' },
+            { text: 'Close', callback_data: 'kui:close' },
+          ],
+        ],
       });
       await answerTelegramCallbackQuery(callback.id, 'FunVerse Hub loaded 🚀');
       return { handled: true, reason: 'menu_cat_funverse' };
@@ -1117,23 +1084,17 @@ export async function handlePetGardenAndMenuCallback(
         ],
         nextAction: 'Type any game command in chat to start an interactive round!',
       });
-      await editTelegramMessageText({
-        chatId,
-        messageId,
-        parseMode: 'HTML',
-        text,
-        replyMarkup: {
-          inline_keyboard: [
-            [
-              { text: '🎯 All Games Directory', callback_data: 'dir:cat:7:1' },
-              { text: '🎁 Rewards', callback_data: 'menu_cat:rewards' },
-            ],
-            [
-              { text: '👑 Ranking', callback_data: 'kui:grprank' },
-              { text: '୨୧ Back to Start', callback_data: 'start_view' },
-            ],
+      await editOrSendPanel(text, {
+        inline_keyboard: [
+          [
+            { text: '🎯 All Games Directory', callback_data: 'dir:cat:7:1' },
+            { text: '🎁 Rewards', callback_data: 'menu_cat:rewards' },
           ],
-        },
+          [
+            { text: '👑 Ranking', callback_data: 'kui:grprank' },
+            { text: '୨୧ Back to Start', callback_data: 'start_view' },
+          ],
+        ],
       });
       await answerTelegramCallbackQuery(callback.id, 'Games Arcade loaded 🎮');
       return { handled: true, reason: 'menu_cat_games' };
@@ -1171,27 +1132,21 @@ export async function handlePetGardenAndMenuCallback(
         ],
         nextAction: 'Explore with /mygroups, /leaderboard, /groupinfo, or visit your Virtual Garden!',
       });
-      await editTelegramMessageText({
-        chatId,
-        messageId,
-        parseMode: 'HTML',
-        text,
-        replyMarkup: {
-          inline_keyboard: [
-            [
-              { text: '👑 Group Ranking', callback_data: 'kui:grprank' },
-              { text: '🌱 My Garden', callback_data: 'menu_cat:garden' },
-            ],
-            [
-              { text: '🐻 Virtual Pet', callback_data: 'menu_cat:pet' },
-              { text: '🏆 Global Board', callback_data: 'lb:a:10:1:' },
-            ],
-            [
-              { text: '୨୧ Back to Start', callback_data: 'start_view' },
-              { text: 'Close', callback_data: 'kui:close' },
-            ],
+      await editOrSendPanel(text, {
+        inline_keyboard: [
+          [
+            { text: '👑 Group Ranking', callback_data: 'kui:grprank' },
+            { text: '🌱 My Garden', callback_data: 'menu_cat:garden' },
           ],
-        },
+          [
+            { text: '🐻 Virtual Pet', callback_data: 'menu_cat:pet' },
+            { text: '🏆 Global Board', callback_data: 'lb:a:10:1:' },
+          ],
+          [
+            { text: '୨୧ Back to Start', callback_data: 'start_view' },
+            { text: 'Close', callback_data: 'kui:close' },
+          ],
+        ],
       });
       await answerTelegramCallbackQuery(callback.id, 'Metaverse Hub loaded 🏙️');
       return { handled: true, reason: 'menu_cat_metaverse' };
@@ -1222,27 +1177,21 @@ export async function handlePetGardenAndMenuCallback(
         '</blockquote>',
       ].join('\n');
 
-      await editTelegramMessageText({
-        chatId,
-        messageId,
-        parseMode: 'HTML',
-        text,
-        replyMarkup: {
-          inline_keyboard: [
-            [
-              { text: '🎁 Claim Daily Bonus', callback_data: 'ue:daily' },
-              { text: '🌱 Harvest Garden', callback_data: 'menu_cat:garden' },
-            ],
-            [
-              { text: '🐻 Virtual Pet', callback_data: 'menu_cat:pet' },
-              { text: '♡ My Profile', callback_data: 'kui:profile' },
-            ],
-            [
-              { text: '୨୧ Back to Start', callback_data: 'start_view' },
-              { text: 'Close', callback_data: 'kui:close' },
-            ],
+      await editOrSendPanel(text, {
+        inline_keyboard: [
+          [
+            { text: '🎁 Claim Daily Bonus', callback_data: 'ue:daily' },
+            { text: '🌱 Harvest Garden', callback_data: 'menu_cat:garden' },
           ],
-        },
+          [
+            { text: '🐻 Virtual Pet', callback_data: 'menu_cat:pet' },
+            { text: '♡ My Profile', callback_data: 'kui:profile' },
+          ],
+          [
+            { text: '୨୧ Back to Start', callback_data: 'start_view' },
+            { text: 'Close', callback_data: 'kui:close' },
+          ],
+        ],
       });
       await answerTelegramCallbackQuery(callback.id, 'Rewards Vault loaded 🎁');
       return { handled: true, reason: 'menu_cat_rewards' };
@@ -1251,18 +1200,11 @@ export async function handlePetGardenAndMenuCallback(
     await answerTelegramCallbackQuery(callback.id, 'Section refreshed ♡');
     return { handled: true, reason: `menu_cat_${cat}` };
   } catch (err) {
-    await answerTelegramCallbackQuery(callback.id, 'Action unavailable right now.', false).catch(() => {});
-    const safeMsg = sanitizeTelegramErrorReason(err);
-    await editTelegramMessageText({
-      chatId,
-      messageId,
-      parseMode: 'HTML',
-      text: formatKawaiiErrorCard({
-        reason: safeMsg,
-        solution: 'Run /start or /help to reopen a fresh menu.',
-      }),
-    }).catch(() => {});
-    return { handled: true, reason: 'pet_garden_callback_error' };
+    console.error('[PetGardenMenu] Callback error:', err instanceof Error ? err.stack || err.message : err);
+    await answerTelegramCallbackQuery(callback.id, 'Your menu needs refreshing.', false).catch(() => {});
+    const recovery = buildMenuRefreshRecoveryPayload();
+    await editOrSendPanel(recovery.text, recovery.replyMarkup).catch(() => {});
+    return { handled: true, reason: 'pet_garden_callback_error_recovered' };
   }
 }
 

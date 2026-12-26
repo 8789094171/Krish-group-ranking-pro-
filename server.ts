@@ -161,6 +161,12 @@ import {
   stopPromoAdsScheduler,
 } from './src/server/telegram-ads-system.ts';
 import { registerPromoAdsRoutes } from './src/server/telegram-ads-advanced.ts';
+import { registerLiveLeaderboardRoutes } from './src/server/live-leaderboard-routes.ts';
+import {
+  ensureSecurityProTables,
+  startSecurityProScheduler,
+  stopSecurityProScheduler,
+} from './src/server/krish-security-pro.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2517,6 +2523,7 @@ registerAutoPromoRoutes(app);
 registerAdvancedInfoRoutes(app);
 registerTagTaskRoutes(app);
 registerPromoAdsRoutes(app);
+registerLiveLeaderboardRoutes(app);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });
@@ -2635,6 +2642,7 @@ export class ErrorOverlay extends HTMLElement {}
     startAutoPromoScheduler();
     startSecretEventExpiryScheduler();
     startPromoAdsScheduler();
+    startSecurityProScheduler();
     void ensureSecretEventTables().catch((err) => {
       console.warn('[SecretEvent] Table init warning:', err instanceof Error ? err.message : err);
     });
@@ -2643,6 +2651,9 @@ export class ErrorOverlay extends HTMLElement {}
     });
     void ensurePromoAdsTables().catch((err) => {
       console.warn('[PromoAds] Table init warning:', err instanceof Error ? err.message : err);
+    });
+    void ensureSecurityProTables().catch((err) => {
+      console.warn('[SecurityPro] Table init warning:', err instanceof Error ? err.message : err);
     });
     startAllActiveCloneRuntimes().catch((err) => {
       console.error('[Clone Runtime] Startup restore error:', err);
@@ -2670,6 +2681,7 @@ export class ErrorOverlay extends HTMLElement {}
     stopAutoPromoScheduler();
     stopSecretEventExpiryScheduler();
     stopPromoAdsScheduler();
+    stopSecurityProScheduler();
     stopAllCloneRuntimes();
     const forceTimer = setTimeout(() => {
       console.warn('[Process] Forced exit after 10s drain timeout.');

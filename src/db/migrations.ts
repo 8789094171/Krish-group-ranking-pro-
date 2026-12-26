@@ -69,6 +69,11 @@ export const PLATFORM_MIGRATIONS: ReadonlyArray<{ id: string; version: string; d
     version: '5.5.0',
     description: 'Advanced Group Protection System config persistence across system_settings, group_settings, group_message_policies, tg_group_security_config, group_keywords, group_approvals, and moderation_logs.',
   },
+  {
+    id: '011_krish_security_pro',
+    version: '5.6.0',
+    description: 'Additive KRISH SECURITY PRO tables: group_security_pro_configs, group_force_sub_channels, group_recurring_messages, and group_pending_captchas.',
+  },
 ];
 
 export async function getMigrationLedger(): Promise<MigrationRecord[]> {
@@ -110,13 +115,13 @@ export async function recordPendingMigrations(): Promise<MigrationRecord[]> {
       .insert(systemSettings)
       .values({
         settingKey: MIGRATION_KEY,
-        settingValue: { records: next, latestVersion: '5.5.0' },
+        settingValue: { records: next, latestVersion: '5.6.0' },
         updatedAt: new Date(),
       })
       .onConflictDoUpdate({
         target: systemSettings.settingKey,
         set: {
-          settingValue: { records: next, latestVersion: '5.5.0' },
+          settingValue: { records: next, latestVersion: '5.6.0' },
           updatedAt: new Date(),
         },
       })

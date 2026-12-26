@@ -1069,3 +1069,360 @@ export interface SystemOverviewResponse {
   }>;
 }
 
+export interface LiveStatisticsSummary {
+  registeredGroups: number;
+  activeGroups: number;
+  registeredUsers: number;
+  activeUsers: number;
+  totalMessages: number;
+  messagesToday: number;
+  messagesThisWeek: number;
+  todayActiveGroups: number;
+  todayActiveUsers: number;
+  totalGroupMembers?: number;
+  totalCommands?: number;
+}
+
+export interface LiveGroupEntry {
+  id: number;
+  telegramChatId: string;
+  title: string;
+  username: string | null;
+  chatType: string;
+  countryCode: string | null;
+  category: string;
+  memberCount: number;
+  botStatus: string;
+  isVerified?: boolean;
+  rank: number;
+  allTimeRank?: number;
+  previousRank: number | null;
+  rankDelta: number;
+  activityScore: number;
+  allTimeScore?: number;
+  messagesToday: number;
+  messagesThisWeek: number;
+  messagesThisMonth?: number;
+  totalMessages: number;
+  netGrowth?: number;
+  xp: number;
+  level: number;
+  trophyTier: string;
+  lastSyncedAt?: string | null;
+  lastEventAt: string | null;
+}
+
+export interface LiveUserEntry {
+  rank: number;
+  telegramUserId: string;
+  displayName: string;
+  username: string | null;
+  messages: number;
+  xp: number;
+  level: number;
+  rankingScore: number;
+  gamesWon: number;
+  gamesPlayed: number;
+  streakDays: number;
+  groupCount: number;
+  primaryGroupId: number | null;
+  primaryGroupTitle: string | null;
+  lastActiveAt: string | null;
+}
+
+export interface LiveOverviewPayload {
+  ok: boolean;
+  generatedAt: string;
+  periods: {
+    scoreDate: string;
+    scoreWeek: string;
+    scoreMonth: string;
+  };
+  statistics: LiveStatisticsSummary;
+  topGroups: LiveGroupEntry[];
+  activeTelegramGroups: LiveGroupEntry[];
+  topUsers: LiveUserEntry[];
+  todayActivity: {
+    scoreDate: string;
+    messagesToday: number;
+    activeGroupsToday: number;
+    activeUsersToday: number;
+    topGroupsToday: Array<{
+      id: number;
+      telegramChatId: string;
+      title: string;
+      username: string | null;
+      memberCount: number;
+      messagesToday: number;
+      activeParticipantsToday: number;
+      scoreToday: number;
+      joinsToday: number;
+      dailyRank: number | null;
+      allTimeRank: number | null;
+    }>;
+    topUsersToday: LiveUserEntry[];
+    hourlyBreakdown: Array<{
+      hour: string;
+      messages: number;
+      uniqueActors: number;
+    }>;
+    recentEvents: Array<{
+      id: number;
+      groupId: number;
+      groupTitle: string;
+      groupUsername: string | null;
+      eventType: string;
+      pointsAwarded: number;
+      eventTimestamp: string;
+    }>;
+  };
+  dataRecaps: Array<{
+    id: string;
+    label: string;
+    headline: string;
+    metric: string;
+    detail: string;
+    targetType: 'group' | 'user' | null;
+    targetId: string | null;
+  }>;
+  cachedAiRecap: LiveAiRecapPayload | null;
+  proSummary: {
+    memberPaidMode: boolean;
+    monthlyStars: number;
+    monthlyDays: number;
+    yearlyStars: number;
+    yearlyDays: number;
+    totalCommands: number;
+  };
+}
+
+export interface LiveGroupsResponse {
+  ok: boolean;
+  period: 'all_time' | 'daily' | 'weekly' | 'monthly';
+  periodKey: string;
+  sort: 'score' | 'today' | 'week' | 'members' | 'growth';
+  country: string | null;
+  availableCountries: string[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  entries: LiveGroupEntry[];
+}
+
+export interface LiveUsersResponse {
+  ok: boolean;
+  period: 'all_time' | 'today' | 'weekly';
+  sort: 'score' | 'messages' | 'xp' | 'level';
+  groupId: number | null;
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  availableGroups: Array<{ id: number; title: string }>;
+  entries: LiveUserEntry[];
+}
+
+export interface LiveUserDetailPayload {
+  ok: boolean;
+  profile: {
+    telegramUserId: string;
+    displayName: string;
+    username: string | null;
+    globalRank: number;
+    totalRankedUsers: number;
+    percentileLabel: string;
+    rankingScore: number;
+    xp: number;
+    level: number;
+    nextLevelXp: number;
+    levelProgressPct: number;
+    trophyTier: string;
+    repPoints: number;
+    karmaPoints: number;
+    streakDays: number;
+    bestStreak: number;
+    lastActiveAt: string | null;
+  };
+  activity: {
+    todayMessages: number;
+    weeklyMessages: number;
+    monthlyMessages: number;
+    totalMessages: number;
+    gamesPlayed: number;
+    gamesWon: number;
+    gamePoints: number;
+    statsRankingPoints: number;
+  };
+  groups: Array<{
+    groupId: number;
+    groupTitle: string;
+    groupUsername: string | null;
+    memberCount: number;
+    groupRank: number | null;
+    messagesInGroup: number;
+    rankingPointsInGroup: number;
+    gamesWonInGroup: number;
+    lastSeenAt: string | null;
+  }>;
+  achievements: Array<{
+    title: string;
+    description: string;
+    tier: string;
+  }>;
+  gifts: Array<{
+    key: string;
+    name: string;
+    emoji: string;
+    quantity: number;
+    source: string;
+    awardedAt: string;
+  }>;
+}
+
+export interface LiveGroupExtrasPayload {
+  ok: boolean;
+  groupId: number;
+  topMembers: Array<{
+    rankInGroup: number;
+    telegramUserId: string;
+    displayName: string;
+    username: string | null;
+    messages: number;
+    rankingPoints: number;
+    gamesWon: number;
+    xp: number;
+    level: number;
+    lastSeenAt: string | null;
+  }>;
+  enabledFeatures: Array<{
+    key: string;
+    label: string;
+    enabled: boolean;
+  }>;
+  weeklyDailySeries: Array<{
+    date: string;
+    messages: number;
+    participants: number;
+    totalScore: number;
+  }>;
+}
+
+export interface LiveSearchResponse {
+  ok: boolean;
+  query: string;
+  type: 'all' | 'groups' | 'users';
+  page: number;
+  pageSize: number;
+  groups: {
+    totalCount: number;
+    totalPages: number;
+    items: Array<{
+      id: number;
+      telegramChatId: string;
+      title: string;
+      username: string | null;
+      memberCount: number;
+      rank: number;
+      activityScore: number;
+      messagesToday: number;
+      messagesThisWeek: number;
+      level: number;
+    }>;
+  };
+  users: {
+    totalCount: number;
+    totalPages: number;
+    items: Array<{
+      rank: number;
+      telegramUserId: string;
+      displayName: string;
+      username: string | null;
+      messages: number;
+      xp: number;
+      level: number;
+      rankingScore: number;
+      primaryGroupId: number | null;
+      primaryGroupTitle: string | null;
+    }>;
+  };
+}
+
+export interface LiveGlobalStatsPayload {
+  ok: boolean;
+  periods: {
+    scoreDate: string;
+    scoreWeek: string;
+    scoreMonth: string;
+  };
+  totals: {
+    registeredGroups: number;
+    activeGroups: number;
+    registeredUsers: number;
+    activeUsers: number;
+    totalMessages: number;
+    messagesToday: number;
+    messagesThisWeek: number;
+    messagesThisMonth: number;
+    totalGroupMembers: number;
+    spamBlockedToday: number;
+    registeredChannels: number;
+    broadcastJobs: number;
+    acceptedEvents: number;
+    rejectedEvents: number;
+    totalCommands: number;
+  };
+  dailyHistory: Array<{
+    date: string;
+    messages: number;
+    activeParticipants: number;
+    joins: number;
+    leaves: number;
+    totalScore: number;
+  }>;
+  regionBreakdown: Array<{
+    region: string;
+    groupsCount: number;
+    membersCount: number;
+    scoreSum: number;
+  }>;
+}
+
+export interface LiveAiRecapPayload {
+  ok: boolean;
+  generatedAt: string;
+  model: string | null;
+  source: 'generated' | 'fallback_db';
+  narrative: string;
+  snapshot: {
+    scoreDate: string;
+    scoreWeek: string;
+    activeGroups: number;
+    messagesToday: number;
+    messagesThisWeek: number;
+    totalMessages: number;
+  };
+  topGroups: Array<{
+    id: number;
+    rank: number;
+    title: string;
+    username: string | null;
+    memberCount: number;
+    activityScore: number;
+    messagesToday: number;
+    messagesThisWeek: number;
+  }>;
+  topUsers: Array<{
+    rank: number;
+    telegramUserId: string;
+    displayName: string;
+    username: string | null;
+    messages: number;
+    xp: number;
+    level: number;
+    rankingScore: number;
+    primaryGroupTitle: string | null;
+  }>;
+}
+
+

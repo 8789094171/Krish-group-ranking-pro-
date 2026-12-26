@@ -742,7 +742,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </p>
               <span className="truncate font-mono text-[11px] text-emerald-400">
                 {online?.mainBotUsername ? `@${online.mainBotUsername}` : 'Main Bot'} ·{' '}
-                {online?.totalCommands ?? 208} cmds
+                {online?.totalCommands ? `${online.totalCommands.toLocaleString()} cmds` : 'Live cmds'}
               </span>
             </div>
           </button>

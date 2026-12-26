@@ -27,12 +27,17 @@ import {
 } from 'recharts';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/api';
-import type { GroupDetailResponse, GroupManagementResponse } from '../types/api';
+import type {
+  GroupDetailResponse,
+  GroupManagementResponse,
+  LiveGroupExtrasPayload,
+} from '../types/api';
 
 interface GroupDetailPageProps {
   groupId: number;
   onBack: () => void;
   onOpenAllFree?: (groupId: number) => void;
+  onSelectUser?: (telegramUserId: string) => void;
 }
 
 type DetailTab = 'overview' | 'management' | 'health' | 'report';
@@ -41,11 +46,13 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
   groupId,
   onBack,
   onOpenAllFree,
+  onSelectUser,
 }) => {
   const { user, getIdToken } = useAuth();
   const [tab, setTab] = useState<DetailTab>('overview');
   const [detail, setDetail] = useState<GroupDetailResponse | null>(null);
   const [mgmt, setMgmt] = useState<GroupManagementResponse | null>(null);
+  const [extras, setExtras] = useState<LiveGroupExtrasPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -80,12 +87,14 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
     setError(null);
     try {
       const token = user ? await getIdToken() : null;
-      const [detailRes, mgmtRes] = await Promise.all([
+      const [detailRes, mgmtRes, extrasRes] = await Promise.all([
         apiRequest<GroupDetailResponse>(`/api/groups/${groupId}`),
         apiRequest<GroupManagementResponse>(`/api/groups/${groupId}/management`, { token }),
+        apiRequest<LiveGroupExtrasPayload>(`/api/live/groups/${groupId}/extras`).catch(() => null),
       ]);
       setDetail(detailRes);
       setMgmt(mgmtRes);
+      setExtras(extrasRes);
 
       setWelcomeEnabled(mgmtRes.settings.welcomeEnabled);
       setWelcomeMessage(mgmtRes.settings.welcomeMessage);
@@ -397,17 +406,26 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
               <p className="mt-1 font-display text-xl font-bold text-neutral-900 tabular-nums">
                 {detail.currentRanks.daily ? `#${detail.currentRanks.daily}` : '—'}
               </p>
+              <p className="mt-0.5 font-mono text-[11px] text-neutral-500 tabular-nums">
+                {(detail.periodScores.daily?.messageCount ?? 0).toLocaleString()} msgs today
+              </p>
             </div>
             <div className="rounded-xl border border-neutral-200 bg-white p-4">
-              <p className="text-[11px] font-semibold text-neutral-500">Weekly Rank</p>
+              <p className="text-[11px] font-semibold text-neutral-500">Weekly Activity</p>
               <p className="mt-1 font-display text-xl font-bold text-neutral-900 tabular-nums">
                 {detail.currentRanks.weekly ? `#${detail.currentRanks.weekly}` : '—'}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-neutral-500 tabular-nums">
+                {(detail.periodScores.weekly?.messageCount ?? 0).toLocaleString()} msgs this week
               </p>
             </div>
             <div className="rounded-xl border border-neutral-200 bg-white p-4">
               <p className="text-[11px] font-semibold text-neutral-500">Monthly Rank</p>
               <p className="mt-1 font-display text-xl font-bold text-neutral-900 tabular-nums">
                 {detail.currentRanks.monthly ? `#${detail.currentRanks.monthly}` : '—'}
+              </p>
+              <p className="mt-0.5 font-mono text-[11px] text-neutral-500 tabular-nums">
+                {(detail.periodScores.monthly?.messageCount ?? 0).toLocaleString()} msgs this month
               </p>
             </div>
             <div className="rounded-xl border border-neutral-200 bg-white p-4">
@@ -417,6 +435,90 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
               </p>
             </div>
           </div>
+
+          {/* Available Bot Features & Top Group Members */}
+          {extras && (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="rounded-xl border border-neutral-200 bg-white p-5 lg:col-span-7">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <h2 className="font-display text-base font-bold text-neutral-900">
+                    Top Active Members in Group ({extras.topMembers.length})
+                  </h2>
+                  <span className="font-mono text-[11px] text-neutral-500">
+                    Click member for profile
+                  </span>
+                </div>
+                {extras.topMembers.length === 0 ? (
+                  <p className="text-xs text-neutral-500">
+                    No active human members recorded for this group yet.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-neutral-200 text-[11px] text-neutral-500 uppercase">
+                          <th className="py-2 pr-2">#</th>
+                          <th className="px-2 py-2">Member</th>
+                          <th className="px-2 py-2 text-right">Msgs</th>
+                          <th className="px-2 py-2 text-right">Level</th>
+                          <th className="py-2 pl-2 text-right">Points</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-neutral-100 tabular-nums">
+                        {extras.topMembers.map((m) => (
+                          <tr
+                            key={m.telegramUserId}
+                            onClick={() => onSelectUser?.(m.telegramUserId)}
+                            className={onSelectUser ? 'cursor-pointer hover:bg-white/[0.04]' : ''}
+                          >
+                            <td className="py-2 pr-2 font-mono font-bold text-red-600">
+                              #{m.rankInGroup}
+                            </td>
+                            <td className="px-2 py-2">
+                              <p className="font-semibold text-neutral-900">{m.displayName}</p>
+                              <p className="font-mono text-[10px] text-neutral-500">
+                                {m.username ? `@${m.username}` : `ID: ${m.telegramUserId}`}
+                              </p>
+                            </td>
+                            <td className="px-2 py-2 text-right font-mono">
+                              {m.messages.toLocaleString()}
+                            </td>
+                            <td className="px-2 py-2 text-right font-mono">Lv.{m.level}</td>
+                            <td className="py-2 pl-2 text-right font-mono font-semibold text-red-600">
+                              {m.rankingPoints.toLocaleString()}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-neutral-200 bg-white p-5 lg:col-span-5">
+                <h2 className="mb-3 font-display text-base font-bold text-neutral-900">
+                  Available Bot Features
+                </h2>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1">
+                  {extras.enabledFeatures.map((feat) => (
+                    <div
+                      key={feat.key}
+                      className="flex items-center justify-between rounded-lg border border-neutral-200 px-3 py-2 text-xs"
+                    >
+                      <span className="font-medium text-neutral-800">{feat.label}</span>
+                      <span
+                        className={`font-mono text-[11px] font-bold ${
+                          feat.enabled ? 'text-emerald-700' : 'text-neutral-500'
+                        }`}
+                      >
+                        {feat.enabled ? 'Enabled' : 'Inactive'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Achievement Badges */}
           <div className="rounded-xl border border-neutral-200 bg-white p-5">

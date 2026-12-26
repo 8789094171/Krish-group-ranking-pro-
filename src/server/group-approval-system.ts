@@ -26,6 +26,7 @@ import {
 export const APPROVAL_COMMAND_NAMES = new Set<string>([
   'approve',
   'unapprove',
+  'disapprove',
   'approved',
   'unapproveall',
   'approval',
@@ -384,8 +385,29 @@ export async function handleApprovalCommand(params: {
     };
   }
 
-  // /approved — list all currently approved members
+  // /approved — list all currently approved members, or check one user with `/approved @user` / ID / reply
   if (command === 'approved') {
+    if (args.length > 0 || message.reply_to_message?.from) {
+      const target = await resolveApprovalTarget(message, group.id, args);
+      if (target) {
+        const [row] = await db
+          .select()
+          .from(groupApprovals)
+          .where(and(eq(groupApprovals.groupId, group.id), eq(groupApprovals.telegramUserId, target.userId)))
+          .limit(1);
+        const approved = Boolean(row?.isApproved);
+        const label = formatUserLabel({ firstName: target.firstName, username: target.username, userId: target.userId });
+        const res = await sendTelegramMessage({
+          chatId,
+          replyToMessageId: message.message_id,
+          parseMode: 'HTML',
+          text: approved
+            ? `✅ <b>APPROVED</b>\n${label} (<code>${escapeHtml(target.userId)}</code>) is approved and exempt from all automated moderation.`
+            : `⚪ <b>NOT APPROVED</b>\n${label} (<code>${escapeHtml(target.userId)}</code>) is not currently approved.`,
+        });
+        return { handled: true, failed: !res.ok, reason: 'approved_user_status', command, replyMessageId: res.ok ? res.messageId : undefined };
+      }
+    }
     const rows = await db
       .select()
       .from(groupApprovals)
@@ -534,10 +556,10 @@ export async function handleApprovalCommand(params: {
     return { handled: true, failed: !res.ok, reason: 'unapproveall_prompt', command, replyMessageId: res.ok ? res.messageId : undefined };
   }
 
-  // /approve or /unapprove
+  // /approve, /unapprove, or /disapprove
   const target = await resolveApprovalTarget(message, group.id, args);
   if (!target) {
-    const usageCmd = command === 'approve' ? '/approve' : '/unapprove';
+    const usageCmd = command === 'approve' ? '/approve' : command === 'disapprove' ? '/disapprove' : '/unapprove';
     const res = await sendTelegramMessage({
       chatId,
       replyToMessageId: message.message_id,

@@ -91,7 +91,265 @@ const THEME_HEADERS: Record<ReplyThemeKey, { emoji: string; slot: EmojiSlotKey; 
 };
 
 export const DECORATIVE_SEPARATOR = '━━━━━━━━━━━━━━━━━━━━';
-export const KAWAII_FOOTER = '꒰ঌ ♡ KRISH GROUP RANKING PRO ♡ ໒꒱';
+export const KAWAII_FOOTER = '˹ᴋʀɪsʜ ɢʀᴏᴜᴘ ʀᴀɴᴋɪɴɢ ᴘʀᴏ˼';
+
+const SMALL_CAPS_MAP: Record<string, string> = {
+  a: 'ᴀ', b: 'ʙ', c: 'ᴄ', d: 'ᴅ', e: 'ᴇ', f: 'ғ', g: 'ɢ', h: 'ʜ', i: 'ɪ',
+  j: 'ᴊ', k: 'ᴋ', l: 'ʟ', m: 'ᴍ', n: 'ɴ', o: 'ᴏ', p: 'ᴘ', q: 'ǫ', r: 'ʀ',
+  s: 's', t: 'ᴛ', u: 'ᴜ', v: 'ᴠ', w: 'ᴡ', x: 'x', y: 'ʏ', z: 'ᴢ',
+};
+
+const SMALL_CAPS_HEADER = '✦ ᴋʀɪsʜ ɢʀᴏᴜᴘ ʀᴀɴᴋɪɴɢ ᴘʀᴏ ✦';
+
+/**
+ * Converts plain display labels into crisp Telegram Small-Caps Unicode style
+ * while leaving URLs, emails, @mentions, /commands, #hashtags, HTML entities,
+ * bot tokens, numbers, and emojis intact.
+ */
+export function toSmallCaps(input: string): string {
+  const s = String(input ?? '');
+  if (!s) return '';
+  return s
+    .split(/(\s+)/)
+    .map((token) => {
+      if (!token || /^\s+$/.test(token)) return token;
+      // Split token around HTML entities so entities like &amp; are never altered
+      if (token.includes('&')) {
+        return token
+          .split(/(&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);)/gi)
+          .map((part) => {
+            if (!part || /^&(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);$/i.test(part)) return part;
+            return convertSmallCapsToken(part);
+          })
+          .join('');
+      }
+      return convertSmallCapsToken(token);
+    })
+    .join('');
+}
+
+function convertSmallCapsToken(token: string): string {
+  if (!token) return token;
+  const match = token.match(/^([("'“‘\[{<*•✧❖✿❀✦୨୧]+)?(.*?)([)"'”’\]}>.,:;!?*]+)?$/);
+  const lead = match?.[1] ?? '';
+  const core = match?.[2] ?? token;
+  const trail = match?.[3] ?? '';
+  if (
+    !core ||
+    /^\/[a-z0-9_]/i.test(core) ||
+    /^@[a-z0-9_]+$/i.test(core) ||
+    /^#[a-z0-9_]+$/i.test(core) ||
+    /^(?:https?:\/\/|t\.me\/|www\.)/i.test(core) ||
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(core) ||
+    /^\d{6,16}:[A-Za-z0-9_-]{20,80}$/.test(core)
+  ) {
+    return token;
+  }
+  let converted = '';
+  for (const ch of core) {
+    const low = ch.toLowerCase();
+    converted += SMALL_CAPS_MAP[low] ?? ch;
+  }
+  return `${lead}${converted}${trail}`;
+}
+
+/**
+ * Converts visible text inside Telegram HTML to Small-Caps while preserving:
+ * - all HTML tags & attributes (<a>, <tg-emoji>, <blockquote expandable>, etc.)
+ * - all HTML entities (&amp;, &lt;, &gt;, etc.)
+ * - all content inside <code>...</code> and <pre>...</pre> (copyable IDs, commands, passwords, hashes)
+ * - URLs, emails, @mentions, /commands, #hashtags, numbers, and emojis
+ */
+export function toSmallCapsHtml(input: string): string {
+  const s = String(input ?? '');
+  if (!s) return '';
+  if (!s.includes('<')) return toSmallCaps(s);
+
+  const parts = s.split(/(<\/?[a-zA-Z0-9-]+(?:\s[^>]*)?>)/g);
+  let codeDepth = 0;
+  let preDepth = 0;
+
+  return parts
+    .map((part) => {
+      if (!part) return part;
+      const tagMatch = part.match(/^<(\/?)([a-zA-Z0-9-]+)(?:\s[^>]*)?>$/);
+      if (tagMatch) {
+        const isClose = tagMatch[1] === '/';
+        const tagName = tagMatch[2].toLowerCase();
+        if (tagName === 'code') {
+          codeDepth = isClose ? Math.max(0, codeDepth - 1) : codeDepth + 1;
+        } else if (tagName === 'pre') {
+          preDepth = isClose ? Math.max(0, preDepth - 1) : preDepth + 1;
+        }
+        return part;
+      }
+      if (codeDepth > 0 || preDepth > 0) {
+        return part;
+      }
+      return toSmallCaps(part);
+    })
+    .join('');
+}
+
+/**
+ * Applies Small-Caps styling to Telegram button labels inside inline_keyboard
+ * or reply keyboard markups without altering callback_data, URLs, copy_text, or actions.
+ */
+export function applySmallCapsToReplyMarkup(
+  replyMarkup?: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  if (!replyMarkup || typeof replyMarkup !== 'object') return replyMarkup;
+  const out: Record<string, unknown> = { ...replyMarkup };
+
+  if (Array.isArray(replyMarkup.inline_keyboard)) {
+    out.inline_keyboard = replyMarkup.inline_keyboard.map((row) => {
+      if (!Array.isArray(row)) return row;
+      return row.map((btn) => {
+        if (!btn || typeof btn !== 'object') return btn;
+        const b = btn as Record<string, unknown>;
+        if (typeof b.text === 'string') {
+          return { ...b, text: toSmallCaps(b.text) };
+        }
+        return b;
+      });
+    });
+  }
+
+  if (Array.isArray(replyMarkup.keyboard)) {
+    out.keyboard = replyMarkup.keyboard.map((row) => {
+      if (!Array.isArray(row)) return row;
+      return row.map((btn) => {
+        if (typeof btn === 'string') return toSmallCaps(btn);
+        if (!btn || typeof btn !== 'object') return btn;
+        const b = btn as Record<string, unknown>;
+        if (typeof b.text === 'string') {
+          return { ...b, text: toSmallCaps(b.text) };
+        }
+        return b;
+      });
+    });
+  }
+
+  if (typeof replyMarkup.input_field_placeholder === 'string') {
+    out.input_field_placeholder = toSmallCaps(replyMarkup.input_field_placeholder).slice(0, 64);
+  }
+
+  return out;
+}
+
+/**
+ * Applies Small-Caps styling to outgoing Telegram Bot API UI payloads globally
+ * without modifying chat titles/descriptions, callback_data, URLs, or command names.
+ */
+export function applySmallCapsToTelegramPayload(
+  method: string,
+  payload?: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  if (!payload) return payload;
+  const out: Record<string, unknown> = { ...payload };
+  const isHtml =
+    typeof out.parse_mode === 'string' && out.parse_mode.toLowerCase() === 'html';
+
+  if (out.reply_markup && typeof out.reply_markup === 'object') {
+    out.reply_markup = applySmallCapsToReplyMarkup(out.reply_markup as Record<string, unknown>);
+  }
+
+  switch (method) {
+    case 'sendMessage':
+    case 'editMessageText':
+      if (typeof out.text === 'string') {
+        out.text = isHtml ? toSmallCapsHtml(out.text) : toSmallCaps(out.text);
+      }
+      break;
+    case 'editMessageCaption':
+    case 'sendPhoto':
+    case 'sendVideo':
+    case 'sendAudio':
+    case 'sendVoice':
+    case 'sendAnimation':
+    case 'sendDocument':
+      if (typeof out.caption === 'string') {
+        out.caption = isHtml ? toSmallCapsHtml(out.caption) : toSmallCaps(out.caption);
+      }
+      break;
+    case 'answerCallbackQuery':
+      if (typeof out.text === 'string') {
+        const styled = toSmallCaps(out.text);
+        out.text = styled.length > 200 ? `${styled.slice(0, 197)}...` : styled;
+      }
+      break;
+    case 'answerInlineQuery':
+      if (Array.isArray(out.results)) {
+        out.results = out.results.map((item) => {
+          if (!item || typeof item !== 'object') return item;
+          const r = { ...(item as Record<string, unknown>) };
+          if (typeof r.title === 'string') r.title = toSmallCaps(r.title);
+          if (typeof r.description === 'string') r.description = toSmallCaps(r.description);
+          if (r.reply_markup && typeof r.reply_markup === 'object') {
+            r.reply_markup = applySmallCapsToReplyMarkup(r.reply_markup as Record<string, unknown>);
+          }
+          if (r.input_message_content && typeof r.input_message_content === 'object') {
+            const imc = { ...(r.input_message_content as Record<string, unknown>) };
+            const imcHtml =
+              typeof imc.parse_mode === 'string' && imc.parse_mode.toLowerCase() === 'html';
+            if (typeof imc.message_text === 'string') {
+              imc.message_text = imcHtml
+                ? toSmallCapsHtml(imc.message_text)
+                : toSmallCaps(imc.message_text);
+            }
+            r.input_message_content = imc;
+          }
+          return r;
+        });
+      }
+      if (out.button && typeof out.button === 'object') {
+        const btn = { ...(out.button as Record<string, unknown>) };
+        if (typeof btn.text === 'string') btn.text = toSmallCaps(btn.text);
+        out.button = btn;
+      }
+      break;
+    case 'sendPoll':
+      if (typeof out.question === 'string') {
+        out.question = toSmallCaps(out.question).slice(0, 300);
+      }
+      if (Array.isArray(out.options)) {
+        out.options = out.options.map((opt) => {
+          if (typeof opt === 'string') return toSmallCaps(opt).slice(0, 100);
+          if (opt && typeof opt === 'object') {
+            const o = { ...(opt as Record<string, unknown>) };
+            if (typeof o.text === 'string') o.text = toSmallCaps(o.text).slice(0, 100);
+            return o;
+          }
+          return opt;
+        });
+      }
+      if (typeof out.explanation === 'string') {
+        const expHtml =
+          typeof out.explanation_parse_mode === 'string' &&
+          out.explanation_parse_mode.toLowerCase() === 'html';
+        out.explanation = expHtml
+          ? toSmallCapsHtml(out.explanation)
+          : toSmallCaps(out.explanation);
+      }
+      break;
+    case 'setMyCommands':
+      if (Array.isArray(out.commands)) {
+        out.commands = out.commands.map((cmd) => {
+          if (!cmd || typeof cmd !== 'object') return cmd;
+          const c = { ...(cmd as Record<string, unknown>) };
+          if (typeof c.description === 'string') {
+            c.description = toSmallCaps(c.description).slice(0, 256);
+          }
+          return c;
+        });
+      }
+      break;
+    default:
+      break;
+  }
+
+  return out;
+}
 
 export function escapeReplyHtml(input: string): string {
   return String(input)
@@ -143,16 +401,15 @@ export function sanitizeTelegramErrorReason(err: unknown, fallback = 'Unable to 
 }
 
 /**
- * Ensures Telegram HTML messages stay safely under Telegram's 4096-character limit
- * while balancing <blockquote> tags if truncation occurs.
+ * Ensures a single Telegram HTML message (such as editMessageText or caption)
+ * stays safely under Telegram's character limit while balancing HTML tags.
  */
 export function enforceTelegramHtmlLimit(html: string, maxLen = 4000): string {
   if (!html || html.length <= maxLen) return html;
   const closeQuote = '</blockquote>';
-  const suffix = `\n<i>✧ Output trimmed cleanly for Telegram.</i>\n${KAWAII_FOOTER}\n${closeQuote}`;
+  const suffix = `\n❖ <i>${toSmallCaps('Output formatted for single-message view limit.')}</i>\n╰${DECORATIVE_SEPARATOR}╯\n${KAWAII_FOOTER}\n${closeQuote}`;
   const budget = Math.max(400, maxLen - suffix.length);
   let cut = html.slice(0, budget);
-  // Avoid cutting inside an open HTML tag or entity
   const lastOpenBracket = cut.lastIndexOf('<');
   const lastCloseBracket = cut.lastIndexOf('>');
   if (lastOpenBracket > lastCloseBracket) {
@@ -163,19 +420,148 @@ export function enforceTelegramHtmlLimit(html: string, maxLen = 4000): string {
   if (lastAmp > lastSemi && cut.length - lastAmp < 12) {
     cut = cut.slice(0, lastAmp);
   }
-  // Balance basic inline formatting tags inside cut
-  for (const tag of ['b', 'i', 'code', 'u', 's', 'pre'] as const) {
+  for (const tag of ['b', 'i', 'code', 'u', 's', 'pre', 'a'] as const) {
     const opens = (cut.match(new RegExp(`<${tag}(?:\\s[^>]*)?>`, 'gi')) || []).length;
     const closes = (cut.match(new RegExp(`</${tag}>`, 'gi')) || []).length;
     if (opens > closes) {
       cut += `</${tag}>`.repeat(opens - closes);
     }
   }
-  // If we opened a <blockquote> or <blockquote expandable> already, keep outer structure clean
   const openBlockquotes = (cut.match(/<blockquote\b[^>]*>/gi) || []).length;
   const closeBlockquotes = (cut.match(/<\/blockquote>/gi) || []).length;
   const extraCloses = Math.max(0, openBlockquotes - closeBlockquotes - 1);
   return `${cut}${extraCloses > 0 ? closeQuote.repeat(extraCloses) : ''}${suffix}`;
+}
+
+function balanceHtmlFragmentTags(fragment: string): string {
+  let balanced = fragment;
+  for (const tag of ['b', 'i', 'code', 'u', 's', 'pre', 'a'] as const) {
+    const opens = (balanced.match(new RegExp(`<${tag}(?:\\s[^>]*)?>`, 'gi')) || []).length;
+    const closes = (balanced.match(new RegExp(`</${tag}>`, 'gi')) || []).length;
+    if (opens > closes) {
+      balanced += `</${tag}>`.repeat(opens - closes);
+    }
+  }
+  return balanced;
+}
+
+/**
+ * Splits long Telegram HTML messages safely across sequential chunks while preserving
+ * Blockquote Front Style framing and balanced HTML tags (no data truncation).
+ */
+export function splitTelegramHtmlMessage(html: string, maxLen = 3950): string[] {
+  const raw = String(html || '').trim();
+  if (!raw) return [];
+  if (raw.length <= maxLen) return [raw];
+
+  // Unwrap single outer blockquote cleanly if present so each chunk can hold its own valid blockquote frame
+  let inner = raw;
+  const hasOuterQuote = /^<blockquote\b[^>]*>/i.test(inner) && /<\/blockquote>$/i.test(inner);
+  if (hasOuterQuote) {
+    inner = inner
+      .replace(/^<blockquote\b[^>]*>\s*/i, '')
+      .replace(/\s*<\/blockquote>$/i, '')
+      .trim();
+  }
+  inner = inner.replace(/<\/?blockquote\b[^>]*>/gi, '');
+
+  const lines = inner.split('\n');
+  const rawChunks: string[] = [];
+  const safeBudget = Math.max(800, maxLen - 220);
+  let current: string[] = [];
+  let currentLen = 0;
+
+  for (const line of lines) {
+    if (line.length > safeBudget) {
+      if (current.length > 0) {
+        rawChunks.push(current.join('\n'));
+        current = [];
+        currentLen = 0;
+      }
+      // Split an unusually long single line cleanly on spaces without cutting HTML entities/tags
+      let rem = line;
+      while (rem.length > safeBudget) {
+        let splitAt = rem.lastIndexOf(' ', safeBudget);
+        if (splitAt < 200) splitAt = safeBudget;
+        const lastLt = rem.lastIndexOf('<', splitAt);
+        const lastGt = rem.lastIndexOf('>', splitAt);
+        if (lastLt > lastGt) splitAt = Math.max(100, lastLt);
+        rawChunks.push(rem.slice(0, splitAt).trimEnd());
+        rem = rem.slice(splitAt).trimStart();
+      }
+      if (rem) {
+        current = [rem];
+        currentLen = rem.length;
+      }
+      continue;
+    }
+
+    const addedLen = (current.length > 0 ? 1 : 0) + line.length;
+    if (currentLen + addedLen > safeBudget && current.length > 0) {
+      rawChunks.push(current.join('\n'));
+      current = [line];
+      currentLen = line.length;
+    } else {
+      current.push(line);
+      currentLen += addedLen;
+    }
+  }
+  if (current.length > 0) {
+    rawChunks.push(current.join('\n'));
+  }
+
+  if (rawChunks.length <= 1) {
+    return [enforceTelegramHtmlLimit(raw, maxLen)];
+  }
+
+  const total = rawChunks.length;
+  return rawChunks.map((chunk, idx) => {
+    const body = balanceHtmlFragmentTags(chunk.trim());
+    const hasHeader = body.includes('╭━━━〔');
+    const hasFooter = body.includes('╰━━') && body.includes(KAWAII_FOOTER);
+    const out: string[] = ['<blockquote>'];
+    if (!hasHeader) {
+      out.push(`╭━━━〔 ${SMALL_CAPS_HEADER} 〕━━━╮`);
+      out.push(`✦ ${toSmallCaps(`PAGE ${idx + 1} / ${total}`)} ✦`);
+    }
+    out.push(body);
+    if (!hasFooter) {
+      out.push(`╰${DECORATIVE_SEPARATOR}╯`);
+      out.push(KAWAII_FOOTER);
+    }
+    if (hasFooter && total > 1) {
+      out.push(`<i>✦ ${toSmallCaps(`Part ${idx + 1} of ${total}`)}</i>`);
+    }
+    out.push('</blockquote>');
+    return out.join('\n').slice(0, 4090);
+  });
+}
+
+function normalizeBulletLine(line: string): string {
+  const t = line.trimStart();
+  if (!t) return '';
+  if (
+    t.startsWith('╭') ||
+    t.startsWith('╰') ||
+    t.startsWith('✦') ||
+    t.startsWith('❖') ||
+    t.startsWith('<blockquote>') ||
+    t.startsWith('</blockquote>')
+  ) {
+    return line;
+  }
+  if (t.startsWith('│')) {
+    const stripped = t.slice(1).trimStart();
+    if (!stripped) return '';
+    if (/^[✧•◦-]\s+/.test(stripped)) {
+      return `❖ ${stripped.replace(/^[✧•◦-]\s+/, '')}`;
+    }
+    return `❖ ${stripped}`;
+  }
+  if (/^[✧•◦-]\s+/.test(t)) {
+    return `❖ ${t.replace(/^[✧•◦-]\s+/, '')}`;
+  }
+  return `❖ ${t}`;
 }
 
 export function formatKawaiiCard(params: {
@@ -188,64 +574,45 @@ export function formatKawaiiCard(params: {
   expandableTitle?: string;
   footer?: string;
   nextAction?: string;
+  allowMultiMessage?: boolean;
 }): string {
   const meta = THEME_HEADERS[params.theme || 'start'] || THEME_HEADERS.start;
-  const headerText = escapeReplyHtml(params.headerLabel || `୨୧ ${meta.label} ୨୧`);
-  const bodyLines = params.lines.filter((l): l is string => typeof l === 'string' && l.length > 0);
+  const headerText = escapeReplyHtml(toSmallCaps(params.headerLabel || '✦ KRISH GROUP RANKING PRO ✦'));
+  const titleText = escapeReplyHtml(toSmallCaps(params.title || meta.label));
+  const titleBadge = params.statusBadge ? ` [<code>${escapeReplyHtml(params.statusBadge)}</code>]` : '';
+  const bodyLines = params.lines.filter((l): l is string => typeof l === 'string' && l.trim().length > 0);
   const extraLines = (params.expandableDetails || []).filter(
-    (l): l is string => typeof l === 'string' && l.length > 0
+    (l): l is string => typeof l === 'string' && l.trim().length > 0
   );
 
-  const formattedBody = bodyLines.map((l) => {
-    const t = l.trimStart();
-    if (
-      t.startsWith('│') ||
-      t.startsWith('╭') ||
-      t.startsWith('╰') ||
-      t.startsWith('•') ||
-      t.startsWith('✧') ||
-      t.startsWith('♡') ||
-      t.startsWith('❖') ||
-      t.startsWith('💬') ||
-      t.startsWith('📊') ||
-      t.startsWith('🏆') ||
-      t.startsWith('<b>')
-    ) {
-      return `│ ${t.startsWith('│') ? t.slice(1).trimStart() : l}`;
-    }
-    return `│ ✧ ${l}`;
-  });
+  const formattedBody = bodyLines.map((l) => normalizeBulletLine(l));
 
   const sections: string[] = [
     '<blockquote>',
     `╭━━━〔 ${headerText} 〕━━━╮`,
-    '',
-    `♡ <b>${escapeReplyHtml(params.title)}</b>${params.statusBadge ? `  [<code>${escapeReplyHtml(params.statusBadge)}</code>]` : ''}`,
-    '',
-    '╭─〔 ✧ DETAILS ✧ 〕',
+    `✦ <b>${titleText}</b>${titleBadge} ✦`,
     ...formattedBody,
-    '╰──────────────',
   ];
 
   if (params.nextAction) {
-    sections.push(`✧ <i>${escapeReplyHtml(params.nextAction)}</i>`);
+    sections.push(`❖ <i>${escapeReplyHtml(toSmallCaps(params.nextAction))}</i>`);
   }
   if (params.footer) {
-    sections.push(`♡ <i>${escapeReplyHtml(params.footer)}</i>`);
+    sections.push(`❖ <i>${escapeReplyHtml(toSmallCaps(params.footer))}</i>`);
   }
-  sections.push('', `╰${DECORATIVE_SEPARATOR}╯`, KAWAII_FOOTER, '</blockquote>');
+  sections.push(`╰${DECORATIVE_SEPARATOR}╯`, KAWAII_FOOTER, '</blockquote>');
 
   if (extraLines.length > 0) {
     sections.push(
       '<blockquote expandable>',
-      `╭─〔 ୨୧ ${escapeReplyHtml(params.expandableTitle || 'MORE DETAILS')} ୨୧ 〕`,
-      ...extraLines.map((l) => (l.trimStart().startsWith('│') ? l : `│ ✧ ${l}`)),
-      '╰──────────────',
+      `✦ <b>${escapeReplyHtml(toSmallCaps(params.expandableTitle || 'MORE DETAILS'))}</b> ✦`,
+      ...extraLines.map((l) => normalizeBulletLine(l)),
       '</blockquote>'
     );
   }
 
-  return enforceTelegramHtmlLimit(sections.join('\n'));
+  const joined = toSmallCapsHtml(sections.join('\n'));
+  return params.allowMultiMessage ? joined : enforceTelegramHtmlLimit(joined);
 }
 
 export function formatKawaiiSuccessCard(params: {
@@ -254,19 +621,19 @@ export function formatKawaiiSuccessCard(params: {
   details: Array<string | null | undefined | false>;
   nextAction?: string;
 }): string {
-  const detailLines = params.details.filter((l): l is string => typeof l === 'string' && l.length > 0);
+  const detailLines = params.details.filter((l): l is string => typeof l === 'string' && l.trim().length > 0);
   const out = [
     '<blockquote>',
-    '╭━━〔 💗 SUCCESS 💗 〕━━╮',
-    params.title ? `│ ✧ <b>${escapeReplyHtml(params.title)}</b>` : '',
-    ...detailLines.map((d) => `│ ✧ ${d}`),
-    `│ ♡ Action: <b>${escapeReplyHtml(params.action.toUpperCase())}</b>`,
-    '╰━━━━━━━━━━━━━━╯',
-    params.nextAction ? `♡ <i>Next: ${escapeReplyHtml(params.nextAction)}</i>` : '',
+    `╭━━━〔 ${SMALL_CAPS_HEADER} 〕━━━╮`,
+    `✦ <b>${escapeReplyHtml(toSmallCaps(params.title || 'ACTION COMPLETED'))}</b> ✦`,
+    ...detailLines.map((d) => normalizeBulletLine(d)),
+    `❖ ${toSmallCaps('Action')}: <b>${escapeReplyHtml(toSmallCaps(params.action))}</b>`,
+    params.nextAction ? `❖ <i>${toSmallCaps('Next')}: ${escapeReplyHtml(toSmallCaps(params.nextAction))}</i>` : '',
+    `╰${DECORATIVE_SEPARATOR}╯`,
     KAWAII_FOOTER,
     '</blockquote>',
   ].filter(Boolean);
-  return enforceTelegramHtmlLimit(out.join('\n'));
+  return enforceTelegramHtmlLimit(toSmallCapsHtml(out.join('\n')));
 }
 
 export function formatKawaiiErrorCard(params: {
@@ -282,17 +649,17 @@ export function formatKawaiiErrorCard(params: {
   const safePerm = escapeReplyHtml(params.permission || 'Standard Member');
   const out = [
     '<blockquote>',
-    '╭━━〔 ⚠️ ERROR ⚠️ 〕━━╮',
-    params.commandName ? `│ ✧ Command: <code>/${escapeReplyHtml(params.commandName)}</code>` : '',
-    `│ ♡ Reason: ${safeReason}`,
-    '│',
-    `│ ✧ Solution: ${safeSolution}`,
-    `│ ✧ Required permission: <b>${safePerm}</b>`,
-    '╰━━━━━━━━━━━━━━━━━━╯',
+    `╭━━━〔 ${SMALL_CAPS_HEADER} 〕━━━╮`,
+    `✦ <b>${toSmallCaps('ACTION NOTICE')}</b> ✦`,
+    params.commandName ? `❖ ${toSmallCaps('Command')}: <code>/${escapeReplyHtml(params.commandName)}</code>` : '',
+    `❖ ${toSmallCaps('Reason')}: ${safeReason}`,
+    `❖ ${toSmallCaps('Solution')}: ${safeSolution}`,
+    `❖ ${toSmallCaps('Required permission')}: <b>${safePerm}</b>`,
+    `╰${DECORATIVE_SEPARATOR}╯`,
     KAWAII_FOOTER,
     '</blockquote>',
   ].filter(Boolean);
-  return enforceTelegramHtmlLimit(out.join('\n'));
+  return enforceTelegramHtmlLimit(toSmallCapsHtml(out.join('\n')));
 }
 
 export function formatKawaiiDeniedCard(params: {
@@ -307,16 +674,17 @@ export function formatKawaiiDeniedCard(params: {
   );
   const out = [
     '<blockquote>',
-    '╭━━〔 🔒 ACCESS DENIED 🔒 〕━━╮',
-    params.commandName ? `│ ✧ Command: <code>/${escapeReplyHtml(params.commandName)}</code>` : '',
-    `│ ♡ Reason: ${safeReason}`,
-    `│ ✧ Required permission: <b>${escapeReplyHtml(params.permission)}</b>`,
-    `│ ✧ How to fix: ${safeSolution}`,
-    '╰━━━━━━━━━━━━━━━━━━╯',
+    `╭━━━〔 ${SMALL_CAPS_HEADER} 〕━━━╮`,
+    `✦ <b>${toSmallCaps('ACCESS RESTRICTED')}</b> ✦`,
+    params.commandName ? `❖ ${toSmallCaps('Command')}: <code>/${escapeReplyHtml(params.commandName)}</code>` : '',
+    `❖ ${toSmallCaps('Reason')}: ${safeReason}`,
+    `❖ ${toSmallCaps('Required permission')}: <b>${escapeReplyHtml(params.permission)}</b>`,
+    `❖ ${toSmallCaps('How to fix')}: ${safeSolution}`,
+    `╰${DECORATIVE_SEPARATOR}╯`,
     KAWAII_FOOTER,
     '</blockquote>',
   ].filter(Boolean);
-  return enforceTelegramHtmlLimit(out.join('\n'));
+  return enforceTelegramHtmlLimit(toSmallCapsHtml(out.join('\n')));
 }
 
 export function formatKawaiiProcessingCard(params: {
@@ -326,15 +694,16 @@ export function formatKawaiiProcessingCard(params: {
 }): string {
   const out = [
     '<blockquote>',
-    '╭━━〔 ✨ PROCESSING ✨ 〕━━╮',
-    params.commandName ? `│ ✧ Command: <code>/${escapeReplyHtml(params.commandName)}</code>` : '',
-    `│ ♡ Task: <b>${escapeReplyHtml(params.task)}</b>`,
-    params.details ? `│ ✧ ${escapeReplyHtml(params.details)}` : '',
-    '╰━━━━━━━━━━━━━━━━━━╯',
+    `╭━━━〔 ${SMALL_CAPS_HEADER} 〕━━━╮`,
+    `✦ <b>${toSmallCaps('PROCESSING REQUEST')}</b> ✦`,
+    params.commandName ? `❖ ${toSmallCaps('Command')}: <code>/${escapeReplyHtml(params.commandName)}</code>` : '',
+    `❖ ${toSmallCaps('Task')}: <b>${escapeReplyHtml(params.task)}</b>`,
+    params.details ? `❖ ${escapeReplyHtml(params.details)}` : '',
+    `╰${DECORATIVE_SEPARATOR}╯`,
     KAWAII_FOOTER,
     '</blockquote>',
   ].filter(Boolean);
-  return enforceTelegramHtmlLimit(out.join('\n'));
+  return enforceTelegramHtmlLimit(toSmallCapsHtml(out.join('\n')));
 }
 
 export function formatKawaiiProfilePanel(params: {
@@ -352,33 +721,27 @@ export function formatKawaiiProfilePanel(params: {
   expandableLines?: Array<string | null | undefined | false>;
   footerNote?: string;
 }): string {
-  const extras = (params.extraLines || []).filter((l): l is string => typeof l === 'string' && l.length > 0);
+  const extras = (params.extraLines || []).filter((l): l is string => typeof l === 'string' && l.trim().length > 0);
   const expand = (params.expandableLines || []).filter(
-    (l): l is string => typeof l === 'string' && l.length > 0
+    (l): l is string => typeof l === 'string' && l.trim().length > 0
   );
   const lines = [
     '<blockquote>',
-    '╭━━━〔 ୨୧ KRISH GROUP ୨୧ 〕━━━╮',
-    '',
-    `♡ <b>${escapeReplyHtml(params.heading || 'WELCOME TO YOUR GROUP PANEL')}</b> ♡`,
-    '',
-    '╭─〔 YOUR PROFILE 〕',
-    `│ ✧ Name: <b>${escapeReplyHtml(params.name)}</b>`,
-    params.username ? `│ ✧ Username: @${escapeReplyHtml(params.username.replace(/^@/, ''))}` : '',
-    `│ ✧ User ID: <code>${escapeReplyHtml(params.userId)}</code>`,
-    `│ ✧ Rank: <b>${escapeReplyHtml(params.rank)}</b>`,
-    `│ ✧ Level: <b>${escapeReplyHtml(String(params.level))}</b>`,
-    `│ ✧ XP: <code>${escapeReplyHtml(String(params.xp))}</code>`,
+    `╭━━━〔 ${SMALL_CAPS_HEADER} 〕━━━╮`,
+    `✦ <b>${escapeReplyHtml(params.heading || 'MEMBER PROFILE')}</b> ✦`,
+    `❖ Name: <b>${escapeReplyHtml(params.name)}</b>`,
+    params.username ? `❖ Username: @${escapeReplyHtml(params.username.replace(/^@/, ''))}` : '',
+    `❖ User ID: <code>${escapeReplyHtml(params.userId)}</code>`,
+    `❖ Rank: <b>${escapeReplyHtml(params.rank)}</b>`,
+    `❖ Level: <b>${escapeReplyHtml(String(params.level))}</b>`,
+    `❖ XP: <code>${escapeReplyHtml(String(params.xp))}</code>`,
     params.messageCount !== undefined
-      ? `│ ✧ Messages: <b>${escapeReplyHtml(String(params.messageCount))}</b>`
+      ? `❖ Messages: <b>${escapeReplyHtml(String(params.messageCount))}</b>`
       : '',
-    params.joinedDate ? `│ ✧ Joined: <code>${escapeReplyHtml(params.joinedDate)}</code>` : '',
-    params.bio ? `│ ✧ Bio: <i>${escapeReplyHtml(params.bio)}</i>` : '',
-    ...extras.map((e) => (e.trimStart().startsWith('│') ? e : `│ ✧ ${e}`)),
-    '╰──────────────',
-    '',
-    `♡ ${escapeReplyHtml(params.footerNote || 'Your group journey starts here!')}`,
-    '',
+    params.joinedDate ? `❖ Joined: <code>${escapeReplyHtml(params.joinedDate)}</code>` : '',
+    params.bio ? `❖ Bio: <i>${escapeReplyHtml(params.bio)}</i>` : '',
+    ...extras.map((e) => normalizeBulletLine(e)),
+    params.footerNote ? `❖ <i>${escapeReplyHtml(params.footerNote)}</i>` : '',
     `╰${DECORATIVE_SEPARATOR}╯`,
     KAWAII_FOOTER,
     '</blockquote>',
@@ -387,13 +750,12 @@ export function formatKawaiiProfilePanel(params: {
   if (expand.length > 0) {
     lines.push(
       '<blockquote expandable>',
-      '╭─〔 ✧ ACTIVITY & RANKING HISTORY ✧ 〕',
-      ...expand.map((e) => (e.trimStart().startsWith('│') ? e : `│ ✧ ${e}`)),
-      '╰──────────────',
+      '✦ <b>ACTIVITY &amp; RANKING HISTORY</b> ✦',
+      ...expand.map((e) => normalizeBulletLine(e)),
       '</blockquote>'
     );
   }
-  return enforceTelegramHtmlLimit(lines.join('\n'));
+  return enforceTelegramHtmlLimit(toSmallCapsHtml(lines.join('\n')));
 }
 
 export function premiumMessageFormatter(params: {
@@ -406,32 +768,31 @@ export function premiumMessageFormatter(params: {
 }): string {
   const cleanTitle = escapeReplyHtml(params.title || 'KRISH GROUP RANKING PRO');
   const cleanCmd = params.commandName
-    ? `│ ✧ Command: <code>/${escapeReplyHtml(params.commandName)}</code>`
+    ? `❖ Command: <code>/${escapeReplyHtml(params.commandName)}</code>`
     : '';
   const cleanCat = params.category
-    ? `│ ✧ Category: <b>${escapeReplyHtml(params.category.toUpperCase())}</b>`
+    ? `❖ Category: <b>${escapeReplyHtml(params.category.toUpperCase())}</b>`
     : '';
   const cleanUser = params.userName
-    ? `✧ Requested by: <b>${escapeReplyHtml(params.userName)}</b>`
-    : '✧ Requested by: <b>Member</b>';
+    ? `❖ Requested by: <b>${escapeReplyHtml(params.userName)}</b>`
+    : '';
   const cleanStatus = escapeReplyHtml(params.status || 'SUCCESS');
 
   const lines = [
     '<blockquote>',
-    `╭━━━〔 ୨୧ ${cleanTitle} ୨୧ 〕━━━╮`,
+    `╭━━━〔 ${SMALL_CAPS_HEADER} 〕━━━╮`,
+    `✦ <b>${cleanTitle}</b> ✦`,
     cleanCmd,
     cleanCat,
-    '╭─〔 ♡ RESULT ♡ 〕',
     params.resultContent,
-    '╰──────────────',
-    `✧ Status: <b>${cleanStatus}</b>`,
+    `❖ Status: <b>${cleanStatus}</b>`,
     cleanUser,
     `╰${DECORATIVE_SEPARATOR}╯`,
     KAWAII_FOOTER,
     '</blockquote>',
   ].filter(Boolean);
 
-  return enforceTelegramHtmlLimit(lines.join('\n'));
+  return enforceTelegramHtmlLimit(toSmallCapsHtml(lines.join('\n')));
 }
 
 export function formatBotCard(params: {
@@ -440,6 +801,7 @@ export function formatBotCard(params: {
   statusBadge?: string;
   lines: Array<string | null | undefined | false>;
   footer?: string;
+  allowMultiMessage?: boolean;
 }): string {
   return formatKawaiiCard({
     theme: params.theme,
@@ -447,6 +809,7 @@ export function formatBotCard(params: {
     statusBadge: params.statusBadge,
     lines: params.lines,
     footer: params.footer,
+    allowMultiMessage: params.allowMultiMessage,
   });
 }
 
@@ -461,35 +824,35 @@ export function formatUniversalBlockquoteReply(params: {
   const meta = THEME_HEADERS[params.theme || 'start'] || THEME_HEADERS.start;
   const lines = [
     '<blockquote>',
-    `╭━━━〔 ୨୧ ${escapeReplyHtml(meta.label)} ୨୧ 〕━━━╮`,
-    `│ ✧ Command: <code>/${escapeReplyHtml(params.commandName)}</code>`,
-    `│ ✧ User: <b>${escapeReplyHtml(params.userName)}</b>`,
-    params.groupName ? `│ ✧ Group: <b>${escapeReplyHtml(params.groupName)}</b>` : '',
-    '╭─〔 ♡ RESULT ♡ 〕',
+    `╭━━━〔 ${SMALL_CAPS_HEADER} 〕━━━╮`,
+    `✦ <b>${escapeReplyHtml(meta.label)}</b> ✦`,
+    `❖ Command: <code>/${escapeReplyHtml(params.commandName)}</code>`,
+    `❖ User: <b>${escapeReplyHtml(params.userName)}</b>`,
+    params.groupName ? `❖ Group: <b>${escapeReplyHtml(params.groupName)}</b>` : '',
     params.resultContent,
-    '╰──────────────',
-    `♡ Status: <b>${escapeReplyHtml(params.status || 'SUCCESS')}</b>`,
+    `❖ Status: <b>${escapeReplyHtml(params.status || 'SUCCESS')}</b>`,
     `╰${DECORATIVE_SEPARATOR}╯`,
     KAWAII_FOOTER,
     '</blockquote>',
   ].filter(Boolean);
 
-  return enforceTelegramHtmlLimit(lines.join('\n'));
+  return enforceTelegramHtmlLimit(toSmallCapsHtml(lines.join('\n')));
 }
 
 /**
- * Ensures any legacy HTML Telegram message that lacks the Cute Kawaii box frame
- * is wrapped seamlessly without mutating or stripping its inner HTML markup.
+ * Ensures any legacy HTML Telegram message wraps seamlessly in the KRISH GROUP
+ * Small-Caps Blockquote Front Style without mutating or stripping its inner HTML markup.
+ * Note: Does NOT truncate long messages so sendTelegramMessage can split cleanly.
  */
 export function wrapLegacyReplyInKawaiiFrame(htmlText: string): string {
   const raw = String(htmlText || '').trim();
   if (!raw) return raw;
-  // Already framed by Kawaii / bot-reply-formatter
+  // Already framed by KRISH / Kawaii box structure
   if (raw.includes('╭━━') || raw.includes('╭─〔')) {
     if (!raw.startsWith('<blockquote>')) {
-      return enforceTelegramHtmlLimit(`<blockquote>\n${raw}\n</blockquote>`);
+      return toSmallCapsHtml(`<blockquote>\n${raw}\n</blockquote>`);
     }
-    return enforceTelegramHtmlLimit(raw);
+    return toSmallCapsHtml(raw);
   }
 
   // Strip outer redundant single <blockquote>...</blockquote> so we don't nest blockquotes invalidly
@@ -497,7 +860,6 @@ export function wrapLegacyReplyInKawaiiFrame(htmlText: string): string {
   if (inner.startsWith('<blockquote>') && inner.endsWith('</blockquote>')) {
     inner = inner.slice('<blockquote>'.length, inner.length - '</blockquote>'.length).trim();
   }
-  // Also guard against nested <blockquote> inside legacy string
   inner = inner.replace(/<\/?blockquote\b[^>]*>/gi, '');
 
   const isDeniedLike =
@@ -515,33 +877,41 @@ export function wrapLegacyReplyInKawaiiFrame(htmlText: string): string {
         inner
       ));
 
-  const badge = isDeniedLike
-    ? '╭━━〔 🔒 ACCESS DENIED 🔒 〕━━╮'
+  const featureTitle = isDeniedLike
+    ? toSmallCaps('ACCESS RESTRICTED')
     : isErrorLike
-      ? '╭━━〔 ⚠️ ERROR ⚠️ 〕━━╮'
+      ? toSmallCaps('COMMAND NOTICE')
       : isSuccessLike
-        ? '╭━━〔 💗 SUCCESS 💗 〕━━╮'
-        : '╭━━━〔 ୨୧ KRISH GROUP ୨୧ 〕━━━╮';
+        ? toSmallCaps('ACTION COMPLETED')
+        : toSmallCaps('KRISH GROUP RANKING PRO');
 
-  const closing =
-    isDeniedLike || isErrorLike
-      ? '╰━━━━━━━━━━━━━━━━━━╯'
-      : isSuccessLike
-        ? '╰━━━━━━━━━━━━━━╯'
-        : `╰${DECORATIVE_SEPARATOR}╯`;
+  // Normalize leading bullets conservatively without breaking <pre> blocks
+  let insidePre = false;
+  const normalizedLines = inner.split('\n').map((line) => {
+    if (/<pre\b/i.test(line)) insidePre = true;
+    if (insidePre) {
+      if (/<\/pre>/i.test(line)) insidePre = false;
+      return line;
+    }
+    const t = line.trim();
+    if (!t) return '';
+    if (/^[•✧◦-]\s+/.test(t)) {
+      return `❖ ${t.replace(/^[•✧◦-]\s+/, '')}`;
+    }
+    return line;
+  });
 
-  const framed = [
-    '<blockquote>',
-    badge,
-    '',
-    inner,
-    '',
-    closing,
-    KAWAII_FOOTER,
-    '</blockquote>',
-  ].join('\n');
-
-  return enforceTelegramHtmlLimit(framed);
+  return toSmallCapsHtml(
+    [
+      '<blockquote>',
+      `╭━━━〔 ${SMALL_CAPS_HEADER} 〕━━━╮`,
+      `✦ <b>${featureTitle}</b> ✦`,
+      ...normalizedLines,
+      `╰${DECORATIVE_SEPARATOR}╯`,
+      KAWAII_FOOTER,
+      '</blockquote>',
+    ].join('\n')
+  );
 }
 
 export function formatDurationCompact(seconds: number): string {
@@ -573,10 +943,10 @@ export const ANIME_DIVIDER_CLOSE = '╰━━━━━━━━━━━━━�
  * 1. AnimeHeader — Luxury Kawaii Anime section header bar
  */
 export function AnimeHeader(title: string, subtitle?: string): string {
-  const safeTitle = escapeReplyHtml(title.trim() || 'KRISH GROUP RANKING PRO');
+  const safeTitle = escapeReplyHtml(toSmallCaps(title.trim() || 'KRISH GROUP RANKING PRO'));
   const lines = [
     `╭━━━〔 ୨୧ <b>${safeTitle}</b> ୨୧ 〕━━━╮`,
-    subtitle ? `✿ <i>${escapeReplyHtml(subtitle)}</i> ✿` : '',
+    subtitle ? `✿ <i>${escapeReplyHtml(toSmallCaps(subtitle))}</i> ✿` : '',
   ].filter(Boolean);
   return lines.join('\n');
 }
@@ -586,7 +956,7 @@ export function AnimeHeader(title: string, subtitle?: string): string {
  */
 export function AnimeFooter(note?: string): string {
   const lines = [
-    note ? `♡ <i>${escapeReplyHtml(note)}</i>` : '',
+    note ? `♡ <i>${escapeReplyHtml(toSmallCaps(note))}</i>` : '',
     `╰${DECORATIVE_SEPARATOR}╯`,
     KAWAII_FOOTER,
   ].filter(Boolean);
@@ -598,7 +968,7 @@ export function AnimeFooter(note?: string): string {
  */
 export function AnimeDivider(label?: string): string {
   if (!label) return ANIME_DIVIDER_LIGHT;
-  return `╭─〔 ✧ <b>${escapeReplyHtml(label)}</b> ✧ 〕`;
+  return `╭─〔 ✧ <b>${escapeReplyHtml(toSmallCaps(label))}</b> ✧ 〕`;
 }
 
 /**
@@ -746,16 +1116,16 @@ export function AnimeWarningMessage(params: {
 }): string {
   const lines = [
     '<blockquote>',
-    '╭━━〔 🌸 NOTICE 🌸 〕━━╮',
-    params.commandName ? `│ ✧ Command: <code>/${escapeReplyHtml(params.commandName)}</code>` : '',
-    `│ ♡ <b>${escapeReplyHtml(params.title)}</b>`,
-    `│ ✧ ${escapeReplyHtml(sanitizeTelegramErrorReason(params.message))}`,
-    params.hint ? `│ ✿ Tip: <i>${escapeReplyHtml(params.hint)}</i>` : '',
-    '╰━━━━━━━━━━━━━━━━━━╯',
+    `╭━━━〔 ${SMALL_CAPS_HEADER} 〕━━━╮`,
+    `✦ <b>${escapeReplyHtml(params.title || 'NOTICE')}</b> ✦`,
+    params.commandName ? `❖ Command: <code>/${escapeReplyHtml(params.commandName)}</code>` : '',
+    `❖ ${escapeReplyHtml(sanitizeTelegramErrorReason(params.message))}`,
+    params.hint ? `❖ Tip: <i>${escapeReplyHtml(params.hint)}</i>` : '',
+    `╰${DECORATIVE_SEPARATOR}╯`,
     KAWAII_FOOTER,
     '</blockquote>',
   ].filter(Boolean);
-  return enforceTelegramHtmlLimit(lines.join('\n'));
+  return enforceTelegramHtmlLimit(toSmallCapsHtml(lines.join('\n')));
 }
 
 /**
@@ -796,8 +1166,11 @@ export function AnimeHelpMenu(params: {
 export function AnimeInlineKeyboard(
   rows: Array<Array<AnimeInlineButton>>,
   nav?: {
+    first?: { text?: string; callbackData: string };
     prev?: { text?: string; callbackData: string };
+    pageInfo?: { text: string; callbackData: string };
     next?: { text?: string; callbackData: string };
+    last?: { text?: string; callbackData: string };
     backCallback?: string;
     homeCallback?: string;
     refreshCallback?: string;
@@ -806,13 +1179,22 @@ export function AnimeInlineKeyboard(
 ): { inline_keyboard: Array<Array<AnimeInlineButton>> } {
   const keyboard: Array<Array<AnimeInlineButton>> = rows.filter((r) => Array.isArray(r) && r.length > 0);
 
-  if (nav?.prev || nav?.next) {
+  if (nav?.first || nav?.prev || nav?.pageInfo || nav?.next || nav?.last) {
     const pager: AnimeInlineButton[] = [];
+    if (nav.first) {
+      pager.push({ text: nav.first.text || '⏮', callback_data: nav.first.callbackData });
+    }
     if (nav.prev) {
-      pager.push({ text: nav.prev.text || '♡ Previous', callback_data: nav.prev.callbackData });
+      pager.push({ text: nav.prev.text || '♡ Prev', callback_data: nav.prev.callbackData });
+    }
+    if (nav.pageInfo) {
+      pager.push({ text: nav.pageInfo.text, callback_data: nav.pageInfo.callbackData });
     }
     if (nav.next) {
-      pager.push({ text: nav.next.text || '✧ Next', callback_data: nav.next.callbackData });
+      pager.push({ text: nav.next.text || 'Next ✧', callback_data: nav.next.callbackData });
+    }
+    if (nav.last) {
+      pager.push({ text: nav.last.text || '⏭', callback_data: nav.last.callbackData });
     }
     keyboard.push(pager);
   }
@@ -834,6 +1216,8 @@ export function AnimeInlineKeyboard(
     keyboard.push(footerRow);
   }
 
-  return { inline_keyboard: keyboard };
+  return applySmallCapsToReplyMarkup({ inline_keyboard: keyboard }) as {
+    inline_keyboard: Array<Array<AnimeInlineButton>>;
+  };
 }
 

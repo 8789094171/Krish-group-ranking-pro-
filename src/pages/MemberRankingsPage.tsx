@@ -1,115 +1,69 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Activity,
-  Award,
+  ArrowRight,
   Calendar,
-  Clock,
-  ExternalLink,
-  Filter,
+  ChevronLeft,
+  ChevronRight,
   Flame,
-  MessageSquare,
   Search,
-  Shield,
   Trophy,
-  User as UserIcon,
   Users,
-  X,
-  Zap,
 } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import type { LiveUsersResponse } from '../types/api';
 
-interface MemberItem {
-  id: number;
-  groupId: number;
-  groupTitle: string | null;
-  telegramUserId: string;
-  username: string | null;
-  firstName: string;
-  lastName: string | null;
-  isAdmin: boolean;
-  status: string;
-  totalMessages: number;
-  periodMessages: number;
-  periodXp: number;
-  totalXp: number;
-  level: number;
-  rank: number;
-  lastSeenAt: string | null;
+interface MemberRankingsPageProps {
+  initialSearch?: string;
+  onSelectUser: (telegramUserId: string) => void;
 }
 
-interface MemberProfilePayload {
-  member: MemberItem & {
-    todayMessages: number;
-    weeklyMessages: number;
-    monthlyMessages: number;
-    todayXp: number;
-  };
-  groups: Array<{
-    groupId: number;
-    groupTitle: string | null;
-    status: string;
-    messageCount: number;
-  }>;
-}
-
-export const MemberRankingsPage: React.FC = () => {
-  const [period, setPeriod] = useState<'today' | 'weekly' | 'monthly' | 'all_time'>('all_time');
+export const MemberRankingsPage: React.FC<MemberRankingsPageProps> = ({
+  initialSearch = '',
+  onSelectUser,
+}) => {
+  const [period, setPeriod] = useState<'all_time' | 'today' | 'weekly'>('all_time');
   const [groupId, setGroupId] = useState<string>('');
-  const [search, setSearch] = useState<string>('');
-  const [sort, setSort] = useState<'messages' | 'xp' | 'name'>('messages');
+  const [search, setSearch] = useState<string>(initialSearch);
+  const [sort, setSort] = useState<'score' | 'messages' | 'xp' | 'level'>('score');
+  const [page, setPage] = useState<number>(1);
 
-  const [members, setMembers] = useState<MemberItem[]>([]);
+  const [data, setData] = useState<LiveUsersResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Selected Member Profile Modal
-  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-  const [selectedGroupId, setSelectedGroupId] = useState<number | null>(null);
-  const [profileData, setProfileData] = useState<MemberProfilePayload | null>(null);
-  const [profileLoading, setProfileLoading] = useState(false);
+  useEffect(() => {
+    setSearch(initialSearch);
+    setPage(1);
+  }, [initialSearch]);
 
-  const loadMembers = useCallback(async () => {
+  const loadUsers = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams({
         period,
         sort,
+        page: String(page),
+        pageSize: '18',
       });
       if (groupId) params.set('groupId', groupId);
       if (search.trim()) params.set('search', search.trim());
 
-      const res = await apiRequest<{ members: MemberItem[] }>(`/api/members/rankings?${params.toString()}`);
-      setMembers(res.members || []);
+      const res = await apiRequest<LiveUsersResponse>(`/api/live/users?${params.toString()}`);
+      setData(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load member rankings.');
+      setError(err instanceof Error ? err.message : 'Unable to load user leaderboard.');
     } finally {
       setLoading(false);
     }
-  }, [period, groupId, search, sort]);
+  }, [period, groupId, search, sort, page]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      loadMembers();
-    }, 200);
+      loadUsers();
+    }, 150);
     return () => clearTimeout(timer);
-  }, [loadMembers]);
-
-  const openProfile = async (telegramUserId: string, gId: number) => {
-    setSelectedUserId(telegramUserId);
-    setSelectedGroupId(gId);
-    setProfileLoading(true);
-    try {
-      const res = await apiRequest<MemberProfilePayload>(
-        `/api/members/profile?telegramUserId=${encodeURIComponent(telegramUserId)}&groupId=${gId}`
-      );
-      setProfileData(res);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load member profile.');
-    } finally {
-      setProfileLoading(false);
-    }
-  };
+  }, [loadUsers]);
 
   const getInitials = (name: string) => {
     const parts = name.trim().split(/\s+/);
@@ -122,321 +76,220 @@ export const MemberRankingsPage: React.FC = () => {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-bold tracking-wider text-cyan-400 uppercase">
-            Verified Member Activity &amp; Live Ranking
+          <p className="font-mono text-xs font-bold tracking-wider text-sky-300 uppercase">
+            ୨୧ KRISH GROUP ୨୧ · Global Member Standings
           </p>
           <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
-            Member Ranking &amp; Engagement Center
+            Telegram User Leaderboard
           </h1>
-          <p className="text-xs text-slate-400">
-            Real-time Telegram member message tracking, XP, levels, and period rankings.
+          <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
+            {data
+              ? `${data.totalCount.toLocaleString()} ranked Telegram members · Privacy-safe public stats`
+              : 'Loading live user rankings…'}
           </p>
         </div>
-
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 font-mono text-xs font-semibold text-emerald-400">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            Live Sync Active
-          </span>
-        </div>
       </div>
 
-      {/* Period Tabs */}
-      <div className="flex flex-wrap gap-2 rounded-2xl border border-white/10 bg-white/[0.03] p-1.5 backdrop-blur-md">
-        {[
-          { key: 'today', label: "Today's Ranking", icon: Flame },
-          { key: 'weekly', label: 'Weekly Ranking', icon: Calendar },
-          { key: 'monthly', label: 'Monthly Ranking', icon: Award },
-          { key: 'all_time', label: 'All-Time Ranking', icon: Trophy },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const active = period === tab.key;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setPeriod(tab.key as any)}
-              className={`flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-all ${
-                active
-                  ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-lg shadow-red-600/30'
-                  : 'text-slate-400 hover:bg-white/5 hover:text-white'
-              }`}
-            >
-              <Icon className={`h-4 w-4 ${active ? 'text-white' : 'text-slate-400'}`} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Filters Bar */}
-      <div className="grid grid-cols-1 gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 backdrop-blur-md md:grid-cols-3">
-        <div className="relative md:col-span-1">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search member name or @username…"
-            className="w-full rounded-xl border border-white/10 bg-black/40 py-2.5 pr-4 pl-10 text-xs text-white placeholder:text-slate-500 focus:border-red-500 focus:outline-none"
-          />
-        </div>
-
-        <select
-          value={groupId}
-          onChange={(e) => setGroupId(e.target.value)}
-          className="rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-xs font-medium text-slate-200 focus:border-red-500 focus:outline-none"
-        >
-          <option value="">All Verified Groups</option>
-          {Array.from(new Set(members.map((m) => m.groupId))).map((gId) => {
-            const found = members.find((m) => m.groupId === gId);
-            return (
-              <option key={gId} value={gId}>
-                {found?.groupTitle || `Group #${gId}`}
-              </option>
-            );
-          })}
-        </select>
-
-        <select
-          value={sort}
-          onChange={(e) => setSort(e.target.value as any)}
-          className="rounded-xl border border-white/10 bg-black/40 px-3.5 py-2.5 text-xs font-medium text-slate-200 focus:border-red-500 focus:outline-none"
-        >
-          <option value="messages">Sort by Message Count</option>
-          <option value="xp">Sort by Total XP</option>
-          <option value="name">Sort by Member Name</option>
-        </select>
-      </div>
-
-      {/* Members Grid / List */}
-      {loading ? (
-        <div className="flex h-64 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.02]">
-          <div className="flex items-center gap-3 text-slate-400">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-red-500 border-t-transparent" />
-            <span className="text-xs font-semibold">Loading verified member rankings…</span>
+      {/* Period & Filter Controls */}
+      <div className="glass-panel space-y-3 rounded-2xl p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1 rounded-xl border border-sky-400/20 bg-[#081024] p-1">
+            {[
+              { key: 'all_time', label: 'All-Time Standings', icon: Trophy },
+              { key: 'weekly', label: 'Active Last 7 Days', icon: Calendar },
+              { key: 'today', label: 'Active Today', icon: Flame },
+            ].map((tab) => {
+              const Icon = tab.icon;
+              const active = period === tab.key;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    setPeriod(tab.key as 'all_time' | 'today' | 'weekly');
+                    setPage(1);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    active ? 'bg-sky-500/25 text-amber-300' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {tab.label}
+                </button>
+              );
+            })}
           </div>
         </div>
-      ) : error ? (
-        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-6 text-center text-xs text-rose-300">
-          {error}
-        </div>
-      ) : members.length === 0 ? (
-        <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-12 text-center">
-          <Users className="mx-auto h-10 w-10 text-slate-500" />
-          <p className="mt-3 text-sm font-semibold text-white">No active members found</p>
-          <p className="mt-1 text-xs text-slate-400">
-            Active Telegram member messages and activity will appear here automatically as members chat.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {members.map((m) => {
-            const isTop3 = m.rank <= 3;
-            return (
-              <button
-                key={`${m.groupId}-${m.telegramUserId}`}
-                type="button"
-                onClick={() => openProfile(m.telegramUserId, m.groupId)}
-                className={`group relative flex flex-col justify-between rounded-2xl border p-5 text-left transition-all hover:scale-[1.01] ${
-                  isTop3
-                    ? 'border-red-500/40 bg-gradient-to-br from-red-950/20 via-black/40 to-neutral-900/40 shadow-xl shadow-red-500/10'
-                    : 'border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]'
-                }`}
-              >
-                <div>
-                  {/* Top Row: Rank & Badges */}
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1 font-mono text-xs font-bold ${
-                        m.rank === 1
-                          ? 'bg-amber-400 text-black shadow-md shadow-amber-400/30'
-                          : m.rank === 2
-                            ? 'bg-slate-300 text-black shadow-md shadow-slate-300/30'
-                            : m.rank === 3
-                              ? 'bg-amber-700 text-white shadow-md shadow-amber-700/30'
-                              : 'bg-white/10 text-slate-300'
-                      }`}
-                    >
-                      <Trophy className="h-3.5 w-3.5" />
-                      #{m.rank}
-                    </span>
-                    <span className="font-mono text-xs font-semibold text-cyan-400">
-                      Level {m.level}
-                    </span>
-                  </div>
 
-                  {/* Member Identity */}
-                  <div className="mt-4 flex items-center gap-3.5">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-red-600 to-rose-700 text-sm font-bold text-white shadow-md shadow-red-600/30">
-                      {getInitials(m.firstName)}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <p className="truncate text-sm font-bold text-white group-hover:text-red-400">
-                          {m.firstName} {m.lastName || ''}
-                        </p>
-                        {m.isAdmin && (
-                          <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-bold text-rose-300 uppercase">
-                            Admin
-                          </span>
-                        )}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search member name, @username, or Telegram ID…"
+              className="glass-input w-full rounded-xl py-2.5 pr-4 pl-10 text-xs"
+            />
+          </div>
+
+          <select
+            value={groupId}
+            onChange={(e) => {
+              setGroupId(e.target.value);
+              setPage(1);
+            }}
+            className="glass-input rounded-xl px-3.5 py-2.5 text-xs font-medium"
+          >
+            <option value="">All Tracked Groups</option>
+            {(data?.availableGroups || []).map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.title}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={sort}
+            onChange={(e) => {
+              setSort(e.target.value as 'score' | 'messages' | 'xp' | 'level');
+              setPage(1);
+            }}
+            className="glass-input rounded-xl px-3.5 py-2.5 text-xs font-medium"
+          >
+            <option value="score">Sort: Actual Ranking Score</option>
+            <option value="messages">Sort: Total Messages</option>
+            <option value="xp">Sort: Total XP</option>
+            <option value="level">Sort: Level</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Results Table */}
+      <div className="glass-panel overflow-hidden rounded-2xl">
+        {loading && !data ? (
+          <div className="p-10 text-center text-xs text-slate-400">
+            Loading user leaderboard…
+          </div>
+        ) : error ? (
+          <div className="p-8 text-center text-xs text-rose-300">{error}</div>
+        ) : !data || data.entries.length === 0 ? (
+          <div className="p-12 text-center">
+            <Users className="mx-auto h-10 w-10 text-slate-500" />
+            <p className="mt-3 text-sm font-semibold text-white">No Telegram users match these filters</p>
+            <p className="mt-1 text-xs text-slate-400">
+              Try clearing your search or selecting All Tracked Groups.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-sky-400/20 bg-[#081024] text-[11px] font-semibold text-slate-400 uppercase">
+                  <th className="px-4 py-3">Rank</th>
+                  <th className="px-4 py-3">Member</th>
+                  <th className="px-4 py-3 text-right">Messages</th>
+                  <th className="px-4 py-3 text-right">XP &amp; Level</th>
+                  <th className="px-4 py-3 text-right">Ranking Score</th>
+                  <th className="px-4 py-3 text-right">Profile</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06] tabular-nums">
+                {data.entries.map((u) => (
+                  <tr
+                    key={u.telegramUserId}
+                    onClick={() => onSelectUser(u.telegramUserId)}
+                    className="cursor-pointer transition-colors hover:bg-sky-500/[0.06]"
+                  >
+                    <td className="px-4 py-3.5 font-mono font-bold">
+                      <span className={u.rank <= 3 ? 'text-amber-300' : 'text-slate-200'}>
+                        #{u.rank}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-3">
+                        <div
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-bold ${
+                            u.rank === 1
+                              ? 'bg-amber-400 text-slate-950'
+                              : u.rank <= 3
+                                ? 'bg-sky-500/25 text-sky-200 border border-sky-400/35'
+                                : 'bg-[#0c1632] text-slate-200 border border-white/10'
+                          }`}
+                        >
+                          {getInitials(u.displayName)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-white hover:text-sky-300">
+                            {u.displayName}
+                          </p>
+                          <p className="truncate font-mono text-[11px] text-slate-400">
+                            {u.username ? `@${u.username}` : `ID: ${u.telegramUserId}`}
+                            {u.primaryGroupTitle ? ` · ${u.primaryGroupTitle}` : ''}
+                          </p>
+                        </div>
                       </div>
-                      <p className="truncate text-xs text-slate-400">
-                        {m.username ? `@${m.username}` : `ID: ${m.telegramUserId}`}
-                      </p>
-                    </div>
-                  </div>
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono text-slate-200">
+                      {u.messages.toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono text-sky-300">
+                      Lv.{u.level} · {u.xp.toLocaleString()} XP
+                    </td>
+                    <td className="px-4 py-3.5 text-right font-mono font-bold text-amber-300">
+                      {u.rankingScore.toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3.5 text-right">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectUser(u.telegramUserId);
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-sky-400/25 bg-sky-500/10 px-2.5 py-1 text-[11px] font-semibold text-sky-300 hover:bg-sky-500/20"
+                      >
+                        User Details <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-                  {/* Group Tag */}
-                  <p className="mt-3 truncate text-[11px] font-medium text-slate-400">
-                    Group: <span className="text-slate-200">{m.groupTitle || `Group #${m.groupId}`}</span>
-                  </p>
-                </div>
-
-                {/* Stats Breakdown */}
-                <div className="mt-5 grid grid-cols-2 gap-2 border-t border-white/10 pt-4">
-                  <div className="rounded-xl bg-black/30 p-2.5">
-                    <p className="text-[10px] font-semibold text-slate-400 uppercase">
-                      {period.replace('_', ' ')} Messages
-                    </p>
-                    <p className="mt-0.5 font-mono text-sm font-bold text-white tabular-nums">
-                      {m.periodMessages.toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="rounded-xl bg-black/30 p-2.5">
-                    <p className="text-[10px] font-semibold text-slate-400 uppercase">XP Earned</p>
-                    <p className="mt-0.5 font-mono text-sm font-bold text-cyan-400 tabular-nums">
-                      +{m.periodXp.toLocaleString()} XP
-                    </p>
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Member Activity Profile Modal */}
-      {selectedUserId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            className="fixed inset-0 bg-black/85 backdrop-blur-md"
-            onClick={() => setSelectedUserId(null)}
-          />
-          <div className="relative z-10 w-full max-w-xl rounded-3xl border border-white/20 bg-neutral-950 p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-white/10 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-600 text-white font-bold">
-                  {profileData?.member ? getInitials(profileData.member.firstName) : 'MA'}
-                </div>
-                <div>
-                  <h2 className="font-display text-base font-bold text-white">
-                    Member Activity Profile
-                  </h2>
-                  <p className="text-xs text-slate-400">Verified Telegram engagement telemetry</p>
-                </div>
-              </div>
+        {/* Pagination */}
+        {data && data.totalPages > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-[#081024] px-4 py-3 text-xs">
+            <p className="font-mono text-slate-400 tabular-nums">
+              Page {data.page} of {data.totalPages} ({data.totalCount.toLocaleString()} users)
+            </p>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setSelectedUserId(null)}
-                className="rounded-xl border border-white/10 bg-white/5 p-2 text-slate-400 hover:bg-white/10 hover:text-white"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="glass-btn-secondary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold disabled:opacity-40"
               >
-                <X className="h-4 w-4" />
+                <ChevronLeft className="h-3.5 w-3.5" />
+                Prev
+              </button>
+              <button
+                type="button"
+                disabled={page >= data.totalPages || loading}
+                onClick={() => setPage((p) => Math.min(data.totalPages, p + 1))}
+                className="glass-btn-secondary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 font-semibold disabled:opacity-40"
+              >
+                Next
+                <ChevronRight className="h-3.5 w-3.5" />
               </button>
             </div>
-
-            {profileLoading ? (
-              <div className="flex h-64 items-center justify-center">
-                <div className="flex items-center gap-3 text-slate-400">
-                  <div className="h-5 w-5 animate-spin rounded-full border-2 border-red-500 border-t-transparent" />
-                  <span className="text-xs font-semibold">Loading member telemetry…</span>
-                </div>
-              </div>
-            ) : profileData?.member ? (
-              <div className="mt-5 space-y-5">
-                {/* Identity Summary Card */}
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-lg font-bold text-white">
-                        {profileData.member.firstName} {profileData.member.lastName || ''}
-                      </p>
-                      <p className="text-xs text-cyan-400">
-                        {profileData.member.username ? `@${profileData.member.username}` : `Telegram ID: ${profileData.member.telegramUserId}`}
-                      </p>
-                    </div>
-                    <span className="rounded-xl bg-red-600/20 border border-red-500/30 px-3 py-1 font-mono text-xs font-bold text-red-400">
-                      Level {profileData.member.level}
-                    </span>
-                  </div>
-                </div>
-
-                {/* 4 Period Metrics Grid */}
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-xl border border-white/10 bg-black/40 p-3">
-                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Today Messages</p>
-                    <p className="mt-1 font-mono text-lg font-bold text-white tabular-nums">
-                      {profileData.member.todayMessages.toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-white/10 bg-black/40 p-3">
-                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Weekly Messages</p>
-                    <p className="mt-1 font-mono text-lg font-bold text-white tabular-nums">
-                      {profileData.member.weeklyMessages.toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-white/10 bg-black/40 p-3">
-                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Monthly Messages</p>
-                    <p className="mt-1 font-mono text-lg font-bold text-white tabular-nums">
-                      {profileData.member.monthlyMessages.toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-white/10 bg-black/40 p-3">
-                    <p className="text-[10px] font-semibold text-slate-400 uppercase">Total Messages</p>
-                    <p className="mt-1 font-mono text-lg font-bold text-emerald-400 tabular-nums">
-                      {profileData.member.totalMessages.toLocaleString()}
-                    </p>
-                  </div>
-                </div>
-
-                {/* XP & Last Active */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl border border-white/10 bg-black/40 p-3.5">
-                    <p className="text-xs text-slate-400">Total XP Earned</p>
-                    <p className="mt-1 font-mono text-xl font-bold text-cyan-400 tabular-nums">
-                      +{profileData.member.totalXp.toLocaleString()} XP
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-white/10 bg-black/40 p-3.5">
-                    <p className="text-xs text-slate-400">Last Active Time</p>
-                    <p className="mt-1 font-mono text-xs font-semibold text-slate-200">
-                      {profileData.member.lastSeenAt ? new Date(profileData.member.lastSeenAt).toLocaleString() : 'Recently'}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Groups Roster */}
-                <div>
-                  <p className="mb-2 text-xs font-semibold text-slate-400 uppercase">
-                    Verified Group Memberships ({profileData.groups.length})
-                  </p>
-                  <div className="space-y-2">
-                    {profileData.groups.map((g) => (
-                      <div key={g.groupId} className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.02] px-3.5 py-2.5">
-                        <span className="text-xs font-medium text-white">{g.groupTitle || `Group #${g.groupId}`}</span>
-                        <span className="font-mono text-xs font-semibold text-cyan-400">{g.messageCount} messages</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <p className="py-8 text-center text-xs text-slate-400">Profile data unavailable.</p>
-            )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };

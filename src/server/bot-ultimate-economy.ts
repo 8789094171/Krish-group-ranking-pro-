@@ -2011,11 +2011,12 @@ export async function handleUltimateEconomyCallback(
     return { handled: false, reason: 'not_ue_us_callback' };
   }
 
-  const chatId = callback.message?.chat.id;
-  const messageId = callback.message?.message_id;
-  if (!chatId || !messageId) {
-    await answerTelegramCallbackQuery(callback.id, 'Message context expired.', true);
-    return { handled: true, reason: 'ue_missing_context' };
+  const chatId = callback.message?.chat.id ?? callback.from?.id;
+  const messageId = callback.message?.message_id ?? 0;
+  const inlineMessageId = callback.inline_message_id;
+  if (chatId === undefined && !inlineMessageId) {
+    await answerTelegramCallbackQuery(callback.id, 'Could not locate chat context.', false);
+    return { handled: true, reason: 'ue_missing_chat' };
   }
 
   const from = callback.from;

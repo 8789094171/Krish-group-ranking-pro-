@@ -271,6 +271,12 @@ export async function buildAiInfoSnapshot(params: {
       .from(aiUsageLogs);
 
     if (agg) {
+      const coerceDate = (raw: unknown): Date | null => {
+        if (!raw) return null;
+        if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw;
+        const parsed = new Date(String(raw));
+        return Number.isNaN(parsed.getTime()) ? null : parsed;
+      };
       totalsRow = {
         total: toInt(agg.total),
         success: toInt(agg.success),
@@ -284,8 +290,8 @@ export async function buildAiInfoSnapshot(params: {
         candidatesTokensSum: agg.candidatesTokensSum !== null ? Number(agg.candidatesTokensSum) : null,
         totalTokensSum: agg.totalTokensSum !== null ? Number(agg.totalTokensSum) : null,
         recordsWithTokens: toInt(agg.recordsWithTokens),
-        lastSuccessAt: agg.lastSuccessAt ?? null,
-        lastFailureAt: agg.lastFailureAt ?? null,
+        lastSuccessAt: coerceDate(agg.lastSuccessAt),
+        lastFailureAt: coerceDate(agg.lastFailureAt),
       };
     }
 
@@ -1917,29 +1923,37 @@ function buildTopContributorsCard(params: {
       })
     : ['<i>No member contributions recorded for this group yet.</i>'];
 
-  const buttons: Array<{ text: string; callback_data: string }> = [];
-  if (params.page > 1) {
-    buttons.push({
-      text: '⬅️ Prev',
-      callback_data: `advinfo:top:${params.groupId}:${params.page - 1}`,
-    });
-  }
-  if (params.page < params.totalPages) {
-    buttons.push({
-      text: 'Next ➡️',
-      callback_data: `advinfo:top:${params.groupId}:${params.page + 1}`,
-    });
-  }
+  const safePage = Math.max(1, Math.min(params.totalPages, Math.floor(params.page) || 1));
+  const prevPage = safePage > 1 ? safePage - 1 : params.totalPages;
+  const nextPage = safePage < params.totalPages ? safePage + 1 : 1;
+  const pagerRow: Array<{ text: string; callback_data: string }> =
+    params.totalPages > 1
+      ? [
+          { text: '⏮ 1', callback_data: `advinfo:top:${params.groupId}:1` },
+          { text: `⬅️ ${prevPage}`, callback_data: `advinfo:top:${params.groupId}:${prevPage}` },
+          { text: `📄 ${safePage}/${params.totalPages}`, callback_data: `advinfo:noop:${safePage}:${params.totalPages}` },
+          { text: `${nextPage} ➡️`, callback_data: `advinfo:top:${params.groupId}:${nextPage}` },
+          { text: `${params.totalPages} ⏭`, callback_data: `advinfo:top:${params.groupId}:${params.totalPages}` },
+        ]
+      : [{ text: `📄 1/1`, callback_data: `advinfo:noop:1:1` }];
 
   return {
     text: formatBotCard({
       theme: 'ranking',
       title: `Top Contributors — ${params.groupTitle}`,
-      statusBadge: `Page ${params.page}/${params.totalPages}`,
+      statusBadge: `Page ${safePage}/${params.totalPages}`,
       lines,
       footer: 'Tracked strictly from verified group activity',
     }),
-    replyMarkup: buttons.length ? { inline_keyboard: [buttons] } : undefined,
+    replyMarkup: {
+      inline_keyboard: [
+        pagerRow,
+        [
+          { text: '🏠 Main Menu', callback_data: 'home:main' },
+          { text: '✕ Close', callback_data: 'kui:close' },
+        ],
+      ],
+    },
   };
 }
 
@@ -2374,12 +2388,20 @@ export async function handleAdvancedInfoCallback(
   }
   const parts = data.split(':');
   const action = parts[1];
-  const chatId = callback.message?.chat.id;
-  const messageId = callback.message?.message_id;
+  const chatId = callback.message?.chat.id ?? callback.from?.id;
+  const messageId = callback.message?.message_id ?? 0;
+  const inlineMessageId = callback.inline_message_id;
 
-  if (!chatId || !messageId) {
-    await answerTelegramCallbackQuery(callback.id, 'Message context expired.', true);
+  if (chatId === undefined && !inlineMessageId) {
+    await answerTelegramCallbackQuery(callback.id, 'Could not locate chat context.', false);
     return { handled: true, reason: 'advinfo_invalid_callback' };
+  }
+
+  if (action === 'noop') {
+    const cur = parts[2] || '1';
+    const tot = parts[3] || '1';
+    await answerTelegramCallbackQuery(callback.id, `Page ${cur}/${tot}`);
+    return { handled: true, reason: 'advinfo_noop' };
   }
 
   if (action === 'top') {
@@ -2400,13 +2422,22 @@ export async function handleAdvancedInfoCallback(
       page: safePage,
       totalPages,
     });
-    await editTelegramMessageText({
+    const edited = await editTelegramMessageText({
       chatId,
       messageId,
+      inlineMessageId,
       parseMode: 'HTML',
       text: card.text,
       replyMarkup: card.replyMarkup,
     });
+    if (!edited && chatId !== undefined) {
+      await sendTelegramMessage({
+        chatId,
+        parseMode: 'HTML',
+        text: card.text,
+        replyMarkup: card.replyMarkup,
+      });
+    }
     await answerTelegramCallbackQuery(callback.id, `Page ${safePage}/${totalPages}`);
     return { handled: true, reason: 'advinfo_top_paginated' };
   }

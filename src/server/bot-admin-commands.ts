@@ -97,7 +97,6 @@ export const CORE_ADMIN_COMMAND_NAMES = new Set<string>([
   'adminlist',
   'restart',
   'broadcastowner',
-  'ownerinfo',
   'setwelcome',
   'setgoodbye',
   'setpoints',
