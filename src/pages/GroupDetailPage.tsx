@@ -4,16 +4,25 @@ import {
   AlertTriangle,
   ArrowLeft,
   Award,
+  Check,
   CheckCircle2,
+  Copy,
   Crown,
+  Download,
   Flag,
   HeartPulse,
+  PinOff,
+  Radio,
   RefreshCw,
   Save,
   Settings2,
+  ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
+  Target,
   Trophy,
   Unlink,
+  Waves,
   XCircle,
 } from 'lucide-react';
 import {
@@ -81,6 +90,11 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
   >('spam');
   const [reportDetails, setReportDetails] = useState('');
   const [submittingReport, setSubmittingReport] = useState(false);
+  const [dailyGoalInput, setDailyGoalInput] = useState(250);
+  const [weeklyGoalInput, setWeeklyGoalInput] = useState(1500);
+  const [savingGoals, setSavingGoals] = useState(false);
+  const [quickBusyKey, setQuickBusyKey] = useState<string | null>(null);
+  const [copiedQuickCmd, setCopiedQuickCmd] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -109,6 +123,10 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
       setModerationLogEnabled(mgmtRes.settings.moderationLogEnabled);
       setCountryCode(mgmtRes.countryCode || '');
       setCategory(mgmtRes.category || 'General');
+      if (extrasRes?.studio) {
+        setDailyGoalInput(extrasRes.studio.dailyGoal.target);
+        setWeeklyGoalInput(extrasRes.studio.weeklyGoal.target);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load group details.');
     } finally {
@@ -211,6 +229,78 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
     }
   };
 
+  const handleSaveGoals = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setSavingGoals(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const token = await getIdToken();
+      await apiRequest(`/api/live/groups/${groupId}/goals`, {
+        method: 'PUT',
+        token,
+        body: { dailyTarget: Number(dailyGoalInput), weeklyTarget: Number(weeklyGoalInput) },
+      });
+      setNotice('Group Studio daily and weekly message goals saved.');
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save Group Studio goals.');
+    } finally {
+      setSavingGoals(false);
+    }
+  };
+
+  const handleQuickToggle = async (
+    field: 'antiSpamEnabled' | 'antiFloodEnabled' | 'welcomeEnabled' | 'moderationLogEnabled',
+    label: string
+  ) => {
+    if (!user || !mgmt?.canManage) return;
+    const nextValue =
+      field === 'antiSpamEnabled'
+        ? !antiSpamEnabled
+        : field === 'antiFloodEnabled'
+          ? !antiFloodEnabled
+          : field === 'welcomeEnabled'
+            ? !welcomeEnabled
+            : !moderationLogEnabled;
+
+    setQuickBusyKey(field);
+    setError(null);
+    setNotice(null);
+    try {
+      const token = await getIdToken();
+      await apiRequest(`/api/groups/${groupId}/settings`, {
+        method: 'PATCH',
+        token,
+        body: { [field]: nextValue },
+      });
+      if (field === 'antiSpamEnabled') setAntiSpamEnabled(nextValue);
+      if (field === 'antiFloodEnabled') setAntiFloodEnabled(nextValue);
+      if (field === 'welcomeEnabled') setWelcomeEnabled(nextValue);
+      if (field === 'moderationLogEnabled') setModerationLogEnabled(nextValue);
+      setNotice(`${label} turned ${nextValue ? 'ON' : 'OFF'} for this group.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Unable to update ${label}.`);
+    } finally {
+      setQuickBusyKey(null);
+    }
+  };
+
+  const handleCopyGroupCmd = async (cmd: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(cmd);
+      }
+    } catch {
+      // Ignore clipboard permission failure
+    }
+    setCopiedQuickCmd(cmd);
+    window.setTimeout(() => {
+      setCopiedQuickCmd((curr) => (curr === cmd ? null : curr));
+    }, 1500);
+  };
+
   if (loading && !detail) {
     return <div className="h-64 animate-pulse rounded-xl border border-neutral-200 bg-white" />;
   }
@@ -247,40 +337,51 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Groups
         </button>
-        {user && (
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleSync}
-              disabled={syncing}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={`/api/live/wrapped-2026/card.png?mode=group&groupId=${groupId}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-              Verify Connection
-            </button>
-            {mgmt.canManage && g.isActive && onOpenAllFree && (
-              <button
-                type="button"
-                onClick={() => onOpenAllFree(g.id)}
-                className="glass-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0"
-              >
-                <Crown className="h-3.5 w-3.5" />
-                ALL FREE Manager
-              </button>
-            )}
-            {mgmt.canManage && g.isActive && (
-              <button
-                type="button"
-                onClick={handleDisconnect}
-                disabled={disconnecting}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
-              >
-                <Unlink className="h-3.5 w-3.5" />
-                Disconnect
-              </button>
+              <Download className="h-3.5 w-3.5 text-red-600" />
+              Wrapped 2026 PNG
+            </a>
+            {user && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleSync}
+                  disabled={syncing}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-50 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+                  Verify Connection
+                </button>
+                {mgmt.canManage && g.isActive && onOpenAllFree && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenAllFree(g.id)}
+                    className="glass-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold whitespace-nowrap shrink-0"
+                  >
+                    <Crown className="h-3.5 w-3.5" />
+                    ALL FREE Manager
+                  </button>
+                )}
+                {mgmt.canManage && g.isActive && (
+                  <button
+                    type="button"
+                    onClick={handleDisconnect}
+                    disabled={disconnecting}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                  >
+                    <Unlink className="h-3.5 w-3.5" />
+                    Disconnect
+                  </button>
+                )}
+              </>
             )}
           </div>
-        )}
       </div>
 
       {/* Group Identity Card */}
@@ -356,6 +457,87 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Live Group Quick Moderation & Ranking Actions */}
+      {mgmt.canManage && g.isActive && (
+        <section className="rounded-xl border border-neutral-200 bg-white p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-neutral-900">
+              <SlidersHorizontal className="h-3.5 w-3.5 text-red-600" />
+              Live Group Quick Actions
+            </span>
+            <span className="font-mono text-[10px] font-semibold text-neutral-500 uppercase">
+              Instant DB Toggle &amp; Telegram Commands
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={quickBusyKey !== null}
+              onClick={() => void handleQuickToggle('antiSpamEnabled', 'Anti-Spam Filter')}
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                antiSpamEnabled
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                  : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100'
+              }`}
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              Anti-Spam: {antiSpamEnabled ? 'ON' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              disabled={quickBusyKey !== null}
+              onClick={() => void handleQuickToggle('antiFloodEnabled', 'Anti-Flood Guard')}
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                antiFloodEnabled
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                  : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100'
+              }`}
+            >
+              <Waves className="h-3.5 w-3.5" />
+              Anti-Flood: {antiFloodEnabled ? 'ON' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              disabled={quickBusyKey !== null}
+              onClick={() => void handleQuickToggle('welcomeEnabled', 'Welcome Greeting')}
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50 ${
+                welcomeEnabled
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                  : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:bg-neutral-100'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Welcome: {welcomeEnabled ? 'ON' : 'OFF'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('management')}
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-1.5 text-xs font-semibold text-neutral-800 hover:bg-neutral-100"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              Full Settings
+            </button>
+            {(['/ranksetup', '/nsfw on', '/unpinall', '/leaderboard'] as const).map((cmd) => (
+              <button
+                key={cmd}
+                type="button"
+                onClick={() => void handleCopyGroupCmd(cmd)}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 font-mono text-[11px] font-semibold text-neutral-800 hover:bg-neutral-50"
+              >
+                {cmd === '/unpinall' ? (
+                  <PinOff className="h-3 w-3 text-red-600" />
+                ) : copiedQuickCmd === cmd ? (
+                  <Check className="h-3 w-3 text-emerald-600" />
+                ) : (
+                  <Copy className="h-3 w-3 text-neutral-500" />
+                )}
+                <span>{copiedQuickCmd === cmd ? `${cmd} Copied` : cmd}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {error && (
         <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
@@ -436,13 +618,159 @@ export const GroupDetailPage: React.FC<GroupDetailPageProps> = ({
             </div>
           </div>
 
-          {/* Available Bot Features & Top Group Members */}
+          {/* Group Studio: Goals, Leader Comparison & Channel Ecosystem */}
+          {extras?.studio && (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+              {/* Studio Goals */}
+              <div className="rounded-xl border border-neutral-200 bg-white p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-neutral-900">
+                    <Target className="h-4 w-4 text-red-600" />
+                    Group Studio Goals
+                  </span>
+                  <span className="font-mono text-[10px] text-neutral-500 uppercase">Milestones</span>
+                </div>
+                <div className="space-y-2.5 text-xs tabular-nums">
+                  <div>
+                    <div className="flex justify-between font-medium text-neutral-700">
+                      <span>Daily Goal</span>
+                      <span>
+                        {extras.studio.dailyGoal.current.toLocaleString()} /{' '}
+                        {extras.studio.dailyGoal.target.toLocaleString()} ({extras.studio.dailyGoal.progressPct}%)
+                      </span>
+                    </div>
+                    <div className="mt-1 h-2 w-full rounded-full bg-neutral-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-red-600"
+                        style={{ width: `${Math.min(100, extras.studio.dailyGoal.progressPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between font-medium text-neutral-700">
+                      <span>Weekly Goal</span>
+                      <span>
+                        {extras.studio.weeklyGoal.current.toLocaleString()} /{' '}
+                        {extras.studio.weeklyGoal.target.toLocaleString()} ({extras.studio.weeklyGoal.progressPct}%)
+                      </span>
+                    </div>
+                    <div className="mt-1 h-2 w-full rounded-full bg-neutral-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-amber-500"
+                        style={{ width: `${Math.min(100, extras.studio.weeklyGoal.progressPct)}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+                {mgmt.canManage && (
+                  <form onSubmit={handleSaveGoals} className="grid grid-cols-3 gap-2 border-t border-neutral-100 pt-3">
+                    <input
+                      type="number"
+                      min={10}
+                      max={500000}
+                      value={dailyGoalInput}
+                      onChange={(e) => setDailyGoalInput(Number(e.target.value))}
+                      title="Daily target"
+                      className="rounded-lg border border-neutral-300 px-2 py-1 font-mono text-xs"
+                    />
+                    <input
+                      type="number"
+                      min={50}
+                      max={2000000}
+                      value={weeklyGoalInput}
+                      onChange={(e) => setWeeklyGoalInput(Number(e.target.value))}
+                      title="Weekly target"
+                      className="rounded-lg border border-neutral-300 px-2 py-1 font-mono text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={savingGoals}
+                      className="rounded-lg bg-red-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                    >
+                      {savingGoals ? 'Saving…' : 'Set Goals'}
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Group vs Global #1 Leader Comparison */}
+              <div className="rounded-xl border border-neutral-200 bg-white p-5 space-y-2.5 tabular-nums">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-neutral-900">
+                    <Trophy className="h-4 w-4 text-amber-500" />
+                    Benchmark vs Global #1
+                  </span>
+                  <span className="font-mono text-[10px] text-neutral-500 uppercase">Comparison</span>
+                </div>
+                {extras.studio.comparisonVsLeader ? (
+                  <div className="space-y-1.5 text-xs text-neutral-700">
+                    <p className="font-semibold text-neutral-900 truncate">
+                      #1 · {extras.studio.comparisonVsLeader.leaderTitle}
+                    </p>
+                    <p className="font-mono text-[11px] text-neutral-500">
+                      Leader Score: {extras.studio.comparisonVsLeader.leaderScore.toFixed(1)} ·{' '}
+                      {extras.studio.comparisonVsLeader.leaderMembers.toLocaleString()} members
+                    </p>
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div className="rounded-lg bg-neutral-50 p-2 border border-neutral-100">
+                        <p className="text-[10px] text-neutral-500">Score Gap</p>
+                        <p className="font-mono font-bold text-red-600">
+                          {extras.studio.comparisonVsLeader.scoreGap.toLocaleString()} pts
+                        </p>
+                      </div>
+                      <div className="rounded-lg bg-neutral-50 p-2 border border-neutral-100">
+                        <p className="text-[10px] text-neutral-500">Member Gap</p>
+                        <p className="font-mono font-bold text-neutral-900">
+                          {extras.studio.comparisonVsLeader.memberGap.toLocaleString()}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-neutral-500">You are benchmarking at the top of the global standings.</p>
+                )}
+              </div>
+
+              {/* Connected Channel Ecosystem */}
+              <div className="rounded-xl border border-neutral-200 bg-white p-5 space-y-2.5 tabular-nums">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-neutral-900">
+                    <Radio className="h-4 w-4 text-emerald-600" />
+                    Channel Ecosystem Stats
+                  </span>
+                  <span className="font-mono text-[10px] text-neutral-500 uppercase">Network</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                  <div className="rounded-lg bg-neutral-50 p-2.5 border border-neutral-100">
+                    <p className="text-[10px] text-neutral-500">Active</p>
+                    <p className="font-display text-lg font-bold text-emerald-700">
+                      {extras.studio.channelEcosystem.activeChannels}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-neutral-50 p-2.5 border border-neutral-100">
+                    <p className="text-[10px] text-neutral-500">Total</p>
+                    <p className="font-display text-lg font-bold text-neutral-900">
+                      {extras.studio.channelEcosystem.totalChannels}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-neutral-50 p-2.5 border border-neutral-100">
+                    <p className="text-[10px] text-neutral-500">Reach</p>
+                    <p className="font-display text-lg font-bold text-red-600">
+                      {extras.studio.channelEcosystem.totalSubscribers.toLocaleString()}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Available Bot Features & Top 25 Group Members */}
           {extras && (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               <div className="rounded-xl border border-neutral-200 bg-white p-5 lg:col-span-7">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <h2 className="font-display text-base font-bold text-neutral-900">
-                    Top Active Members in Group ({extras.topMembers.length})
+                    Top 25 Members in Group ({extras.topMembers.length})
                   </h2>
                   <span className="font-mono text-[11px] text-neutral-500">
                     Click member for profile

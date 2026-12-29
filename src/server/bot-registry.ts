@@ -1562,12 +1562,12 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   },
   {
     command: 'adminlist',
-    category: 'admin',
-    description: '[Admin] List all authorized platform administrators',
-    access: 'admin',
+    category: 'group',
+    description: '[Group Admin] List group admins (or platform admins for owner)',
+    access: 'group_admin',
     showInUserMenu: false,
     showInGroupMenu: false,
-    showInGroupAdminMenu: false,
+    showInGroupAdminMenu: true,
     showInAdminMenu: true,
   },
   {
@@ -1604,24 +1604,24 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   },
   {
     command: 'setwelcome',
-    category: 'admin',
-    description: '[Admin] Set & enable welcome message for a group',
+    category: 'group',
+    description: '[Group Admin] Set & enable welcome message for this group',
     usage: '/setwelcome [group_id] <message>',
-    access: 'admin',
+    access: 'group_admin',
     showInUserMenu: false,
     showInGroupMenu: false,
-    showInGroupAdminMenu: false,
+    showInGroupAdminMenu: true,
     showInAdminMenu: true,
   },
   {
     command: 'setgoodbye',
-    category: 'admin',
-    description: '[Admin] Set & enable goodbye message for a group',
+    category: 'group',
+    description: '[Group Admin] Set & enable goodbye message for this group',
     usage: '/setgoodbye [group_id] <message>',
-    access: 'admin',
+    access: 'group_admin',
     showInUserMenu: false,
     showInGroupMenu: false,
-    showInGroupAdminMenu: false,
+    showInGroupAdminMenu: true,
     showInAdminMenu: true,
   },
   {
@@ -2324,7 +2324,7 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
 
   // Complete Group Moderation System (unique entries)
   { command: 'del', category: 'group', description: '[Moderator] Delete replied-to message', usage: '/del', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
-  { command: 'unpinall', category: 'admin', description: '[Owner] Unpin all messages', usage: '/unpinall', access: 'admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: true },
+  { command: 'unpinall', category: 'group', description: '[Group Admin] Unpin all messages', usage: '/unpinall', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'unwarn', category: 'group', description: '[Moderator] Remove a warning', usage: '/unwarn', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'modinfo', category: 'group', description: 'Show moderator permissions & status', usage: '/modinfo', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'modlogs', category: 'group', description: 'Show moderation audit history', usage: '/modlogs', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
@@ -2974,7 +2974,7 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   { command: 'directory', category: 'group', description: 'Browse public verified communities in the KRISH Directory', usage: '/directory [topic]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
   { command: 'discover', category: 'group', description: 'Discover trending public Telegram groups by topic or region', usage: '/discover [filter]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
   { command: 'searchgroups', category: 'group', description: 'Search public verified groups by name, topic, or language', usage: '/searchgroups <query>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
-  { command: 'arena', category: 'rewards', description: 'Open the KRISH Arena Hub with tier, XP vault, missions & Mini App', usage: '/arena', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
+  { command: 'arena', category: 'rewards', description: 'Open the KRISH Arena Hub with tier, XP vault, missions & Web Dashboard', usage: '/arena', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
   { command: 'seasons', category: 'rewards', description: 'View active monthly season standings and top contenders', usage: '/seasons', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
   { command: 'missions', category: 'rewards', description: 'View your live daily and weekly Arena missions progress', usage: '/missions', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
   { command: 'dailymission', category: 'rewards', description: 'Claim your daily activity mission Coins & XP reward', usage: '/dailymission', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
@@ -3639,6 +3639,18 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   { command: 'vs', category: 'basic', description: 'Start an interactive head-to-head Versus Battle poll with live bars', usage: '/vs <Option A> vs <Option B>', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
   { command: 'versus', category: 'basic', description: 'Alias for /vs — start a live 2-option head-to-head battle poll', usage: '/versus <Option A> vs <Option B>', access: 'public', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
 
+  // REAL-TIME RANKING PRO UPGRADES (10)
+  { command: 'rankboost', category: 'ranking', description: '[Group Admin] Activate/stop Happy Hour XP ranking multiplier (1.5x–5x)', usage: '/rankboost [2x|3x|5x] [30m|1h] | off | status', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'doublexp', category: 'ranking', description: 'Alias for /rankboost — start or check 2x Happy Hour ranking XP boost', usage: '/doublexp [on|off|30m|1h]', access: 'public', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'xpboost', category: 'ranking', description: 'Alias for /rankboost — manage group XP multiplier happy hour', usage: '/xpboost [2x|3x|off] [duration]', access: 'public', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'tier', category: 'ranking', description: 'Check your Rank Tier progress bar (Bronze → Mythic) or reply to inspect a member', usage: '/tier [@user|ID|reply|ladder|notify on|off]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'tiers', category: 'ranking', description: 'View full Group Rank Tier ladder thresholds & your progress', usage: '/tiers', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'rankpulse', category: 'ranking', description: 'Live group ranking velocity, today vs yesterday delta, spam filter & top movers', usage: '/rankpulse', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'givepoints', category: 'ranking', description: '[Group Admin] Award bonus group ranking points to a member', usage: '/givepoints <1-10000> [@user|ID|reply]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'takepoints', category: 'ranking', description: '[Group Admin] Deduct group ranking points from a member', usage: '/takepoints <1-10000> [@user|ID|reply]', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+  { command: 'rankduel', category: 'ranking', description: 'Compare live group ranking points, tier, messages & wins head-to-head', usage: '/rankduel [@user|ID|reply]', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'ranksetup', category: 'ranking', description: '[Group Admin] Interactive Ranking Control Center (toggle ranking, anti-spam, PPM & boost)', usage: '/ranksetup', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+
   // ADVANCED, BASIC & EXPERT COMMANDS SUITE (14)
   { command: 'delwarn', category: 'group', description: '[Group Admin] Delete the replied message and add a warn to the user', usage: '/delwarn [reason] (reply)', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'logdel', category: 'group', description: '[Group Admin] Delete the replied message and forward details to Log Channel', usage: '/logdel [reason] (reply)', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
@@ -3654,6 +3666,13 @@ export const BOT_COMMAND_REGISTRY: readonly BotCommandSpec[] = [
   { command: 'pinned', category: 'group', description: 'Refer directly to the current pinned message with link', usage: '/pinned', access: 'public', showInUserMenu: false, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
   { command: 'graphic', category: 'reports', description: '[Group Admin] Send a 14-day visual PNG trend graph of group members', usage: '/graphic', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
   { command: 'trend', category: 'reports', description: '[Group Admin] Send detailed group growth & activity statistics', usage: '/trend', access: 'group_admin', showInUserMenu: false, showInGroupMenu: false, showInGroupAdminMenu: true, showInAdminMenu: false },
+
+  // GLOBAL ECOSYSTEM PRO SUITE (EN/HI, ONBOARDING, DAILY DROP, PERSONAL WRAPPED & H2H AI ANALYSIS)
+  { command: 'lang', category: 'settings', description: 'Switch bot & onboarding language between English and Hindi', usage: '/lang [en|hi]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'guide', category: 'basic', description: 'Beginner-friendly interactive guide in English & Hindi', usage: '/guide', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'dailydrop', category: 'reports', description: 'Daily Drop report: biggest movers, top groups, members & snapshots', usage: '/dailydrop [YYYY-MM-DD]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: true, showInAdminMenu: true },
+  { command: 'mywrapped', category: 'ranking', description: 'Generate your personal 1080x1920 Wrapped 2026 PNG story card', usage: '/mywrapped [@user|reply]', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
+  { command: 'myanalysis', category: 'ai', description: 'AI rank improvement & head-to-head comparison vs Global #1', usage: '/myanalysis', access: 'public', showInUserMenu: true, showInGroupMenu: true, showInGroupAdminMenu: false, showInAdminMenu: false },
 ] as const;
 
 export const UNAVAILABLE_API_COMMANDS: ReadonlySet<string> = new Set([

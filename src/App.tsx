@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DirectConnectModal } from './components/DirectConnectModal';
 import { Layout, type RouteKey } from './components/Layout';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { OnboardingModal } from './components/OnboardingModal';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { LanguageProvider } from './context/LanguageContext';
 import { apiRequest } from './lib/api';
 import {
   syncVerifiedGroupsToFirestore,
@@ -356,7 +358,7 @@ const BREADCRUMBS: Record<RouteKey, string> = {
   'system-health': 'System Health Center',
   'ai-assistant': 'AI Assistant & Support',
   'gaming-center': 'Super Gaming Center (50+ Games)',
-  'couple-zone': 'Couple & Duo Zone Mini App',
+  'couple-zone': 'Couple & Duo Zone',
   members: 'Member Activity & Rankings',
   arena: 'Arena Gaming Dashboard',
   'arena-missions': 'Daily & Weekly Missions',
@@ -407,6 +409,7 @@ const AppShell: React.FC = () => {
 
   const [connectModalOpen, setConnectModalOpen] = useState(false);
   const [connectMode, setConnectMode] = useState<'group' | 'channel'>('group');
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const [dashboardData, setDashboardData] = useState<DashboardPayload | null>(null);
   const [dashboardLoading, setDashboardLoading] = useState(true);
@@ -567,6 +570,7 @@ const AppShell: React.FC = () => {
         onNavigate={(r) => navigate(r)}
         onGlobalSearch={handleGlobalSearch}
         onOpenConnect={openConnect}
+        onOpenGuide={() => setGuideOpen(true)}
       >
         {route === 'home' && (
           <HomePage
@@ -851,6 +855,12 @@ const AppShell: React.FC = () => {
         onNavigateAuth={() => navigate('login')}
       />
 
+      <OnboardingModal
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onNavigate={(r) => navigate(r)}
+      />
+
       <OfflineIndicator />
     </>
   );
@@ -859,7 +869,9 @@ const AppShell: React.FC = () => {
 export default function App() {
   return (
     <AuthProvider>
-      <AppShell />
+      <LanguageProvider>
+        <AppShell />
+      </LanguageProvider>
     </AuthProvider>
   );
 }

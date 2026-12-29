@@ -446,11 +446,11 @@ export async function handleGroupModerationCommand(params: {
     }
 
     case 'unpinall': {
-      if (!perm.isOwnerOrAdmin) {
+      if (!perm.allowed || perm.isCustomMod) {
         await sendTelegramMessage({
           chatId,
           parseMode: 'HTML',
-          text: '🚫 <code>/unpinall</code> is restricted exclusively to Bot Owners and Platform Administrators.',
+          text: '🚫 <code>/unpinall</code> requires Telegram Group Administrator or Bot Owner privileges.',
         });
         return { handled: true, failed: false, command: cmd, reason: 'unpinall_unauthorized' };
       }

@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
-import { Gamepad2, Trophy, Zap, Check, AlertCircle } from 'lucide-react';
+import { Gamepad2, Trophy, Check, AlertCircle, LogIn } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { apiRequest } from '../../lib/api';
 
 export function MiniGamesPage() {
+  const { user, getIdToken } = useAuth();
   const [playingGame, setPlayingGame] = useState<'topgame' | 'hangman' | null>(null);
   const [score, setScore] = useState(0);
   const [rewardMsg, setRewardMsg] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Hangman state
   const word = 'TELEGRAM';
   const [guessedLetters, setGuessedLetters] = useState<string[]>([]);
   const [mistakes, setMistakes] = useState(0);
@@ -18,19 +20,27 @@ export function MiniGamesPage() {
     .map((l) => (guessedLetters.includes(l) ? l : '_'))
     .join(' ');
 
+  function navigateTo(path: string) {
+    window.history.pushState({}, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }
+
   async function submitGameScore(gameType: 'topgame' | 'hangman', finalScore: number) {
+    if (!user) return;
     setLoading(true);
     setError('');
     setRewardMsg('');
     try {
-      const res = await fetch('/api/arena/game/play', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ gameType, score: finalScore }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to record game reward');
-      setRewardMsg(`Victory! Earned +${json.earnedXp} XP (New Total: ${json.newXp} XP, Tier: ${json.newTier})`);
+      const token = await getIdToken();
+      const json = await apiRequest<{ ok: boolean; earnedXp: number; newXp: number; newTier: string }>(
+        '/api/arena/game/play',
+        {
+          method: 'POST',
+          token,
+          body: { gameType, score: finalScore },
+        }
+      );
+      setRewardMsg(`Victory! Earned +${json.earnedXp} XP (New Total: ${json.newXp.toLocaleString()} XP, Tier: ${json.newTier})`);
       setPlayingGame(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error recording reward');
@@ -54,9 +64,27 @@ export function MiniGamesPage() {
     } else {
       const won = word.split('').every((l) => nextGuessed.includes(l));
       if (won) {
-        submitGameScore('hangman', 15);
+        void submitGameScore('hangman', 15);
       }
     }
+  }
+
+  if (!user) {
+    return (
+      <div className="max-w-lg mx-auto my-8 rounded-2xl bg-zinc-900/90 border border-emerald-500/30 p-8 text-center space-y-4">
+        <Gamepad2 className="w-10 h-10 text-emerald-400 mx-auto" />
+        <h2 className="text-xl font-bold text-white">Sign In Required</h2>
+        <p className="text-sm text-zinc-400">
+          Sign in to save Arena Arcade XP rewards, or play in Telegram groups directly using /topgame, /hangman, /dice, and /quiz!
+        </p>
+        <button
+          onClick={() => navigateTo('/login')}
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-amber-500 text-black font-bold rounded-xl text-sm"
+        >
+          <LogIn className="w-4 h-4" /> Sign In
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -66,8 +94,10 @@ export function MiniGamesPage() {
           <Gamepad2 className="w-8 h-8" />
         </div>
         <div>
-          <h1 className="text-2xl md:text-3xl font-black text-white">Arena Arcade & Mini-Games</h1>
-          <p className="text-zinc-400 text-sm mt-1">Play Telegram community games like /topgame & Hangman to earn XP rewards.</p>
+          <h1 className="text-2xl md:text-3xl font-black text-white">Arena Arcade & Bot Challenges</h1>
+          <p className="text-zinc-400 text-sm mt-1">
+            Play /topgame & Hangman challenges in Telegram groups or test your skill here for verified Arena XP.
+          </p>
         </div>
       </div>
 
@@ -93,7 +123,7 @@ export function MiniGamesPage() {
                 <Trophy className="w-6 h-6" />
               </div>
               <h3 className="text-xl font-bold text-white mb-2">/topgame Challenge</h3>
-              <p className="text-zinc-400 text-sm">Test your reaction speed and click the target to score high and earn XP.</p>
+              <p className="text-zinc-400 text-sm">Record your community /topgame session and claim verified Arena XP rewards.</p>
             </div>
             <button
               onClick={() => {
@@ -131,7 +161,9 @@ export function MiniGamesPage() {
       {playingGame === 'topgame' && (
         <div className="bg-zinc-900/90 border border-amber-500/40 rounded-2xl p-8 text-center space-y-6 shadow-2xl">
           <h2 className="text-2xl font-black text-white">/topgame Session Active</h2>
-          <p className="text-zinc-400 text-sm">Target Score Achieved: <strong className="text-amber-400 text-xl">{score}</strong></p>
+          <p className="text-zinc-400 text-sm">
+            Target Score Achieved: <strong className="text-amber-400 text-xl tabular-nums">{score}</strong>
+          </p>
           <button
             onClick={() => submitGameScore('topgame', score)}
             disabled={loading}

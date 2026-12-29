@@ -16,6 +16,16 @@ import {
   getNonEmptyCategories18,
   runAutomatedCommandAudit,
 } from './command-inventory-audit.ts';
+import {
+  buildVerifiedAiInsightsReport,
+  buildWrapped2026Data,
+  getOrBuildDailyDropReport,
+  getUserLanguage,
+  renderWrapped2026PngBuffer,
+  type SupportedLang,
+} from './ecosystem-pro-engine.ts';
+import { renderUserInfoCardPng } from './visual-report-cards.ts';
+import { writeAuditLog } from '../db/users.ts';
 
 interface CachedValue<T> {
   expiresAt: number;
@@ -1210,7 +1220,16 @@ export function registerLiveLeaderboardRoutes(app: express.Express) {
     }
 
     try {
-      const [membersRes, settingsRes, weeklySeriesRes] = await Promise.all([
+      const periods = getPeriodKeys(new Date());
+      const [
+        membersRes,
+        settingsRes,
+        weeklySeriesRes,
+        groupAndLeaderRes,
+        goalsRes,
+        channelsStatsRes,
+        recentActivityRes,
+      ] = await Promise.all([
         pool.query(
           `
           SELECT
@@ -1231,7 +1250,7 @@ export function registerLiveLeaderboardRoutes(app: express.Express) {
             ON tp.telegram_user_id = gm.telegram_user_id
           WHERE gm.group_id = $1 AND gm.is_bot = false
           ORDER BY (COALESCE(gus.ranking_points, 0) + GREATEST(gm.message_count, COALESCE(gus.messages_count, 0)) * 1.5) DESC, messages DESC
-          LIMIT 15
+          LIMIT 25
           `,
           [groupId]
         ),
@@ -1257,6 +1276,49 @@ export function registerLiveLeaderboardRoutes(app: express.Express) {
           `,
           [groupId]
         ),
+        pool.query(
+          `
+          SELECT
+            g.id, g.telegram_chat_id, g.title, g.username, g.member_count,
+            g.all_time_rank, g.all_time_score::float AS all_time_score, g.total_verified_events,
+            COALESCE(ds.message_count, 0)::int AS today_messages,
+            COALESCE(ws.message_count, 0)::int AS weekly_messages,
+            (SELECT json_build_object(
+              'id', l.id,
+              'title', l.title,
+              'username', l.username,
+              'memberCount', l.member_count,
+              'score', l.all_time_score::float,
+              'rank', l.all_time_rank,
+              'totalVerifiedEvents', l.total_verified_events
+            ) FROM groups l WHERE l.is_active = true ORDER BY l.all_time_score DESC, l.member_count DESC LIMIT 1) AS global_leader
+          FROM groups g
+          LEFT JOIN daily_scores ds ON ds.group_id = g.id AND ds.score_date = $2
+          LEFT JOIN weekly_scores ws ON ws.group_id = g.id AND ws.score_week = $3
+          WHERE g.id = $1
+          LIMIT 1
+          `,
+          [groupId, periods.scoreDate, periods.scoreWeek]
+        ),
+        pool.query<{ goal_type: string; target_value: number; auto_scale: boolean }>(
+          `SELECT goal_type, target_value, auto_scale FROM group_studio_goals WHERE group_id = $1`,
+          [groupId]
+        ).catch(() => ({ rows: [] })),
+        pool.query<{ total_channels: number; active_channels: number; total_subscribers: number }>(
+          `SELECT
+             COUNT(*)::int AS total_channels,
+             COUNT(*) FILTER (WHERE is_active = true)::int AS active_channels,
+             COALESCE(SUM(member_count) FILTER (WHERE is_active = true), 0)::int AS total_subscribers
+           FROM channels`
+        ),
+        pool.query<{ id: number; event_type: string; points_awarded: number; is_accepted: boolean; event_timestamp: string }>(
+          `SELECT id, event_type, points_awarded::float AS points_awarded, is_accepted, event_timestamp
+           FROM activity_events
+           WHERE group_id = $1
+           ORDER BY event_timestamp DESC
+           LIMIT 20`,
+          [groupId]
+        ),
       ]);
 
       const st = settingsRes.rows[0] as Record<string, unknown> | undefined;
@@ -1270,6 +1332,18 @@ export function registerLiveLeaderboardRoutes(app: express.Express) {
         { key: 'goodbye', label: 'Goodbye Notice', enabled: st ? Boolean(st.goodbye_enabled) : false },
         { key: 'rules', label: 'Custom /rules', enabled: Boolean(st?.rules_text && String(st.rules_text).trim()) },
       ];
+
+      const grp = groupAndLeaderRes.rows[0] as Record<string, unknown> | undefined;
+      const dailyGoalRow = goalsRes.rows.find((g) => g.goal_type === 'daily_messages');
+      const weeklyGoalRow = goalsRes.rows.find((g) => g.goal_type === 'weekly_messages');
+      const dailyTarget = Number(dailyGoalRow?.target_value ?? 250);
+      const weeklyTarget = Number(weeklyGoalRow?.target_value ?? 1500);
+      const todayMessages = Number(grp?.today_messages ?? 0);
+      const weeklyMessages = Number(grp?.weekly_messages ?? 0);
+      const leaderRaw = grp?.global_leader as Record<string, unknown> | null | undefined;
+      const leaderScore = Number(leaderRaw?.score ?? 0);
+      const currentScore = Number(grp?.all_time_score ?? 0);
+      const chStats = channelsStatsRes.rows[0] || { total_channels: 0, active_channels: 0, total_subscribers: 0 };
 
       res.json({
         ok: true,
@@ -1304,6 +1378,46 @@ export function registerLiveLeaderboardRoutes(app: express.Express) {
             participants: Number(d.active_participants ?? 0),
             totalScore: Number(d.total_score ?? 0),
           })),
+        studio: {
+          todayMessages,
+          weeklyMessages,
+          dailyGoal: {
+            target: dailyTarget,
+            current: todayMessages,
+            progressPct: dailyTarget > 0 ? Math.min(100, Math.round((todayMessages / dailyTarget) * 100)) : 0,
+            achieved: todayMessages >= dailyTarget,
+          },
+          weeklyGoal: {
+            target: weeklyTarget,
+            current: weeklyMessages,
+            progressPct: weeklyTarget > 0 ? Math.min(100, Math.round((weeklyMessages / weeklyTarget) * 100)) : 0,
+            achieved: weeklyMessages >= weeklyTarget,
+          },
+          comparisonVsLeader: leaderRaw
+            ? {
+                leaderId: Number(leaderRaw.id),
+                leaderTitle: String(leaderRaw.title),
+                leaderUsername: leaderRaw.username ? String(leaderRaw.username) : null,
+                leaderRank: Number(leaderRaw.rank ?? 1),
+                leaderScore,
+                leaderMembers: Number(leaderRaw.memberCount ?? 0),
+                scoreGap: Math.max(0, Math.round(leaderScore - currentScore)),
+                memberGap: Math.max(0, Number(leaderRaw.memberCount ?? 0) - Number(grp?.member_count ?? 0)),
+              }
+            : null,
+          channelEcosystem: {
+            totalChannels: Number(chStats.total_channels ?? 0),
+            activeChannels: Number(chStats.active_channels ?? 0),
+            totalSubscribers: Number(chStats.total_subscribers ?? 0),
+          },
+          recentActivity: recentActivityRes.rows.map((ev) => ({
+            id: Number(ev.id),
+            eventType: String(ev.event_type),
+            pointsAwarded: Number(ev.points_awarded ?? 0),
+            isAccepted: Boolean(ev.is_accepted),
+            eventTimestamp: new Date(String(ev.event_timestamp)).toISOString(),
+          })),
+        },
       });
     } catch (error) {
       console.error('[LiveGroupExtras] Error:', error);
@@ -1902,6 +2016,363 @@ export function registerLiveLeaderboardRoutes(app: express.Express) {
     } catch (error) {
       console.error('[AdminCommandAudit] Error:', error);
       res.status(500).json({ ok: false, error: 'Unable to run command audit.' });
+    }
+  });
+
+  // ============================================================
+  // 10. ECOSYSTEM PRO API ENDPOINTS (Group Studio Goals, Daily Drop,
+  //     AI Insights, Wrapped 2026, Shareable User Profile Card PNG)
+  // ============================================================
+
+  app.put('/api/live/groups/:id/goals', requireAuth, async (req: AuthRequest, res) => {
+    const groupId = Number(req.params.id);
+    if (!Number.isInteger(groupId) || groupId <= 0) {
+      res.status(400).json({ ok: false, error: 'Invalid group ID.' });
+      return;
+    }
+
+    const dailyTargetRaw = Number(req.body?.dailyTarget);
+    const weeklyTargetRaw = Number(req.body?.weeklyTarget);
+    const dailyTarget = Number.isFinite(dailyTargetRaw) ? Math.max(10, Math.min(500_000, Math.trunc(dailyTargetRaw))) : null;
+    const weeklyTarget = Number.isFinite(weeklyTargetRaw) ? Math.max(50, Math.min(2_000_000, Math.trunc(weeklyTargetRaw))) : null;
+
+    if (!dailyTarget && !weeklyTarget) {
+      res.status(400).json({ ok: false, error: 'Provide a valid dailyTarget or weeklyTarget.' });
+      return;
+    }
+
+    try {
+      const groupRes = await pool.query<{
+        id: number;
+        telegram_chat_id: string;
+        registered_by_uid: string | null;
+      }>(`SELECT id, telegram_chat_id, registered_by_uid FROM groups WHERE id = $1 LIMIT 1`, [groupId]);
+
+      const groupRow = groupRes.rows[0];
+      if (!groupRow) {
+        res.status(404).json({ ok: false, error: 'Group not found.' });
+        return;
+      }
+
+      const isAdmin = req.profile?.role === 'admin';
+      const isCreator = Boolean(groupRow.registered_by_uid && groupRow.registered_by_uid === req.profile?.uid);
+      let isGroupAdmin = false;
+      if (!isAdmin && !isCreator && req.profile?.telegramUserId) {
+        const memRes = await pool.query<{ is_admin: boolean }>(
+          `SELECT is_admin FROM group_members WHERE group_id = $1 AND telegram_user_id = $2 LIMIT 1`,
+          [groupId, req.profile.telegramUserId]
+        );
+        isGroupAdmin = Boolean(memRes.rows[0]?.is_admin);
+      }
+
+      if (!isAdmin && !isCreator && !isGroupAdmin) {
+        res.status(403).json({ ok: false, error: 'Only platform admins or group owners can update studio goals.' });
+        return;
+      }
+
+      if (dailyTarget) {
+        await pool.query(
+          `INSERT INTO group_studio_goals (group_id, telegram_chat_id, goal_type, target_value, updated_by_user_id, updated_at)
+           VALUES ($1, $2, 'daily_messages', $3, $4, NOW())
+           ON CONFLICT (group_id, goal_type) DO UPDATE SET
+             target_value = EXCLUDED.target_value,
+             updated_by_user_id = EXCLUDED.updated_by_user_id,
+             updated_at = NOW()`,
+          [groupId, groupRow.telegram_chat_id, dailyTarget, req.profile?.uid ?? null]
+        );
+      }
+      if (weeklyTarget) {
+        await pool.query(
+          `INSERT INTO group_studio_goals (group_id, telegram_chat_id, goal_type, target_value, updated_by_user_id, updated_at)
+           VALUES ($1, $2, 'weekly_messages', $3, $4, NOW())
+           ON CONFLICT (group_id, goal_type) DO UPDATE SET
+             target_value = EXCLUDED.target_value,
+             updated_by_user_id = EXCLUDED.updated_by_user_id,
+             updated_at = NOW()`,
+          [groupId, groupRow.telegram_chat_id, weeklyTarget, req.profile?.uid ?? null]
+        );
+      }
+
+      await writeAuditLog({
+        actorUid: req.profile?.uid ?? null,
+        actorEmail: req.profile?.email ?? null,
+        action: 'update_group_studio_goals',
+        targetType: 'group',
+        targetId: String(groupId),
+        status: 'success',
+        details: { dailyTarget, weeklyTarget },
+      });
+
+      res.json({ ok: true, groupId, dailyTarget, weeklyTarget });
+    } catch (error) {
+      console.error('[GroupStudioGoals] Error:', error);
+      res.status(500).json({ ok: false, error: 'Unable to update group studio goals.' });
+    }
+  });
+
+  app.get('/api/live/daily-drop', async (req, res) => {
+    try {
+      const dateParam = typeof req.query.date === 'string' ? req.query.date.trim() : null;
+      const report = await getOrBuildDailyDropReport({
+        date: dateParam,
+        persistSnapshot: true,
+      });
+      res.json(report);
+    } catch (error) {
+      console.error('[LiveDailyDrop] Error:', error);
+      res.status(500).json({ ok: false, error: 'Unable to load Daily Drop report.' });
+    }
+  });
+
+  app.get('/api/live/ai-insights', optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const groupIdRaw = req.query.groupId ? Number(req.query.groupId) : null;
+      const groupId = groupIdRaw && Number.isInteger(groupIdRaw) && groupIdRaw > 0 ? groupIdRaw : null;
+      const requestedTgId =
+        typeof req.query.telegramUserId === 'string' && req.query.telegramUserId.trim()
+          ? req.query.telegramUserId.trim()
+          : req.profile?.telegramUserId ?? null;
+      const langParam = String(req.query.lang || '').toLowerCase();
+      const lang: SupportedLang =
+        langParam === 'hi'
+          ? 'hi'
+          : langParam === 'en'
+            ? 'en'
+            : requestedTgId
+              ? await getUserLanguage(requestedTgId)
+              : 'en';
+
+      const report = await buildVerifiedAiInsightsReport({
+        groupId,
+        telegramUserId: requestedTgId,
+        generateNarrative: false,
+        lang,
+        actorUid: req.profile?.uid ?? null,
+      });
+      res.json(report);
+    } catch (error) {
+      console.error('[LiveAiInsights GET] Error:', error);
+      res.status(500).json({ ok: false, error: 'Unable to load AI Insights.' });
+    }
+  });
+
+  app.post('/api/live/ai-insights', aiRecapLimiter, optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const bodyGroup = req.body?.groupId ? Number(req.body.groupId) : null;
+      const queryGroup = req.query.groupId ? Number(req.query.groupId) : null;
+      const groupId =
+        (bodyGroup && Number.isInteger(bodyGroup) && bodyGroup > 0 ? bodyGroup : null) ||
+        (queryGroup && Number.isInteger(queryGroup) && queryGroup > 0 ? queryGroup : null);
+
+      const requestedTgId =
+        (typeof req.body?.telegramUserId === 'string' && req.body.telegramUserId.trim()) ||
+        (typeof req.query.telegramUserId === 'string' && req.query.telegramUserId.trim()) ||
+        req.profile?.telegramUserId ||
+        null;
+
+      const langRaw = String(req.body?.lang || req.query.lang || '').toLowerCase();
+      const lang: SupportedLang =
+        langRaw === 'hi'
+          ? 'hi'
+          : langRaw === 'en'
+            ? 'en'
+            : requestedTgId
+              ? await getUserLanguage(requestedTgId)
+              : 'en';
+
+      const report = await buildVerifiedAiInsightsReport({
+        groupId,
+        telegramUserId: requestedTgId,
+        generateNarrative: true,
+        lang,
+        actorUid: req.profile?.uid ?? null,
+      });
+      res.json(report);
+    } catch (error) {
+      console.error('[LiveAiInsights POST] Error:', error);
+      res.status(500).json({ ok: false, error: 'Unable to generate AI Insights.' });
+    }
+  });
+
+  app.get('/api/live/wrapped-2026', optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const modeParam = String(req.query.mode || 'group').toLowerCase();
+      const tgId =
+        (typeof req.query.telegramUserId === 'string' && req.query.telegramUserId.trim()) ||
+        (modeParam === 'user' ? req.profile?.telegramUserId ?? null : null);
+      const groupIdRaw = req.query.groupId ? Number(req.query.groupId) : null;
+      const groupId = groupIdRaw && Number.isInteger(groupIdRaw) && groupIdRaw > 0 ? groupIdRaw : null;
+
+      const mode: 'group' | 'user' = modeParam === 'user' && tgId ? 'user' : 'group';
+      const data = await buildWrapped2026Data({ mode, groupId, telegramUserId: tgId });
+      if (!data) {
+        res.status(404).json({ ok: false, error: 'No Wrapped 2026 stats found for this target yet.' });
+        return;
+      }
+      res.json({ ok: true, wrapped: data });
+    } catch (error) {
+      console.error('[LiveWrapped2026] Error:', error);
+      res.status(500).json({ ok: false, error: 'Unable to load Wrapped 2026 report.' });
+    }
+  });
+
+  app.get('/api/live/wrapped-2026/card.png', optionalAuth, async (req: AuthRequest, res) => {
+    try {
+      const modeParam = String(req.query.mode || 'group').toLowerCase();
+      const tgId =
+        (typeof req.query.telegramUserId === 'string' && req.query.telegramUserId.trim()) ||
+        (modeParam === 'user' ? req.profile?.telegramUserId ?? null : null);
+      const groupIdRaw = req.query.groupId ? Number(req.query.groupId) : null;
+      const groupId = groupIdRaw && Number.isInteger(groupIdRaw) && groupIdRaw > 0 ? groupIdRaw : null;
+
+      const mode: 'group' | 'user' = modeParam === 'user' && tgId ? 'user' : 'group';
+      const data = await buildWrapped2026Data({ mode, groupId, telegramUserId: tgId });
+      if (!data) {
+        res.status(404).json({ ok: false, error: 'Wrapped 2026 target not found.' });
+        return;
+      }
+      const pngBuffer = await renderWrapped2026PngBuffer(data);
+      const slug =
+        data.mode === 'user'
+          ? `user-${data.telegramUserId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+          : `group-${data.groupId}`;
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      res.setHeader('Content-Disposition', `attachment; filename="krish-wrapped-2026-${slug}.png"`);
+      res.send(pngBuffer);
+    } catch (error) {
+      console.error('[LiveWrapped2026CardPng] Error:', error);
+      res.status(500).json({ ok: false, error: 'Unable to render Wrapped 2026 PNG.' });
+    }
+  });
+
+  app.get('/api/live/users/:telegramUserId/card.png', async (req, res) => {
+    try {
+      const rawId = String(req.params.telegramUserId || '').trim();
+      if (!rawId) {
+        res.status(400).json({ ok: false, error: 'Telegram user ID is required.' });
+        return;
+      }
+
+      const detailRes = await pool.query(
+        `
+        ${USER_AGGREGATION_CTE}
+        SELECT *
+        FROM ranked
+        WHERE telegram_user_id = $1 OR LOWER(COALESCE(username, '')) = LOWER($2)
+        LIMIT 1
+        `,
+        [rawId, rawId.replace(/^@/, '')]
+      );
+      const row = detailRes.rows[0] as Record<string, unknown> | undefined;
+      if (!row) {
+        res.status(404).json({ ok: false, error: 'User ranking record not found.' });
+        return;
+      }
+
+      const rank = Number(row.global_rank ?? 1);
+      const xp = Number(row.xp ?? 0);
+      const level = Math.max(Number(row.level ?? 1), buildLevelFromXp(xp).level);
+      const uname = row.username ? String(row.username) : null;
+      const displayName = buildDisplayName(
+        row.first_name ? String(row.first_name) : null,
+        row.last_name ? String(row.last_name) : null,
+        uname,
+        String(row.telegram_user_id)
+      );
+
+      const png = await renderUserInfoCardPng({
+        displayName,
+        username: uname,
+        telegramUserId: String(row.telegram_user_id),
+        rankLabel: `#${rank}`,
+        level,
+        xp,
+        coins: Number(row.coins ?? 0),
+        messages: Number(row.messages ?? 0),
+        streak: Number(row.streak_days ?? 0),
+        statusLabel: (getTrophyTier(rank) ?? 'contender').toUpperCase(),
+        groupTitle: row.primary_group_title ? String(row.primary_group_title) : undefined,
+      });
+
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="krish-profile-${String(row.telegram_user_id).replace(/[^a-zA-Z0-9_-]/g, '')}.png"`
+      );
+      res.send(png);
+    } catch (error) {
+      console.error('[LiveUserCardPng] Error:', error);
+      res.status(500).json({ ok: false, error: 'Unable to render user ranking card.' });
+    }
+  });
+
+  app.get('/api/live/users/:telegramUserId/history', async (req, res) => {
+    try {
+      const rawId = String(req.params.telegramUserId || '').trim();
+      if (!rawId) {
+        res.status(400).json({ ok: false, error: 'Telegram user ID is required.' });
+        return;
+      }
+
+      const [dailyTimelineRes, groupTimelineRes] = await Promise.all([
+        pool.query<{ day: string; messages: number }>(
+          `
+          SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*)::int AS messages
+          FROM retained_messages
+          WHERE sender_telegram_id = $1 AND is_deleted = FALSE
+          GROUP BY day
+          ORDER BY day DESC
+          LIMIT 14
+          `,
+          [rawId]
+        ),
+        pool.query<{
+          group_id: number;
+          group_title: string;
+          messages_count: number;
+          ranking_points: number;
+          games_won: number;
+          last_active_at: string | null;
+        }>(
+          `
+          SELECT
+            g.id AS group_id,
+            g.title AS group_title,
+            gus.messages_count::int,
+            gus.ranking_points::int,
+            gus.games_won::int,
+            gus.last_active_at
+          FROM group_user_stats gus
+          INNER JOIN groups g ON g.id = gus.group_id
+          WHERE gus.telegram_user_id = $1
+          ORDER BY gus.messages_count DESC, gus.ranking_points DESC
+          LIMIT 25
+          `,
+          [rawId]
+        ),
+      ]);
+
+      res.json({
+        ok: true,
+        telegramUserId: rawId,
+        dailyTimeline: [...dailyTimelineRes.rows].reverse().map((r) => ({
+          date: r.day,
+          messages: Number(r.messages),
+        })),
+        groupBreakdown: groupTimelineRes.rows.map((g) => ({
+          groupId: Number(g.group_id),
+          groupTitle: g.group_title,
+          messagesCount: Number(g.messages_count),
+          rankingPoints: Number(g.ranking_points),
+          gamesWon: Number(g.games_won),
+          lastActiveAt: g.last_active_at ? new Date(g.last_active_at).toISOString() : null,
+        })),
+      });
+    } catch (error) {
+      console.error('[LiveUserHistory] Error:', error);
+      res.status(500).json({ ok: false, error: 'Unable to load user ranking history.' });
     }
   });
 }

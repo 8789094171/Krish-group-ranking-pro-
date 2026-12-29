@@ -1,5 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { ShoppingBag, Zap, Check, AlertCircle, History } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { ShoppingBag, Zap, Check, AlertCircle, History, LogIn } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { apiRequest } from '../../lib/api';
 
 interface ShopItem {
   key: string;
@@ -19,6 +21,7 @@ interface LedgerEntry {
 }
 
 export function RewardsShopPage() {
+  const { user, loading: authLoading, getIdToken } = useAuth();
   const [xp, setXp] = useState(0);
   const [items, setItems] = useState<ShopItem[]>([]);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
@@ -27,11 +30,19 @@ export function RewardsShopPage() {
   const [successMsg, setSuccessMsg] = useState('');
   const [buyingKey, setBuyingKey] = useState<string | null>(null);
 
-  async function loadShop() {
+  const loadShop = useCallback(async () => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
     try {
-      const res = await fetch('/api/arena/shop');
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Failed to load shop');
+      const token = await getIdToken();
+      const json = await apiRequest<{
+        ok: boolean;
+        xp: number;
+        items: ShopItem[];
+        ledger: LedgerEntry[];
+      }>('/api/arena/shop', { token });
       setXp(json.xp);
       setItems(json.items || []);
       setLedger(json.ledger || []);
@@ -40,24 +51,26 @@ export function RewardsShopPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, [user, getIdToken]);
 
   useEffect(() => {
-    loadShop();
-  }, []);
+    if (!authLoading) {
+      void loadShop();
+    }
+  }, [authLoading, loadShop]);
 
   async function handleBuy(itemKey: string) {
+    if (!user) return;
     setBuyingKey(itemKey);
     setError('');
     setSuccessMsg('');
     try {
-      const res = await fetch('/api/arena/shop/buy', {
+      const token = await getIdToken();
+      const json = await apiRequest<{ ok: boolean; item: { name: string } }>('/api/arena/shop/buy', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ itemKey }),
+        token,
+        body: { itemKey },
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Purchase failed');
       setSuccessMsg(`Successfully purchased ${json.item.name}!`);
       await loadShop();
     } catch (err) {
@@ -67,10 +80,31 @@ export function RewardsShopPage() {
     }
   }
 
-  if (loading) {
+  function navigateTo(path: string) {
+    window.history.pushState({}, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }
+
+  if (authLoading || loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-amber-400"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="max-w-lg mx-auto my-8 rounded-2xl bg-zinc-900/90 border border-amber-500/30 p-8 text-center space-y-4">
+        <ShoppingBag className="w-10 h-10 text-amber-400 mx-auto" />
+        <h2 className="text-xl font-bold text-white">Sign In Required</h2>
+        <p className="text-sm text-zinc-400">Sign in to access your XP Vault, purchase badges, and inspect transaction history.</p>
+        <button
+          onClick={() => navigateTo('/login')}
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-amber-500 text-black font-bold rounded-xl text-sm"
+        >
+          <LogIn className="w-4 h-4" /> Sign In
+        </button>
       </div>
     );
   }
@@ -88,11 +122,11 @@ export function RewardsShopPage() {
           </div>
         </div>
 
-        <div className="bg-zinc-950/80 border border-amber-500/30 px-6 py-3 rounded-2xl flex items-center gap-3 shadow-inner">
-          <Zap className="w-6 h-6 text-amber-400 animate-pulse" />
+        <div className="bg-zinc-950/80 border border-amber-500/30 px-6 py-3 rounded-2xl flex items-center gap-3 shadow-inner tabular-nums">
+          <Zap className="w-6 h-6 text-amber-400" />
           <div>
             <p className="text-xs text-zinc-400 font-semibold uppercase tracking-wider">Vault Balance</p>
-            <p className="text-2xl font-black text-amber-400">{xp} XP</p>
+            <p className="text-2xl font-black text-amber-400">{xp.toLocaleString()} XP</p>
           </div>
         </div>
       </div>
@@ -122,11 +156,11 @@ export function RewardsShopPage() {
             >
               <div>
                 <div className="flex items-center justify-between mb-4">
-                  <span className="bg-amber-500/10 text-amber-400 text-xs font-bold px-3 py-1 rounded-full border border-amber-500/20 uppercase">
+                  <span className="bg-amber-500/10 text-amber-400 text-xs font-bold px-3 py-1 rounded-md border border-amber-500/20 uppercase">
                     {item.type}
                   </span>
-                  <span className="text-amber-400 font-black text-base flex items-center gap-1">
-                    <Zap className="w-4 h-4" /> {item.cost} XP
+                  <span className="text-amber-400 font-black text-base flex items-center gap-1 tabular-nums">
+                    <Zap className="w-4 h-4" /> {item.cost.toLocaleString()} XP
                   </span>
                 </div>
 
@@ -170,9 +204,9 @@ export function RewardsShopPage() {
       <div className="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-6 md:p-8 shadow-xl space-y-4">
         <h2 className="text-xl font-bold text-white flex items-center gap-2">
           <History className="w-5 h-5 text-amber-400" />
-          XP Transaction Ledger
+          XP Transaction & Reward History
         </h2>
-        <div className="divide-y divide-zinc-800/80">
+        <div className="divide-y divide-zinc-800/80 tabular-nums">
           {ledger.length === 0 ? (
             <p className="text-zinc-500 text-sm py-4 text-center">No XP transactions recorded yet.</p>
           ) : (

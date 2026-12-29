@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Trophy, CheckCircle2, Lock, Award } from 'lucide-react';
+import { Trophy, CheckCircle2, Lock, Award, LogIn } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { apiRequest } from '../../lib/api';
 
 interface Achievement {
   key: string;
@@ -12,16 +14,23 @@ interface Achievement {
 }
 
 export function TrophyCasePage() {
+  const { user, loading: authLoading, getIdToken } = useAuth();
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     async function load() {
+      if (authLoading) return;
+      if (!user) {
+        setLoading(false);
+        return;
+      }
       try {
-        const res = await fetch('/api/arena/achievements');
-        const json = await res.json();
-        if (!res.ok) throw new Error(json.error || 'Failed to load achievements');
+        const token = await getIdToken();
+        const json = await apiRequest<{ ok: boolean; achievements: Achievement[] }>('/api/arena/achievements', {
+          token,
+        });
         setAchievements(json.achievements || []);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Error loading trophy case');
@@ -29,13 +38,34 @@ export function TrophyCasePage() {
         setLoading(false);
       }
     }
-    load();
-  }, []);
+    void load();
+  }, [user, authLoading, getIdToken]);
 
-  if (loading) {
+  function navigateTo(path: string) {
+    window.history.pushState({}, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }
+
+  if (authLoading || loading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-yellow-400"></div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="max-w-lg mx-auto my-8 rounded-2xl bg-zinc-900/90 border border-yellow-500/30 p-8 text-center space-y-4">
+        <Trophy className="w-10 h-10 text-yellow-400 mx-auto" />
+        <h2 className="text-xl font-bold text-white">Sign In Required</h2>
+        <p className="text-sm text-zinc-400">Sign in to view your synced achievement badges and trophy milestones.</p>
+        <button
+          onClick={() => navigateTo('/login')}
+          className="inline-flex items-center gap-2 px-5 py-2.5 bg-amber-500 text-black font-bold rounded-xl text-sm"
+        >
+          <LogIn className="w-4 h-4" /> Sign In
+        </button>
       </div>
     );
   }
@@ -51,11 +81,15 @@ export function TrophyCasePage() {
           </div>
           <div>
             <h1 className="text-2xl md:text-3xl font-black text-white">Trophy Case & Achievements</h1>
-            <p className="text-zinc-400 text-sm mt-1">Unlock milestone badges and showcase your legacy across Telegram groups.</p>
+            <p className="text-zinc-400 text-sm mt-1">
+              Milestone badges unlocked automatically from your verified Telegram & Arena activity.
+            </p>
           </div>
         </div>
-        <div className="hidden sm:block text-right">
-          <span className="text-2xl font-black text-yellow-400">{unlockedCount} / {achievements.length}</span>
+        <div className="hidden sm:block text-right tabular-nums">
+          <span className="text-2xl font-black text-yellow-400">
+            {unlockedCount} / {achievements.length}
+          </span>
           <p className="text-xs text-zinc-400 uppercase tracking-wider font-semibold">Unlocked</p>
         </div>
       </div>
@@ -64,14 +98,14 @@ export function TrophyCasePage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {achievements.map((item) => {
-          const progressPct = Math.min(100, Math.round((item.progress / item.target) * 100));
+          const progressPct = item.target > 0 ? Math.min(100, Math.round((item.progress / item.target) * 100)) : 0;
           return (
             <div
               key={item.key}
               className={`rounded-2xl p-6 border transition shadow-xl flex flex-col justify-between ${
                 item.unlocked
                   ? 'bg-gradient-to-b from-zinc-900 to-zinc-950 border-yellow-500/40 shadow-yellow-500/5'
-                  : 'bg-zinc-900/50 border-zinc-800/80 opacity-80'
+                  : 'bg-zinc-900/50 border-zinc-800/80 opacity-85'
               }`}
             >
               <div>
@@ -86,7 +120,7 @@ export function TrophyCasePage() {
                     {item.unlocked ? <Award className="w-6 h-6" /> : <Lock className="w-5 h-5" />}
                   </div>
                   {item.unlocked ? (
-                    <span className="flex items-center gap-1 text-xs font-bold text-yellow-400 bg-yellow-500/10 px-2.5 py-1 rounded-full border border-yellow-500/20">
+                    <span className="flex items-center gap-1 text-xs font-bold text-yellow-400 bg-yellow-500/10 px-2.5 py-1 rounded-md border border-yellow-500/20">
                       <CheckCircle2 className="w-3.5 h-3.5" /> Unlocked
                     </span>
                   ) : (
@@ -98,11 +132,11 @@ export function TrophyCasePage() {
                 <p className="text-zinc-400 text-sm mb-6">{item.desc}</p>
               </div>
 
-              <div className="space-y-2 pt-4 border-t border-zinc-800/80">
+              <div className="space-y-2 pt-4 border-t border-zinc-800/80 tabular-nums">
                 <div className="flex justify-between text-xs font-medium">
                   <span className="text-zinc-400">Progress</span>
                   <span className={item.unlocked ? 'text-yellow-400 font-bold' : 'text-zinc-300'}>
-                    {item.progress} / {item.target} ({progressPct}%)
+                    {item.progress.toLocaleString()} / {item.target.toLocaleString()} ({progressPct}%)
                   </span>
                 </div>
                 <div className="w-full bg-zinc-950 h-2 rounded-full overflow-hidden border border-zinc-800">

@@ -3,6 +3,7 @@ import {
   Award,
   Bell,
   CheckCheck,
+  Download,
   LogIn,
   LogOut,
   Settings,
@@ -103,6 +104,28 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ onNavigate, onSelectGr
           </div>
 
           <div className="flex flex-wrap gap-2">
+            {profile.telegramUserId && (
+              <>
+                <a
+                  href={`/api/live/users/${encodeURIComponent(profile.telegramUserId)}/card.png`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-300 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-800 hover:bg-neutral-50"
+                >
+                  <Download className="h-3.5 w-3.5 text-red-600" />
+                  Profile Card PNG
+                </a>
+                <a
+                  href={`/api/live/wrapped-2026/card.png?mode=user&telegramUserId=${encodeURIComponent(profile.telegramUserId)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                >
+                  <Download className="h-3.5 w-3.5 text-amber-700" />
+                  Wrapped 2026 PNG
+                </a>
+              </>
+            )}
             <button
               type="button"
               onClick={() => onNavigate('settings')}

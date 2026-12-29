@@ -17,6 +17,7 @@ import {
   monthlyScores,
   rankingSnapshots,
   scoreRules,
+  tgSeasons,
   weeklyScores,
 } from './src/db/schema.ts';
 import {
@@ -167,6 +168,14 @@ import {
   startSecurityProScheduler,
   stopSecurityProScheduler,
 } from './src/server/krish-security-pro.ts';
+import {
+  getAiUsageTelemetrySummary,
+  getEcosystemControls,
+  getUserLanguage,
+  setUserLanguage,
+  updateEcosystemControls,
+  type SupportedLang,
+} from './src/server/ecosystem-pro-engine.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2496,6 +2505,235 @@ app.get('/api/admin/broadcast/jobs/:id/export', requireAuth, requireAdmin, async
   } catch (error) {
     console.error('Export broadcast CSV failed:', error);
     res.status(500).json({ error: 'Unable to export broadcast report.' });
+  }
+});
+
+// ============================================================
+// Ecosystem Pro Controls, Language Sync & Season Management
+// ============================================================
+app.get('/api/ecosystem/public-config', async (_req, res) => {
+  try {
+    const controls = await getEcosystemControls();
+    res.json({
+      ok: true,
+      features: controls.features,
+      aiEnabled: controls.ai.enabled,
+      streakFreezeCoinCost: controls.rewards.streakFreezeCoinCost,
+      supportedLanguages: ['en', 'hi'],
+    });
+  } catch (error) {
+    console.error('Public ecosystem config failed:', error);
+    res.status(500).json({ ok: false, error: 'Unable to load ecosystem configuration.' });
+  }
+});
+
+app.get('/api/user/language', requireAuth, async (req: AuthRequest, res) => {
+  try {
+    const tgId = req.profile?.telegramUserId;
+    const language: SupportedLang = tgId ? await getUserLanguage(tgId) : 'en';
+    res.json({ ok: true, language, linkedTelegramUserId: tgId ?? null });
+  } catch (error) {
+    console.error('Load user language failed:', error);
+    res.status(500).json({ ok: false, error: 'Unable to load language preference.' });
+  }
+});
+
+app.patch('/api/user/language', requireAuth, async (req: AuthRequest, res) => {
+  const langRaw = String(req.body?.language || '').toLowerCase();
+  if (langRaw !== 'en' && langRaw !== 'hi') {
+    res.status(400).json({ ok: false, error: 'Language must be en or hi.' });
+    return;
+  }
+  try {
+    const tgId = req.profile?.telegramUserId;
+    if (tgId) {
+      await setUserLanguage(tgId, langRaw);
+    }
+    res.json({ ok: true, language: langRaw, persistedToTelegram: Boolean(tgId) });
+  } catch (error) {
+    console.error('Save user language failed:', error);
+    res.status(500).json({ ok: false, error: 'Unable to update language preference.' });
+  }
+});
+
+app.get('/api/admin/ecosystem-controls', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const [controls, aiTelemetry, recentAuditLogs] = await Promise.all([
+      getEcosystemControls(true),
+      getAiUsageTelemetrySummary(),
+      listAuditLogs(25),
+    ]);
+    res.json({ ok: true, controls, aiTelemetry, recentAuditLogs });
+  } catch (error) {
+    console.error('Load admin ecosystem controls failed:', error);
+    res.status(500).json({ ok: false, error: 'Unable to load ecosystem controls.' });
+  }
+});
+
+app.put('/api/admin/ecosystem-controls', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  try {
+    const patch = req.body && typeof req.body === 'object' ? req.body : {};
+    const updated = await updateEcosystemControls(patch, req.profile!.uid);
+    await writeAuditLog({
+      actorUid: req.profile!.uid,
+      actorEmail: req.profile!.email,
+      action: 'update_ecosystem_controls',
+      targetType: 'system',
+      targetId: 'ecosystem_controls',
+      status: 'success',
+      details: {
+        features: updated.features,
+        ai: updated.ai,
+        rewards: updated.rewards,
+        missionCount: updated.missions.length,
+      },
+      ipAddress: getClientIp(req),
+    });
+    res.json({ ok: true, controls: updated });
+  } catch (error) {
+    console.error('Update admin ecosystem controls failed:', error);
+    res.status(500).json({ ok: false, error: 'Unable to save ecosystem controls.' });
+  }
+});
+
+app.get('/api/admin/seasons', requireAuth, requireAdmin, async (_req, res) => {
+  try {
+    const rows = await db
+      .select()
+      .from(tgSeasons)
+      .orderBy(desc(tgSeasons.seasonNumber))
+      .limit(50);
+    res.json({ ok: true, seasons: rows });
+  } catch (error) {
+    console.error('Load admin seasons failed:', error);
+    res.status(500).json({ ok: false, error: 'Unable to load competitive seasons.' });
+  }
+});
+
+app.post('/api/admin/seasons', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  const titleRaw = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const closePrevious = req.body?.closePrevious !== false;
+
+  try {
+    const maxRes = await db
+      .select({ seasonNumber: tgSeasons.seasonNumber })
+      .from(tgSeasons)
+      .orderBy(desc(tgSeasons.seasonNumber))
+      .limit(1);
+    const nextNumber = (maxRes[0]?.seasonNumber ?? 0) + 1;
+    const seasonTitle = titleRaw || `KRISH Arena Season ${nextNumber}`;
+
+    if (closePrevious) {
+      const topGroups = await db
+        .select()
+        .from(groups)
+        .where(eq(groups.isActive, true))
+        .orderBy(desc(groups.allTimeScore))
+        .limit(10);
+
+      const hof = topGroups.map((g, idx) => ({
+        rank: g.allTimeRank ?? idx + 1,
+        groupTitle: g.title,
+        telegramChatId: g.telegramChatId,
+        score: Number(g.allTimeScore ?? 0),
+      }));
+
+      await db
+        .update(tgSeasons)
+        .set({ status: 'ended', endedAt: new Date(), hallOfFameJson: hof })
+        .where(eq(tgSeasons.status, 'active'));
+    }
+
+    const [created] = await db
+      .insert(tgSeasons)
+      .values({
+        seasonNumber: nextNumber,
+        title: seasonTitle,
+        status: 'active',
+        startedByTelegramId: req.profile?.telegramUserId ?? req.profile?.uid ?? null,
+        startedAt: new Date(),
+        hallOfFameJson: [],
+      })
+      .returning();
+
+    await writeAuditLog({
+      actorUid: req.profile!.uid,
+      actorEmail: req.profile!.email,
+      action: 'create_arena_season',
+      targetType: 'season',
+      targetId: String(created.id),
+      status: 'success',
+      details: { seasonNumber: nextNumber, title: seasonTitle, closePrevious },
+      ipAddress: getClientIp(req),
+    });
+
+    res.status(201).json({ ok: true, season: created });
+  } catch (error) {
+    console.error('Create admin season failed:', error);
+    res.status(500).json({ ok: false, error: 'Unable to start new season.' });
+  }
+});
+
+app.patch('/api/admin/seasons/:id', requireAuth, requireAdmin, async (req: AuthRequest, res) => {
+  const id = Number(req.params.id);
+  const statusRaw = String(req.body?.status || '').toLowerCase();
+  const titleRaw = typeof req.body?.title === 'string' ? req.body.title.trim() : undefined;
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ ok: false, error: 'Invalid season ID.' });
+    return;
+  }
+
+  try {
+    const updatePayload: Record<string, unknown> = {};
+    if (titleRaw) updatePayload.title = titleRaw.slice(0, 120);
+
+    if (statusRaw === 'active') {
+      await db.update(tgSeasons).set({ status: 'ended', endedAt: new Date() }).where(eq(tgSeasons.status, 'active'));
+      updatePayload.status = 'active';
+      updatePayload.endedAt = null;
+    } else if (statusRaw === 'ended') {
+      const topGroups = await db
+        .select()
+        .from(groups)
+        .where(eq(groups.isActive, true))
+        .orderBy(desc(groups.allTimeScore))
+        .limit(10);
+      updatePayload.status = 'ended';
+      updatePayload.endedAt = new Date();
+      updatePayload.hallOfFameJson = topGroups.map((g, idx) => ({
+        rank: g.allTimeRank ?? idx + 1,
+        groupTitle: g.title,
+        telegramChatId: g.telegramChatId,
+        score: Number(g.allTimeScore ?? 0),
+      }));
+    }
+
+    if (Object.keys(updatePayload).length === 0) {
+      res.status(400).json({ ok: false, error: 'Provide status or title to update.' });
+      return;
+    }
+
+    const [updated] = await db.update(tgSeasons).set(updatePayload).where(eq(tgSeasons.id, id)).returning();
+    if (!updated) {
+      res.status(404).json({ ok: false, error: 'Season not found.' });
+      return;
+    }
+
+    await writeAuditLog({
+      actorUid: req.profile!.uid,
+      actorEmail: req.profile!.email,
+      action: 'update_arena_season',
+      targetType: 'season',
+      targetId: String(id),
+      status: 'success',
+      details: { status: updated.status, title: updated.title },
+      ipAddress: getClientIp(req),
+    });
+
+    res.json({ ok: true, season: updated });
+  } catch (error) {
+    console.error('Update admin season failed:', error);
+    res.status(500).json({ ok: false, error: 'Unable to update season.' });
   }
 });
 

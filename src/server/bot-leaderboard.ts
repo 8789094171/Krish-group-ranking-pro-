@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import { dailyScores, groups, monthlyScores, weeklyScores } from '../db/schema.ts';
 import {
@@ -279,12 +279,63 @@ export async function buildLeaderboardView(params: {
     totalMessagesSum += entry.score;
   }
 
+  const streakByGroup = new Map<number, number>();
+  if (slice.length > 0) {
+    try {
+      const sliceIds = slice.map((s) => s.groupId);
+      const sinceDate = getPeriodKeysUtc(new Date(Date.now() - 35 * 86_400_000)).scoreDate;
+      const dsRows = await db
+        .select({
+          groupId: dailyScores.groupId,
+          scoreDate: dailyScores.scoreDate,
+        })
+        .from(dailyScores)
+        .where(
+          and(
+            inArray(dailyScores.groupId, sliceIds),
+            gte(dailyScores.scoreDate, sinceDate),
+            sql`${dailyScores.messageCount} > 0`
+          )
+        )
+        .orderBy(desc(dailyScores.scoreDate));
+
+      const datesByGroup = new Map<number, Set<string>>();
+      for (const r of dsRows) {
+        let set = datesByGroup.get(r.groupId);
+        if (!set) {
+          set = new Set();
+          datesByGroup.set(r.groupId, set);
+        }
+        set.add(r.scoreDate);
+      }
+
+      const todayKey = getPeriodKeysUtc(new Date()).scoreDate;
+      const yestKey = getPeriodKeysUtc(new Date(Date.now() - 86_400_000)).scoreDate;
+      for (const gid of sliceIds) {
+        const set = datesByGroup.get(gid);
+        if (!set || set.size === 0) continue;
+        let offsetDays = set.has(todayKey) ? 0 : set.has(yestKey) ? 1 : -1;
+        if (offsetDays < 0) continue;
+        let streak = 0;
+        while (streak < 35) {
+          const dKey = getPeriodKeysUtc(new Date(Date.now() - (offsetDays + streak) * 86_400_000)).scoreDate;
+          if (!set.has(dKey)) break;
+          streak += 1;
+        }
+        if (streak > 0) streakByGroup.set(gid, streak);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
   if (slice.length === 0) {
     lines.push('<i>No verified group rankings recorded for this period yet.</i>');
   } else {
     for (const item of slice) {
       const medal = getRankMedal(item.rank);
-      const streakIndicator = item.rank <= 3 ? ` ${fireIcon} 12d` : '';
+      const realStreak = streakByGroup.get(item.groupId) ?? 0;
+      const streakIndicator = realStreak >= 2 ? ` ${fireIcon} ${realStreak}d` : '';
       lines.push(
         `${medal} 👤 <b>${escapeHtml(item.title)}</b> — <code>${Math.round(item.score).toLocaleString()}</code>${streakIndicator}`
       );

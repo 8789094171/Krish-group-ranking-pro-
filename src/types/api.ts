@@ -1306,6 +1306,44 @@ export interface LiveGroupExtrasPayload {
     participants: number;
     totalScore: number;
   }>;
+  studio?: {
+    todayMessages: number;
+    weeklyMessages: number;
+    dailyGoal: {
+      target: number;
+      current: number;
+      progressPct: number;
+      achieved: boolean;
+    };
+    weeklyGoal: {
+      target: number;
+      current: number;
+      progressPct: number;
+      achieved: boolean;
+    };
+    comparisonVsLeader: {
+      leaderId: number;
+      leaderTitle: string;
+      leaderUsername: string | null;
+      leaderRank: number;
+      leaderScore: number;
+      leaderMembers: number;
+      scoreGap: number;
+      memberGap: number;
+    } | null;
+    channelEcosystem: {
+      totalChannels: number;
+      activeChannels: number;
+      totalSubscribers: number;
+    };
+    recentActivity: Array<{
+      id: number;
+      eventType: string;
+      pointsAwarded: number;
+      isAccepted: boolean;
+      eventTimestamp: string;
+    }>;
+  };
 }
 
 export interface LiveSearchResponse {
@@ -1424,5 +1462,209 @@ export interface LiveAiRecapPayload {
     primaryGroupTitle: string | null;
   }>;
 }
+
+export interface DailyDropReportPayload {
+  ok: boolean;
+  date: string;
+  availableDates: string[];
+  summary: {
+    totalMessages: number;
+    activeGroups: number;
+    activeMembers: number;
+    achievementsUnlocked: number;
+    yesterdayMessages: number;
+    deltaVsYesterdayPct: number | null;
+  };
+  biggestMovers: Array<{
+    groupId: number;
+    title: string;
+    username: string | null;
+    currentRank: number | null;
+    previousRank: number | null;
+    rankDelta: number;
+    messagesOnDate: number;
+    messagesYesterday: number;
+    messageDelta: number;
+  }>;
+  mostActiveGroups: Array<{
+    rank: number;
+    groupId: number;
+    title: string;
+    username: string | null;
+    messages: number;
+    activeParticipants: number;
+    score: number;
+  }>;
+  mostActiveMembers: Array<{
+    rank: number;
+    telegramUserId: string;
+    displayName: string;
+    username: string | null;
+    messages: number;
+    groupTitle: string | null;
+  }>;
+  newAchievements: Array<{
+    id: number;
+    title: string;
+    description: string;
+    badgeTier: string;
+    groupTitle: string | null;
+    unlockedAt: string;
+  }>;
+  snapshots: Array<{
+    snapshotDate: string;
+    scopeKey: string;
+    totalMessages: number;
+    activeMembers: number;
+    topMemberName: string | null;
+    topMemberCount: number;
+  }>;
+}
+
+export interface VerifiedAiInsightsPayload {
+  ok: boolean;
+  generatedAt: string;
+  language: 'en' | 'hi';
+  source: 'gemini' | 'verified_db_analytics';
+  model: string | null;
+  quota: {
+    allowed: boolean;
+    reason: string | null;
+    usedToday: number;
+    dailyLimit: number;
+  };
+  networkPerformance: {
+    scoreDate: string;
+    scoreWeek: string;
+    activeGroups: number;
+    messagesToday: number;
+    messagesYesterday: number;
+    messagesThisWeek: number;
+    dailyVsYesterdayPct: number | null;
+    dailyVsWeeklySharePct: number;
+  };
+  selectedGroup: {
+    id: number;
+    title: string;
+    username: string | null;
+    rank: number | null;
+    previousRank: number | null;
+    rankDelta: number;
+    memberCount: number;
+    score: number;
+    messagesToday: number;
+    messagesThisWeek: number;
+    totalMessages: number;
+    topMembers: Array<{ telegramUserId: string; name: string; username: string | null; messages: number }>;
+  } | null;
+  userVsGlobalOne: {
+    user: {
+      telegramUserId: string;
+      displayName: string;
+      username: string | null;
+      globalRank: number;
+      xp: number;
+      level: number;
+      coins: number;
+      streakDays: number;
+      totalMessages: number;
+    };
+    globalNumberOne: {
+      telegramUserId: string;
+      displayName: string;
+      username: string | null;
+      globalRank: number;
+      xp: number;
+      level: number;
+      streakDays: number;
+      totalMessages: number;
+    } | null;
+    xpGapToNumberOne: number;
+    messagesGapToNumberOne: number;
+    levelGapToNumberOne: number;
+  } | null;
+  gainingGroups: Array<{
+    id: number;
+    title: string;
+    username: string | null;
+    messagesToday: number;
+    messagesYesterday: number;
+    deltaMessages: number;
+    rankDelta: number;
+    currentRank: number | null;
+  }>;
+  losingGroups: Array<{
+    id: number;
+    title: string;
+    username: string | null;
+    messagesToday: number;
+    messagesYesterday: number;
+    deltaMessages: number;
+    rankDelta: number;
+    currentRank: number | null;
+  }>;
+  mostActiveUsers: Array<{
+    rank: number;
+    telegramUserId: string;
+    displayName: string;
+    username: string | null;
+    xp: number;
+    level: number;
+    totalMessages: number;
+    streakDays: number;
+  }>;
+  narrative: string;
+  insights: string[];
+}
+
+export interface EcosystemControlsPayload {
+  features: {
+    globalLeaderboards: boolean;
+    aiInsights: boolean;
+    krishArena: boolean;
+    groupStudio: boolean;
+    dailyDrop: boolean;
+    wrapped2026: boolean;
+    bilingualSupport: boolean;
+    onboardingGuide: boolean;
+  };
+  rewards: {
+    xpPerCoinMultiplier: number;
+    streakFreezeCoinCost: number;
+    gameBaseXp: number;
+    dailyMissionCoins: number;
+    dailyMissionXp: number;
+    weeklyChestCoins: number;
+    weeklyChestXp: number;
+  };
+  ai: {
+    enabled: boolean;
+    dailyLimit: number;
+    userDailyLimit: number;
+  };
+  missions: Array<{
+    key: string;
+    label: string;
+    desc: string;
+    target: number;
+    rewardXp: number;
+    rewardCoins: number;
+    enabled: boolean;
+  }>;
+  updatedAt: string;
+  updatedByUid: string | null;
+}
+
+export interface SeasonRecord {
+  id: number;
+  seasonNumber: number;
+  title: string;
+  status: string;
+  startedAt: string;
+  endedAt: string | null;
+  hallOfFameJson?: Array<{ rank: number; groupTitle: string; telegramChatId: string; score: number }>;
+  hallOfFame?: Array<{ rank: number; groupTitle: string; telegramChatId: string; score: number }>;
+}
+
 
 

@@ -179,6 +179,7 @@ import {
   getOrCreateSecurityProConfig,
   handleSecurityProMemberJoin,
 } from './krish-security-pro.ts';
+import { getActiveRankBoost } from './ranking-pro-upgrades.ts';
 
 // Sliding-window flood tracker: Map<`${groupId}:${actorHash}`, number[]>
 const recentActorMessageTimestamps = new Map<string, number[]>();
@@ -2793,7 +2794,12 @@ export async function processTelegramWebhookUpdate(
       }
     }
 
-    const pointsAwarded = isAccepted ? rules.messagePoints : 0;
+    const activeBoost = isAccepted
+      ? await getActiveRankBoost(chatId).catch(() => ({ active: false, multiplier: 1 }))
+      : { active: false, multiplier: 1 };
+    const pointsAwarded = isAccepted
+      ? Number((rules.messagePoints * activeBoost.multiplier).toFixed(2))
+      : 0;
 
     await db
       .insert(activityEvents)
@@ -2836,6 +2842,7 @@ export async function processTelegramWebhookUpdate(
         user: msg.from,
         rankingEnabled: settings.rankingEnabled,
         pointsPerMessage: settings.pointsPerMessage,
+        boostMultiplier: activeBoost.multiplier,
       });
 
       if (options?.deferAggregateRecompute) {

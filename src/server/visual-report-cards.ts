@@ -618,6 +618,117 @@ export async function renderWrappedStoryPng(params: {
 }
 
 // ============================================================
+// TEMPLATE 7B. Personal Wrapped 2026 Story Card (1080x1920 Vertical PNG)
+// ============================================================
+export async function renderPersonalWrappedStoryPng(params: {
+  year: number;
+  displayName: string;
+  username?: string | null;
+  rankLabel: string;
+  level: number;
+  xp: number;
+  coins: number;
+  streakDays: number;
+  bestStreak: number;
+  totalMessages: number;
+  gamesWon: number;
+  topGroups: Array<{ title: string; messages: number }>;
+  achievements: string[];
+  dataNote: string;
+}): Promise<Buffer> {
+  const W = 1080;
+  const H = 1920;
+
+  const groupRows = params.topGroups
+    .slice(0, 5)
+    .map((g, idx) => {
+      const y = 840 + idx * 84;
+      const accent = idx === 0 ? '#FDE68A' : idx === 1 ? '#E2E8F0' : idx === 2 ? '#F9A8D4' : '#7DD3FC';
+      return `
+        <g transform="translate(72, ${y})">
+          <rect width="936" height="68" rx="16" fill="rgba(15, 11, 34, 0.82)" stroke="${accent}" stroke-opacity="0.48" stroke-width="1.3" />
+          <text x="26" y="42" fill="${accent}" font-family="DejaVu Sans, Arial, sans-serif" font-size="24" font-weight="900">#${idx + 1}</text>
+          <text x="86" y="42" fill="#FFFFFF" font-family="DejaVu Sans, Arial, sans-serif" font-size="24" font-weight="700">${svgSafeText(g.title, 28)}</text>
+          <text x="910" y="42" text-anchor="end" fill="#FDE68A" font-family="DejaVu Sans, Arial, sans-serif" font-size="22" font-weight="800">${fmtNum(g.messages)} msgs</text>
+        </g>
+      `;
+    })
+    .join('');
+
+  const achRows = params.achievements
+    .slice(0, 4)
+    .map((a, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const x = 72 + col * 480;
+      const y = 1380 + row * 116;
+      const accent = idx % 2 === 0 ? '#FDE68A' : '#F9A8D4';
+      return `
+        <g transform="translate(${x}, ${y})">
+          <rect width="456" height="96" rx="18" fill="url(#cardGlass)" stroke="${accent}" stroke-opacity="0.48" stroke-width="1.4" />
+          <text x="24" y="42" fill="${accent}" font-family="DejaVu Sans, Arial, sans-serif" font-size="16" font-weight="800">UNLOCKED MILESTONE</text>
+          <text x="24" y="74" fill="#FFFFFF" font-family="DejaVu Sans, Arial, sans-serif" font-size="22" font-weight="700">${svgSafeText(a, 28)}</text>
+        </g>
+      `;
+    })
+    .join('');
+
+  const handleLabel = params.username ? `@${params.username.replace(/^@/, '')}` : 'KRISH ARENA COMPETITOR';
+
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+      ${baseDefs(W, H)}
+      <text x="540" y="96" text-anchor="middle" fill="#F9A8D4" font-family="DejaVu Sans, Arial, sans-serif" font-size="22" font-weight="800" letter-spacing="5">${svgSafeText(BRAND_TITLE)}</text>
+      <text x="540" y="182" text-anchor="middle" fill="#FFFFFF" font-family="DejaVu Sans, Arial, sans-serif" font-size="70" font-weight="900">MY WRAPPED ${params.year}</text>
+      <rect x="220" y="214" width="640" height="54" rx="16" fill="rgba(249,168,212,0.22)" stroke="#F9A8D4" stroke-width="1.6" />
+      <text x="540" y="249" text-anchor="middle" fill="#FFFFFF" font-family="DejaVu Sans, Arial, sans-serif" font-size="26" font-weight="800">${svgSafeText(params.displayName, 28)}  •  ${svgSafeText(handleLabel, 20)}</text>
+
+      <g transform="translate(72, 308)">
+        <rect width="452" height="162" rx="20" fill="url(#cardGlass)" stroke="rgba(253,230,138,0.50)" stroke-width="1.6" />
+        <text x="28" y="46" fill="#CBD5E1" font-family="DejaVu Sans, Arial, sans-serif" font-size="19" font-weight="700">GLOBAL RANKING</text>
+        <text x="28" y="112" fill="#FDE68A" font-family="DejaVu Sans, Arial, sans-serif" font-size="52" font-weight="900">${svgSafeText(params.rankLabel, 16)}</text>
+        <text x="28" y="144" fill="#E2E8F0" font-family="DejaVu Sans, Arial, sans-serif" font-size="17">Level ${params.level} Competitor</text>
+      </g>
+      <g transform="translate(556, 308)">
+        <rect width="452" height="162" rx="20" fill="url(#cardGlass)" stroke="rgba(249,168,212,0.50)" stroke-width="1.6" />
+        <text x="28" y="46" fill="#CBD5E1" font-family="DejaVu Sans, Arial, sans-serif" font-size="19" font-weight="700">VERIFIED MESSAGES</text>
+        <text x="28" y="112" fill="#F9A8D4" font-family="DejaVu Sans, Arial, sans-serif" font-size="52" font-weight="900">${fmtNum(params.totalMessages)}</text>
+        <text x="28" y="144" fill="#E2E8F0" font-family="DejaVu Sans, Arial, sans-serif" font-size="17">Across Active Communities</text>
+      </g>
+
+      <g transform="translate(72, 494)">
+        <rect width="452" height="156" rx="20" fill="url(#cardGlass)" stroke="rgba(125,211,252,0.48)" stroke-width="1.6" />
+        <text x="28" y="46" fill="#CBD5E1" font-family="DejaVu Sans, Arial, sans-serif" font-size="19" font-weight="700">XP &amp; COINS</text>
+        <text x="28" y="106" fill="#7DD3FC" font-family="DejaVu Sans, Arial, sans-serif" font-size="44" font-weight="900">${fmtNum(params.xp)} XP</text>
+        <text x="28" y="138" fill="#FDE68A" font-family="DejaVu Sans, Arial, sans-serif" font-size="18">${fmtNum(params.coins)} Coins Balance</text>
+      </g>
+      <g transform="translate(556, 494)">
+        <rect width="452" height="156" rx="20" fill="url(#cardGlass)" stroke="rgba(196,181,253,0.48)" stroke-width="1.6" />
+        <text x="28" y="46" fill="#CBD5E1" font-family="DejaVu Sans, Arial, sans-serif" font-size="19" font-weight="700">STREAK &amp; VICTORIES</text>
+        <text x="28" y="106" fill="#FFFFFF" font-family="DejaVu Sans, Arial, sans-serif" font-size="44" font-weight="900">${params.streakDays}d Streak</text>
+        <text x="28" y="138" fill="#E2E8F0" font-family="DejaVu Sans, Arial, sans-serif" font-size="18">Best: ${params.bestStreak}d  •  ${fmtNum(params.gamesWon)} Game Wins</text>
+      </g>
+
+      <text x="72" y="796" fill="#FDE68A" font-family="DejaVu Sans, Arial, sans-serif" font-size="26" font-weight="800" letter-spacing="2">YOUR MOST ACTIVE GROUPS</text>
+      ${
+        groupRows ||
+        `<text x="540" y="990" text-anchor="middle" fill="#CBD5E1" font-family="DejaVu Sans, Arial, sans-serif" font-size="24">Join active tracked groups to record group stats.</text>`
+      }
+
+      <text x="72" y="1340" fill="#F9A8D4" font-family="DejaVu Sans, Arial, sans-serif" font-size="26" font-weight="800" letter-spacing="2">PERSONAL ACHIEVEMENTS</text>
+      ${
+        achRows ||
+        `<text x="540" y="1480" text-anchor="middle" fill="#CBD5E1" font-family="DejaVu Sans, Arial, sans-serif" font-size="24">Complete Arena missions to unlock milestone badges!</text>`
+      }
+
+      <text x="540" y="1822" text-anchor="middle" fill="#CBD5E1" font-family="DejaVu Sans, Arial, sans-serif" font-size="18">${svgSafeText(params.dataNote, 78)}</text>
+      <text x="540" y="1868" text-anchor="middle" fill="#FDE68A" font-family="DejaVu Sans, Arial, sans-serif" font-size="22" font-weight="800" letter-spacing="2">@cchatfightbot  •  ${svgSafeText(BRAND_TITLE)}</text>
+    </svg>
+  `;
+  return renderAnimeCardPng(svg, W, H, 'vertical');
+}
+
+// ============================================================
 // TEMPLATE 8. Achievement Card (/memberachievements, /mybadges) (1200x720)
 // ============================================================
 export async function renderAchievementCardPng(params: {

@@ -4,6 +4,7 @@ import {
   Award,
   BarChart3,
   Bell,
+  BookOpen,
   Bot,
   Cpu,
   Crown,
@@ -18,6 +19,7 @@ import {
   HelpCircle,
   Home,
   KeyRound,
+  Languages,
   LayoutDashboard,
   Link2,
   LogIn,
@@ -48,8 +50,10 @@ import {
 } from 'lucide-react';
 import crownAvatar from '../assets/images/krish_avatar_crown_1796667193837.jpg';
 import { useAuth } from '../context/AuthContext';
+import { useLanguage } from '../context/LanguageContext';
 import { apiRequest } from '../lib/api';
 import { PWAInstallButton } from './PWAInstallButton';
+import { QuickCommandToolbar } from './QuickCommandToolbar';
 
 export const BOT_ADD_TO_GROUP_URL = 'https://t.me/cchatfightbot?startgroup=true';
 
@@ -132,6 +136,7 @@ interface LayoutProps {
   onNavigate: (route: RouteKey) => void;
   onGlobalSearch: (query: string) => void;
   onOpenConnect: (mode?: 'group' | 'channel') => void;
+  onOpenGuide?: () => void;
   children: React.ReactNode;
 }
 
@@ -248,9 +253,11 @@ export const Layout: React.FC<LayoutProps> = ({
   onNavigate,
   onGlobalSearch,
   onOpenConnect,
+  onOpenGuide,
   children,
 }) => {
   const { user, profile, signOut, getIdToken } = useAuth();
+  const { lang, toggleLang, t, navLabel } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [unreadCount, setUnreadCount] = useState(0);
@@ -401,7 +408,7 @@ export const Layout: React.FC<LayoutProps> = ({
               <Icon
                 className={`h-4 w-4 shrink-0 ${active ? activeIconColor : 'text-slate-500'}`}
               />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate">{navLabel(item.key, item.label)}</span>
             </button>
           );
         })}
@@ -590,7 +597,7 @@ export const Layout: React.FC<LayoutProps> = ({
                         : 'text-slate-300 border border-transparent hover:bg-white/[0.05] hover:text-white'
                     }`}
                   >
-                    {item.label}
+                    {navLabel(item.key, item.label)}
                   </button>
                 );
               })}
@@ -598,17 +605,39 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
 
           {/* Search + Actions */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <form onSubmit={handleSearchSubmit} className="relative hidden md:block">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search groups, @users, ID…"
-                className="glass-input w-48 rounded-xl py-1.5 pr-3 pl-8 text-xs xl:w-60"
+                placeholder={t('Search groups, @users, ID…', 'ग्रुप, @यूज़र या ID खोजें…')}
+                className="glass-input w-44 rounded-xl py-1.5 pr-3 pl-8 text-xs xl:w-52"
               />
             </form>
+
+            <button
+              type="button"
+              onClick={() => toggleLang()}
+              title={t('Switch to Hindi (हिंदी)', 'अंग्रेज़ी में बदलें (English)')}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-sky-400/25 bg-[#0d1630] px-2.5 py-1.5 font-mono text-[11px] font-bold text-sky-200 transition-colors hover:border-amber-400/45 hover:text-amber-300"
+            >
+              <Languages className="h-3.5 w-3.5 text-sky-400" />
+              <span>{lang === 'en' ? 'EN' : 'हि'}</span>
+            </button>
+
+            {onOpenGuide && (
+              <button
+                type="button"
+                onClick={onOpenGuide}
+                title={t('Beginner Guide', 'शुरुआती गाइड')}
+                className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-sky-400/25 bg-[#0d1630] px-2.5 py-1.5 text-[11px] font-semibold text-slate-200 transition-colors hover:border-amber-400/45 hover:text-amber-300"
+              >
+                <BookOpen className="h-3.5 w-3.5 text-amber-300" />
+                <span className="hidden xl:inline">{t('Guide', 'गाइड')}</span>
+              </button>
+            )}
 
             {user && (
               <div ref={notifContainerRef} className="relative">
@@ -719,6 +748,9 @@ export const Layout: React.FC<LayoutProps> = ({
 
         {/* Main Workspace */}
         <main className="mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 pb-24 lg:px-7 lg:pb-10">
+          {!['login', 'signup', 'forgot-password'].includes(currentRoute) && (
+            <QuickCommandToolbar currentRoute={currentRoute} onNavigate={onNavigate} />
+          )}
           <div key={currentRoute} className="page-transition-enter">
             {children}
           </div>

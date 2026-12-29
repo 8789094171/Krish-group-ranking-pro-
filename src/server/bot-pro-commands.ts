@@ -26,6 +26,7 @@ import {
   isTelegramChatAdministrator,
   sendTelegramMessage,
 } from './telegram.ts';
+import { maybeNotifyTierPromotion } from './ranking-pro-upgrades.ts';
 
 type TelegramInlineKeyboardMarkup = {
   inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>>;
@@ -328,11 +329,14 @@ export async function recordUserActivityPoints(params: {
   };
   rankingEnabled: boolean;
   pointsPerMessage: number;
+  boostMultiplier?: number;
 }): Promise<void> {
   if (!params.user || params.user.is_bot) return;
 
   const tgUserId = String(params.user.id);
-  const deltaPoints = params.rankingEnabled ? Math.max(1, Math.min(20, params.pointsPerMessage || 1)) : 0;
+  const baseDelta = Math.max(1, Math.min(20, params.pointsPerMessage || 1));
+  const mult = Math.max(1, Math.min(5, params.boostMultiplier || 1));
+  const deltaPoints = params.rankingEnabled ? Math.max(1, Math.min(100, Math.round(baseDelta * mult))) : 0;
   const now = new Date();
 
   try {
@@ -372,6 +376,23 @@ export async function recordUserActivityPoints(params: {
       });
 
     if (row) {
+      if (deltaPoints > 0) {
+        const previousPoints = Math.max(0, row.rankingPoints - deltaPoints);
+        const displayName = formatDisplayName(
+          params.user.first_name,
+          params.user.last_name,
+          params.user.username,
+          tgUserId
+        );
+        void maybeNotifyTierPromotion({
+          telegramChatId: params.telegramChatId,
+          userId: tgUserId,
+          displayName,
+          previousPoints,
+          newPoints: row.rankingPoints,
+        }).catch(() => {});
+      }
+
       if (row.messagesCount === 1) {
         await awardUserGift({
           telegramUserId: tgUserId,

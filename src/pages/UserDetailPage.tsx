@@ -3,9 +3,11 @@ import {
   ArrowLeft,
   ArrowRight,
   Award,
+  Download,
   Flame,
   Gamepad2,
   Gift,
+  History,
   ShieldCheck,
   Trophy,
   Users,
@@ -25,6 +27,10 @@ export const UserDetailPage: React.FC<UserDetailPageProps> = ({
   onSelectGroup,
 }) => {
   const [data, setData] = useState<LiveUserDetailPayload | null>(null);
+  const [history, setHistory] = useState<{
+    dailyTimeline: Array<{ date: string; messages: number }>;
+    groupBreakdown: Array<{ groupId: number; groupTitle: string; messagesCount: number; rankingPoints: number }>;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,10 +38,16 @@ export const UserDetailPage: React.FC<UserDetailPageProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const res = await apiRequest<LiveUserDetailPayload>(
-        `/api/live/users/${encodeURIComponent(telegramUserId)}`
-      );
+      const [res, histRes] = await Promise.all([
+        apiRequest<LiveUserDetailPayload>(`/api/live/users/${encodeURIComponent(telegramUserId)}`),
+        apiRequest<{
+          ok: boolean;
+          dailyTimeline: Array<{ date: string; messages: number }>;
+          groupBreakdown: Array<{ groupId: number; groupTitle: string; messagesCount: number; rankingPoints: number }>;
+        }>(`/api/live/users/${encodeURIComponent(telegramUserId)}/history`).catch(() => null),
+      ]);
       setData(res);
+      if (histRes) setHistory(histRes);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load member profile.');
     } finally {
@@ -87,9 +99,29 @@ export const UserDetailPage: React.FC<UserDetailPageProps> = ({
           Back to User Leaderboard
         </button>
 
-        <div className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-400">
-          <ShieldCheck className="h-4 w-4 text-sky-400" />
-          Public Privacy-Safe Member Profile
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={`/api/live/users/${encodeURIComponent(profile.telegramUserId)}/card.png`}
+            target="_blank"
+            rel="noreferrer"
+            className="glass-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold"
+          >
+            <Download className="h-3.5 w-3.5 text-sky-400" />
+            Profile Card PNG
+          </a>
+          <a
+            href={`/api/live/wrapped-2026/card.png?mode=user&telegramUserId=${encodeURIComponent(profile.telegramUserId)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="glass-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Wrapped 2026 (1080×1920)
+          </a>
+          <div className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-400">
+            <ShieldCheck className="h-4 w-4 text-sky-400" />
+            Verified Profile
+          </div>
         </div>
       </div>
 
@@ -313,6 +345,29 @@ export const UserDetailPage: React.FC<UserDetailPageProps> = ({
           </div>
         </section>
       </div>
+
+      {/* Ranking & Message Activity History */}
+      {history && history.dailyTimeline.length > 0 && (
+        <section className="glass-panel rounded-2xl p-5 sm:p-6">
+          <div className="mb-3 flex items-center gap-2">
+            <History className="h-4.5 w-4.5 text-amber-400" />
+            <h2 className="font-display text-base font-bold text-white">
+              Recent Daily Participation Timeline
+            </h2>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7 tabular-nums">
+            {history.dailyTimeline.map((pt) => (
+              <div key={pt.date} className="rounded-xl border border-white/10 bg-[#081024] p-3 text-center">
+                <p className="font-mono text-[10px] text-slate-400">{pt.date}</p>
+                <p className="mt-1 font-display text-lg font-bold text-amber-300">
+                  {pt.messages.toLocaleString()}
+                </p>
+                <p className="text-[10px] text-slate-500">msgs</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 };

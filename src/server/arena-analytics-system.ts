@@ -40,6 +40,11 @@ import {
   renderWrappedStoryPng,
   sendPhotoWithTextFallback,
 } from './visual-report-cards.ts';
+import {
+  buildVerifiedAiInsightsReport,
+  getEcosystemControls,
+  getUserLanguage,
+} from './ecosystem-pro-engine.ts';
 
 function getPeriodKeysUtc() {
   const k = getPeriodKeysUtcCore();
@@ -1362,7 +1367,7 @@ export async function handleArenaAnalyticsCommand(params: {
         ],
       ];
       if (appUrl) {
-        buttons.unshift([{ text: '🚀 Open KRISH Arena Mini App', url: `${appUrl}/arena` }]);
+        buttons.unshift([{ text: '🌐 Open KRISH Arena Web Dashboard', url: `${appUrl}/arena` }]);
       }
 
       return reply(
@@ -1400,6 +1405,7 @@ export async function handleArenaAnalyticsCommand(params: {
     }
 
     case 'missions': {
+      const controls = await getEcosystemControls();
       const state = await getOrCreateUserArenaState(userIdStr);
       const msgStats = await pool.query<{ today_msgs: number; week_msgs: number }>(
         `SELECT COUNT(*) FILTER (WHERE created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC'))::int AS today_msgs,
@@ -1412,15 +1418,19 @@ export async function handleArenaAnalyticsCommand(params: {
       const weekMsgs = Number(msgStats.rows[0]?.week_msgs ?? 0);
       const dailyDone = state.last_daily_mission_date === keys.dayKey;
       const weeklyDone = state.last_weekly_chest_key === keys.weekKey;
+      const dailyCfg = controls.missions.find((m) => m.key === 'daily_spark');
+      const weeklyCfg = controls.missions.find((m) => m.key === 'weekly_grinder');
+      const dailyTarget = dailyCfg?.target ?? 5;
+      const weeklyTarget = weeklyCfg?.target ?? 25;
 
       return reply(
         `🎯 <b>ARENA MISSIONS — ${escapeHtml(userDisplayName)}</b>\n\n` +
-          `1. <b>Daily Activity Mission</b> (5+ messages today)\n` +
-          `   Progress: <b>${Math.min(todayMsgs, 5)}/5</b> • Reward: +150 coins & +75 XP\n` +
-          `   Status: ${dailyDone ? '✅ Claimed Today' : todayMsgs >= 5 ? '🟢 Ready! Run /dailymission' : '⏳ In Progress'}\n\n` +
-          `2. <b>Weekly Chest Mission</b> (25+ messages this week)\n` +
-          `   Progress: <b>${Math.min(weekMsgs, 25)}/25</b> • Reward: +600 coins & +250 XP\n` +
-          `   Status: ${weeklyDone ? '✅ Claimed This Week' : weekMsgs >= 25 ? '🟢 Ready! Run /weeklychest' : '⏳ In Progress'}`,
+          `1. <b>Daily Activity Mission</b> (${dailyTarget}+ messages today)\n` +
+          `   Progress: <b>${Math.min(todayMsgs, dailyTarget)}/${dailyTarget}</b> • Reward: +${controls.rewards.dailyMissionCoins} coins &amp; +${controls.rewards.dailyMissionXp} XP\n` +
+          `   Status: ${dailyDone ? '✅ Claimed Today' : todayMsgs >= dailyTarget ? '🟢 Ready! Run /dailymission' : '⏳ In Progress'}\n\n` +
+          `2. <b>Weekly Chest Mission</b> (${weeklyTarget}+ messages this week)\n` +
+          `   Progress: <b>${Math.min(weekMsgs, weeklyTarget)}/${weeklyTarget}</b> • Reward: +${controls.rewards.weeklyChestCoins} coins &amp; +${controls.rewards.weeklyChestXp} XP\n` +
+          `   Status: ${weeklyDone ? '✅ Claimed This Week' : weekMsgs >= weeklyTarget ? '🟢 Ready! Run /weeklychest' : '⏳ In Progress'}`,
         {
           inline_keyboard: [
             [
@@ -1433,6 +1443,8 @@ export async function handleArenaAnalyticsCommand(params: {
     }
 
     case 'dailymission': {
+      const controls = await getEcosystemControls();
+      const dailyTarget = controls.missions.find((m) => m.key === 'daily_spark')?.target ?? 5;
       const state = await getOrCreateUserArenaState(userIdStr);
       if (state.last_daily_mission_date === keys.dayKey) {
         return reply('✅ You already claimed your <b>Daily Mission</b> reward today. Come back tomorrow!');
@@ -1446,11 +1458,11 @@ export async function handleArenaAnalyticsCommand(params: {
         [userIdStr]
       );
       const todayMsgs = Number(msgStats.rows[0]?.today_msgs ?? 0);
-      if (todayMsgs < 5) {
+      if (todayMsgs < dailyTarget) {
         return reply(
           `⏳ <b>Daily Mission In Progress</b>\n\n` +
-            `Send at least <b>5 messages</b> in active groups today to unlock your reward.\n` +
-            `Current Progress: <b>${todayMsgs}/5</b>`
+            `Send at least <b>${dailyTarget} messages</b> in active groups today to unlock your reward.\n` +
+            `Current Progress: <b>${todayMsgs}/${dailyTarget}</b>`
         );
       }
 
@@ -1469,8 +1481,8 @@ export async function handleArenaAnalyticsCommand(params: {
         telegramUserId: userIdStr,
         username: from?.username || null,
         firstName: userDisplayName,
-        coinsDelta: 150,
-        xpDelta: 75,
+        coinsDelta: controls.rewards.dailyMissionCoins,
+        xpDelta: controls.rewards.dailyMissionXp,
         txType: 'daily_mission_claim',
         description: `Daily mission reward (${keys.dayKey})`,
         txKey: `daily_mission_${userIdStr}_${keys.dayKey}`,
@@ -1479,13 +1491,15 @@ export async function handleArenaAnalyticsCommand(params: {
 
       return reply(
         `🎉 <b>DAILY MISSION COMPLETED!</b>\n\n` +
-          `💰 Reward: <b>+150 coins</b>\n` +
-          `⚡ Experience: <b>+75 XP</b>\n` +
+          `💰 Reward: <b>+${controls.rewards.dailyMissionCoins} coins</b>\n` +
+          `⚡ Experience: <b>+${controls.rewards.dailyMissionXp} XP</b>\n` +
           `💬 Recorded Messages Today: <b>${todayMsgs}</b>`
       );
     }
 
     case 'weeklychest': {
+      const controls = await getEcosystemControls();
+      const weeklyTarget = controls.missions.find((m) => m.key === 'weekly_grinder')?.target ?? 25;
       const state = await getOrCreateUserArenaState(userIdStr);
       if (state.last_weekly_chest_key === keys.weekKey) {
         return reply('✅ You already opened your <b>Weekly Chest</b> this week!');
@@ -1499,11 +1513,11 @@ export async function handleArenaAnalyticsCommand(params: {
         [userIdStr]
       );
       const weekMsgs = Number(msgStats.rows[0]?.week_msgs ?? 0);
-      if (weekMsgs < 25) {
+      if (weekMsgs < weeklyTarget) {
         return reply(
           `🧰 <b>Weekly Chest Locked</b>\n\n` +
-            `Reach <b>25 recorded messages</b> this week to open your Weekly Chest.\n` +
-            `Current Progress: <b>${weekMsgs}/25</b>`
+            `Reach <b>${weeklyTarget} recorded messages</b> this week to open your Weekly Chest.\n` +
+            `Current Progress: <b>${weekMsgs}/${weeklyTarget}</b>`
         );
       }
 
@@ -1522,8 +1536,8 @@ export async function handleArenaAnalyticsCommand(params: {
         telegramUserId: userIdStr,
         username: from?.username || null,
         firstName: userDisplayName,
-        coinsDelta: 600,
-        xpDelta: 250,
+        coinsDelta: controls.rewards.weeklyChestCoins,
+        xpDelta: controls.rewards.weeklyChestXp,
         txType: 'weekly_chest_claim',
         description: `Weekly chest reward (${keys.weekKey})`,
         txKey: `weekly_chest_${userIdStr}_${keys.weekKey}`,
@@ -1532,8 +1546,8 @@ export async function handleArenaAnalyticsCommand(params: {
 
       return reply(
         `🧰 <b>WEEKLY CHEST OPENED!</b>\n\n` +
-          `💰 Coins: <b>+600 coins</b>\n` +
-          `⚡ Experience: <b>+250 XP</b>\n` +
+          `💰 Coins: <b>+${controls.rewards.weeklyChestCoins} coins</b>\n` +
+          `⚡ Experience: <b>+${controls.rewards.weeklyChestXp} XP</b>\n` +
           `🧊 Bonus: <b>+1 Streak Freeze</b> (Total: ${claimed.rows[0].streak_freezes})`
       );
     }
@@ -1666,14 +1680,15 @@ export async function handleArenaAnalyticsCommand(params: {
     }
 
     case 'streakfreeze': {
+      const controls = await getEcosystemControls();
       const state = await getOrCreateUserArenaState(userIdStr);
+      const cost = controls.rewards.streakFreezeCoinCost;
       if (args[0]?.toLowerCase() === 'buy') {
         const profile = await ensureTgUserProfile({
           telegramUserId: userIdStr,
           username: from?.username || null,
           firstName: userDisplayName,
         });
-        const cost = 500;
         if (profile.coins < cost) {
           return reply(`⚠️ A Streak Freeze costs <b>${cost} coins</b>. Your balance: <b>${profile.coins} coins</b>.`);
         }
@@ -1702,7 +1717,7 @@ export async function handleArenaAnalyticsCommand(params: {
       return reply(
         `🧊 <b>STREAK FREEZE INVENTORY</b>\n\n` +
           `Available Freezes: <b>${state.streak_freezes}</b>\n` +
-          `Buy an extra freeze for 500 coins: <code>/streakfreeze buy</code>\n` +
+          `Buy an extra freeze for ${cost} coins: <code>/streakfreeze buy</code>\n` +
           `Restore an interrupted streak: <code>/streakrescue</code>`
       );
     }
@@ -1899,124 +1914,54 @@ export async function handleArenaAnalyticsCommand(params: {
     }
 
     case 'aiinsights': {
+      const controls = await getEcosystemControls();
+      if (!controls.features.aiInsights) {
+        return reply('⏸️ AI Insights are currently paused by platform administrators.');
+      }
+      const lang = await getUserLanguage(userIdStr);
       const group = isGroup ? await params.ensureGroupRegistered(message.chat) : null;
-      const targetGroup =
-        group ||
-        (
-          await db
-            .select()
-            .from(groups)
-            .where(eq(groups.isActive, true))
-            .orderBy(desc(groups.allTimeScore))
-            .limit(1)
-        )[0] ||
-        null;
+      const report = await buildVerifiedAiInsightsReport({
+        groupId: group?.id ?? null,
+        telegramUserId: userIdStr,
+        generateNarrative: true,
+        lang,
+      });
 
-      if (!targetGroup) {
+      if (!report.selectedGroup) {
         return reply('🧠 <b>AI GROUP INSIGHTS</b>\n\nNo group data available yet.');
       }
 
-      const [agg, todayAgg, weekAgg, rankPos, topContribs] = await Promise.all([
-        pool.query<{ total_msgs: number; active_members: number }>(
-          `SELECT COALESCE(SUM(messages_count), 0)::int AS total_msgs,
-                  COUNT(*) FILTER (WHERE messages_count > 0)::int AS active_members
-           FROM group_user_stats WHERE group_id = $1`,
-          [targetGroup.id]
-        ),
-        pool.query<{ today_msgs: number }>(
-          `SELECT COALESCE(message_count, 0)::int AS today_msgs
-           FROM daily_scores WHERE group_id = $1 AND score_date = $2 LIMIT 1`,
-          [targetGroup.id, keys.dayKey]
-        ),
-        pool.query<{ week_msgs: number }>(
-          `SELECT COALESCE(message_count, 0)::int AS week_msgs
-           FROM weekly_scores WHERE group_id = $1 AND score_week = $2 LIMIT 1`,
-          [targetGroup.id, keys.weekKey]
-        ),
-        getGroupRankPosition(targetGroup.id),
-        db
-          .select()
-          .from(groupUserStats)
-          .where(eq(groupUserStats.groupId, targetGroup.id))
-          .orderBy(desc(groupUserStats.messagesCount))
-          .limit(3),
-      ]);
-
-      const stats = {
-        total_msgs: Number(agg.rows[0]?.total_msgs ?? 0),
-        today_msgs: Number(todayAgg.rows[0]?.today_msgs ?? 0),
-        week_msgs: Number(weekAgg.rows[0]?.week_msgs ?? 0),
-        active_members: Number(agg.rows[0]?.active_members ?? 0),
-      };
-      const groupScore = Math.round(Number(targetGroup.allTimeScore || 0));
-      const rankLabel = rankPos ? `#${rankPos}` : 'Unranked';
-      let bullets: string[] = [];
-      let modelLabel = 'Live Metrics';
-
-      const ai = getAiClient();
-      if (ai) {
-        try {
-          const { response, model } = await generateContentWithFallback({
-            ai,
-            channel: 'telegram',
-            feature: 'arena_aiinsights',
-            telegramUserId: userIdStr,
-            telegramChatId: chatIdStr,
-            contents:
-              `Generate 4 short, actionable English analytics insights (1 sentence each, separated by newlines, no markdown bullets) ` +
-              `based ONLY on these verified Telegram group stats:\n` +
-              `Group: ${targetGroup.title}\n` +
-              `Global Rank: ${rankLabel}\n` +
-              `Score: ${groupScore}\n` +
-              `Members: ${targetGroup.memberCount}\n` +
-              `Active Contributors: ${stats.active_members}\n` +
-              `Total Recorded Messages: ${stats.total_msgs}\n` +
-              `Today Messages: ${stats.today_msgs}\n` +
-              `Weekly Messages: ${stats.week_msgs}\n` +
-              `Top Contributors: ${topContribs.map((c) => `${c.firstName} (${c.messagesCount})`).join(', ') || 'None yet'}`,
-          });
-          const rawLines = (response.text || '')
-            .split('\n')
-            .map((l) => l.replace(/^[\s•\-\*\d.)]+/, '').trim())
-            .filter((l) => l.length > 10);
-          if (rawLines.length > 0) {
-            bullets = rawLines.slice(0, 4);
-            modelLabel = model;
-          }
-        } catch (err) {
-          console.warn('[ArenaAI:aiinsights] Gemini error:', err instanceof Error ? err.message : err);
-        }
-      }
-
-      if (bullets.length === 0) {
-        bullets = [
-          `Recorded ${stats.total_msgs.toLocaleString('en-US')} total messages with ${stats.week_msgs.toLocaleString('en-US')} this week.`,
-          `${stats.active_members} tracked contributors out of ${targetGroup.memberCount.toLocaleString('en-US')} total members.`,
-          `Current verified standing is ${rankLabel} with ${groupScore.toLocaleString('en-US')} ranking points.`,
-          `Run /startevent or /missions to lift daily engagement and climb the global leaderboard.`,
-        ];
-      }
+      const sg = report.selectedGroup;
+      const rankLabel = sg.rank ? `#${sg.rank}` : 'Unranked';
+      const rankDeltaTag =
+        sg.rankDelta > 0 ? ` (▲${sg.rankDelta})` : sg.rankDelta < 0 ? ` (▼${Math.abs(sg.rankDelta)})` : '';
+      const h2h = report.userVsGlobalOne;
+      const h2hLine =
+        h2h && h2h.globalNumberOne
+          ? `\n⚔️ vs Global #1 (${escapeHtml(h2h.globalNumberOne.displayName)}): <b>${h2h.xpGapToNumberOne.toLocaleString('en-US')} XP gap</b>`
+          : '';
 
       const caption =
-        `🧠 <b>AI ANALYTICS INSIGHTS — ${escapeHtml(targetGroup.title)}</b>\n` +
-        `🏆 Rank: <b>${rankLabel}</b> • 💬 Messages: <b>${stats.total_msgs.toLocaleString('en-US')}</b> • 👥 Active: <b>${stats.active_members}</b>\n\n` +
-        bullets.map((b) => `• ${escapeHtml(b)}`).join('\n');
+        `🧠 <b>AI ANALYTICS INSIGHTS — ${escapeHtml(sg.title)}</b>\n` +
+        `🏆 Rank: <b>${rankLabel}${rankDeltaTag}</b> • 💬 Week: <b>${sg.messagesThisWeek.toLocaleString('en-US')}</b> • 📅 Today: <b>${sg.messagesToday.toLocaleString('en-US')}</b>` +
+        `${h2hLine}\n\n` +
+        report.insights.map((b) => `• ${escapeHtml(b)}`).join('\n');
 
       const delivery = await sendPhotoWithTextFallback({
         chatId,
         replyToMessageId: message.message_id,
-        filename: `aiinsights_${targetGroup.id}.png`,
+        filename: `aiinsights_${sg.id}.png`,
         caption,
         fallbackText: caption,
         renderPng: () =>
           renderAiInsightsCardPng({
-            groupTitle: targetGroup.title,
-            modelLabel,
-            totalMessages: stats.total_msgs,
-            activeMembers: stats.active_members,
+            groupTitle: sg.title,
+            modelLabel: report.model || 'Verified DB Engine',
+            totalMessages: sg.totalMessages,
+            activeMembers: sg.memberCount,
             rankLabel,
-            headline: `Engagement Diagnostic • ${stats.today_msgs} msgs today / ${stats.week_msgs} this week`,
-            bullets,
+            headline: `Today: ${sg.messagesToday} msgs • Week: ${sg.messagesThisWeek} msgs`,
+            bullets: report.insights,
           }),
       });
       return {

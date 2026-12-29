@@ -33,9 +33,11 @@ import type {
   AdminUserWithPermissions,
   AuditLogRecord,
   ConnectedBotRecord,
+  EcosystemControlsPayload,
   GroupReportRecord,
   IntegrationStatus,
   ScoreRuleRecord,
+  SeasonRecord,
 } from '../types/api';
 
 interface AdminPageProps {
@@ -45,7 +47,16 @@ interface AdminPageProps {
   onNavigate?: (route: RouteKey) => void;
 }
 
-type AdminTab = 'overview' | 'users' | 'bots' | 'emoji' | 'picwork' | 'rankings' | 'reports' | 'audit';
+type AdminTab =
+  | 'overview'
+  | 'ecosystem'
+  | 'users'
+  | 'bots'
+  | 'emoji'
+  | 'picwork'
+  | 'rankings'
+  | 'reports'
+  | 'audit';
 
 interface EmojiSystemResponse {
   ok: boolean;
@@ -120,10 +131,16 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Maintenance + Webhook form state
+  // Maintenance + Webhook + Ecosystem form state
   const [maintEnabled, setMaintEnabled] = useState(false);
   const [maintMessage, setMaintMessage] = useState('');
   const [webhookUrl, setWebhookUrl] = useState(integration?.expectedWebhookUrl || '');
+  const [ecoControls, setEcoControls] = useState<EcosystemControlsPayload | null>(null);
+  const [aiTelemetry, setAiTelemetry] = useState<{ usedToday: number; totalCalls: number; failedCalls: number } | null>(
+    null
+  );
+  const [seasons, setSeasons] = useState<SeasonRecord[]>([]);
+  const [newSeasonTitle, setNewSeasonTitle] = useState('');
 
   const loadAdminData = useCallback(async () => {
     if (!user || profile?.role !== 'admin') return;
@@ -131,7 +148,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setError(null);
     try {
       const token = await getIdToken();
-      const [ov, usr, bts, rl, rep, aud, pwStat, pwLog, emjSys] = await Promise.all([
+      const [ov, usr, bts, rl, rep, aud, pwStat, pwLog, emjSys, ecoRes, seasRes] = await Promise.all([
         apiRequest<AdminOverviewResponse>('/api/admin/overview', { token }),
         apiRequest<{ users: AdminUserWithPermissions[] }>('/api/admin/users-permissions', { token }),
         apiRequest<{ bots: ConnectedBotRecord[] }>('/api/admin/bots', { token }),
@@ -141,6 +158,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         apiRequest<PicWorkAdminStatus>('/api/picwork/status', { token }).catch(() => null),
         apiRequest<{ recent: PicWorkTelemetryLog[] }>('/api/picwork/logs', { token }).catch(() => null),
         apiRequest<EmojiSystemResponse>('/api/admin/emoji-system', { token }).catch(() => null),
+        apiRequest<{
+          ok: boolean;
+          controls: EcosystemControlsPayload;
+          aiTelemetry?: { usedToday: number; totalCalls: number; failedCalls: number };
+        }>('/api/admin/ecosystem-controls', { token }).catch(() => null),
+        apiRequest<{ ok: boolean; seasons: SeasonRecord[] }>('/api/admin/seasons', { token }).catch(() => null),
       ]);
       setOverview(ov);
       setUsers(usr.users || []);
@@ -151,6 +174,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       setPicWorkStatus(pwStat);
       setPicWorkLogs(pwLog?.recent || []);
       setEmojiData(emjSys);
+      if (ecoRes?.controls) setEcoControls(ecoRes.controls);
+      if (ecoRes?.aiTelemetry) setAiTelemetry(ecoRes.aiTelemetry);
+      if (seasRes?.seasons) setSeasons(seasRes.seasons);
       setMaintEnabled(ov.maintenanceMode.enabled);
       setMaintMessage(ov.maintenanceMode.message || '');
       if (ov.integration.expectedWebhookUrl && !webhookUrl) {
@@ -304,6 +330,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         {(
           [
             { id: 'overview', label: 'Overview & Health', icon: Activity },
+            { id: 'ecosystem', label: 'Ecosystem & Seasons', icon: Sparkles },
             { id: 'users', label: `Users & Permissions (${users.length})`, icon: Users },
             { id: 'bots', label: `Connected Bots (${bots.length})`, icon: Bot },
             { id: 'emoji', label: 'Emoji & Stickers', icon: Sparkles },
@@ -1364,6 +1391,366 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </table>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4c: Ecosystem Controls, Missions, Rewards, AI Quotas & Seasons */}
+      {tab === 'ecosystem' && ecoControls && (
+        <div className="space-y-6">
+          {/* AI Usage Telemetry Strip */}
+          {aiTelemetry && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 tabular-nums">
+              <div className="glass-card-3d rounded-2xl p-4">
+                <p className="text-[11px] font-semibold text-zinc-400">AI Insights Used Today</p>
+                <p className="mt-1 font-display text-2xl font-bold text-amber-300">
+                  {aiTelemetry.usedToday} / {ecoControls.ai.dailyLimit}
+                </p>
+              </div>
+              <div className="glass-card-3d rounded-2xl p-4">
+                <p className="text-[11px] font-semibold text-zinc-400">Total Logged AI Calls</p>
+                <p className="mt-1 font-display text-2xl font-bold text-sky-300">
+                  {aiTelemetry.totalCalls.toLocaleString()}
+                </p>
+              </div>
+              <div className="glass-card-3d rounded-2xl p-4">
+                <p className="text-[11px] font-semibold text-zinc-400">Fallback / Failed Calls</p>
+                <p className="mt-1 font-display text-2xl font-bold text-emerald-300">
+                  {aiTelemetry.failedCalls.toLocaleString()}
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Feature Activation Switches & Rewards/AI Config */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="glass-panel rounded-2xl p-5 space-y-4">
+              <h2 className="font-display text-base font-bold text-white">
+                Module Feature Activation Controls
+              </h2>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
+                {(Object.keys(ecoControls.features) as Array<keyof EcosystemControlsPayload['features']>).map(
+                  (fkey) => (
+                    <label
+                      key={fkey}
+                      className="flex items-center justify-between rounded-xl border border-white/10 bg-[#0b0b14] px-3 py-2 text-zinc-200"
+                    >
+                      <span className="font-mono capitalize">{fkey}</span>
+                      <input
+                        type="checkbox"
+                        checked={ecoControls.features[fkey]}
+                        onChange={(e) =>
+                          setEcoControls({
+                            ...ecoControls,
+                            features: { ...ecoControls.features, [fkey]: e.target.checked },
+                          })
+                        }
+                        className="h-4 w-4 accent-amber-400"
+                      />
+                    </label>
+                  )
+                )}
+              </div>
+            </div>
+
+            <div className="glass-panel rounded-2xl p-5 space-y-4">
+              <h2 className="font-display text-base font-bold text-white">
+                AI Quota &amp; Arena Economy Rates
+              </h2>
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <label className="col-span-2 flex items-center justify-between rounded-xl border border-white/10 bg-[#0b0b14] px-3 py-2 text-zinc-200">
+                  <span>Enable AI Insights Generation</span>
+                  <input
+                    type="checkbox"
+                    checked={ecoControls.ai.enabled}
+                    onChange={(e) =>
+                      setEcoControls({ ...ecoControls, ai: { ...ecoControls.ai, enabled: e.target.checked } })
+                    }
+                    className="h-4 w-4 accent-amber-400"
+                  />
+                </label>
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Global AI Daily Limit</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={ecoControls.ai.dailyLimit}
+                    onChange={(e) =>
+                      setEcoControls({
+                        ...ecoControls,
+                        ai: { ...ecoControls.ai, dailyLimit: Number(e.target.value) },
+                      })
+                    }
+                    className="glass-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Per-User AI Daily Limit</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={ecoControls.ai.userDailyLimit}
+                    onChange={(e) =>
+                      setEcoControls({
+                        ...ecoControls,
+                        ai: { ...ecoControls.ai, userDailyLimit: Number(e.target.value) },
+                      })
+                    }
+                    className="glass-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Streak Freeze Cost (Coins)</label>
+                  <input
+                    type="number"
+                    min={10}
+                    value={ecoControls.rewards.streakFreezeCoinCost}
+                    onChange={(e) =>
+                      setEcoControls({
+                        ...ecoControls,
+                        rewards: { ...ecoControls.rewards, streakFreezeCoinCost: Number(e.target.value) },
+                      })
+                    }
+                    className="glass-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-zinc-400">Game Base XP Bonus</label>
+                  <input
+                    type="number"
+                    min={5}
+                    value={ecoControls.rewards.gameBaseXp}
+                    onChange={(e) =>
+                      setEcoControls({
+                        ...ecoControls,
+                        rewards: { ...ecoControls.rewards, gameBaseXp: Number(e.target.value) },
+                      })
+                    }
+                    className="glass-input w-full rounded-lg px-2.5 py-1.5 font-mono text-xs"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Mission Configurator */}
+          <div className="glass-panel rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-base font-bold text-white">
+                Dynamic Daily &amp; Weekly Mission Configurator
+              </h2>
+              <button
+                type="button"
+                disabled={busy === 'save-eco'}
+                onClick={() =>
+                  runAction(
+                    'save-eco',
+                    async (token) => {
+                      await apiRequest('/api/admin/ecosystem-controls', {
+                        method: 'PUT',
+                        token,
+                        body: {
+                          features: ecoControls.features,
+                          rewards: ecoControls.rewards,
+                          ai: ecoControls.ai,
+                          missions: ecoControls.missions,
+                        },
+                      });
+                    },
+                    'Saved ecosystem controls, AI quotas, rewards, and mission configuration.'
+                  )
+                }
+                className="glass-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5" /> Save All Ecosystem Controls
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              {ecoControls.missions.map((m, idx) => (
+                <div
+                  key={m.key}
+                  className="grid grid-cols-1 items-center gap-3 rounded-xl border border-white/10 bg-[#0b0b14] p-3 text-xs sm:grid-cols-12"
+                >
+                  <div className="sm:col-span-4">
+                    <p className="font-bold text-white">{m.label}</p>
+                    <p className="font-mono text-[10px] text-zinc-400">{m.key}</p>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10px] text-zinc-400">Target</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={m.target}
+                      onChange={(e) => {
+                        const next = [...ecoControls.missions];
+                        next[idx] = { ...m, target: Number(e.target.value) };
+                        setEcoControls({ ...ecoControls, missions: next });
+                      }}
+                      className="glass-input w-full rounded-lg px-2 py-1 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10px] text-zinc-400">Reward XP</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={m.rewardXp}
+                      onChange={(e) => {
+                        const next = [...ecoControls.missions];
+                        next[idx] = { ...m, rewardXp: Number(e.target.value) };
+                        setEcoControls({ ...ecoControls, missions: next });
+                      }}
+                      className="glass-input w-full rounded-lg px-2 py-1 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[10px] text-zinc-400">Coins</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={m.rewardCoins}
+                      onChange={(e) => {
+                        const next = [...ecoControls.missions];
+                        next[idx] = { ...m, rewardCoins: Number(e.target.value) };
+                        setEcoControls({ ...ecoControls, missions: next });
+                      }}
+                      className="glass-input w-full rounded-lg px-2 py-1 font-mono text-xs"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 flex items-center justify-end">
+                    <label className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                      <input
+                        type="checkbox"
+                        checked={m.enabled}
+                        onChange={(e) => {
+                          const next = [...ecoControls.missions];
+                          next[idx] = { ...m, enabled: e.target.checked };
+                          setEcoControls({ ...ecoControls, missions: next });
+                        }}
+                        className="h-4 w-4 accent-amber-400"
+                      />
+                      Active
+                    </label>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Competitive Season Management */}
+          <div className="glass-panel rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-bold text-white">
+                  Competitive Season Management ({seasons.length})
+                </h2>
+                <p className="text-xs text-zinc-400">
+                  Start new seasons (automatically archives top 10 Hall of Fame snapshot when closing active seasons).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={newSeasonTitle}
+                  onChange={(e) => setNewSeasonTitle(e.target.value)}
+                  placeholder="Season Title (e.g. Winter Championship)"
+                  className="glass-input rounded-xl px-3 py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  disabled={busy === 'new-season'}
+                  onClick={() =>
+                    runAction(
+                      'new-season',
+                      async (token) => {
+                        await apiRequest('/api/admin/seasons', {
+                          method: 'POST',
+                          token,
+                          body: { title: newSeasonTitle.trim() || undefined, closePrevious: true },
+                        });
+                        setNewSeasonTitle('');
+                      },
+                      'Started new competitive season and archived previous season.'
+                    )
+                  }
+                  className="glass-btn-primary rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50"
+                >
+                  Start New Season
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {seasons.map((s) => (
+                <div
+                  key={s.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#0b0b14] p-3 text-xs"
+                >
+                  <div>
+                    <p className="font-bold text-white">
+                      Season #{s.seasonNumber} · {s.title}
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      Started {new Date(s.startedAt).toLocaleString()}
+                      {s.endedAt ? ` · Ended ${new Date(s.endedAt).toLocaleString()}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded ${
+                        s.status === 'active'
+                          ? 'bg-emerald-500/15 text-emerald-300'
+                          : 'bg-zinc-800 text-zinc-400'
+                      }`}
+                    >
+                      {s.status}
+                    </span>
+                    {s.status === 'active' ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            `season-end-${s.id}`,
+                            async (token) => {
+                              await apiRequest(`/api/admin/seasons/${s.id}`, {
+                                method: 'PATCH',
+                                token,
+                                body: { status: 'ended' },
+                              });
+                            },
+                            `Closed Season #${s.seasonNumber} with Hall of Fame snapshot.`
+                          )
+                        }
+                        className="glass-btn-secondary rounded-lg px-2.5 py-1 text-[11px] text-rose-300"
+                      >
+                        Close Season
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          runAction(
+                            `season-act-${s.id}`,
+                            async (token) => {
+                              await apiRequest(`/api/admin/seasons/${s.id}`, {
+                                method: 'PATCH',
+                                token,
+                                body: { status: 'active' },
+                              });
+                            },
+                            `Re-activated Season #${s.seasonNumber}.`
+                          )
+                        }
+                        className="glass-btn-secondary rounded-lg px-2.5 py-1 text-[11px] text-emerald-300"
+                      >
+                        Activate
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}

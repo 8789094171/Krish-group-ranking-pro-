@@ -7,6 +7,7 @@ import {
   LogIn,
   RefreshCw,
   Shield,
+  Sparkles,
   Star,
   Terminal,
   Trash2,
@@ -15,6 +16,7 @@ import {
 import type { RouteKey } from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
 import { apiRequest } from '../lib/api';
+import type { EcosystemControlsPayload, SeasonRecord } from '../types/api';
 
 interface OwnerPanelPageProps {
   onNavigateAuth: () => void;
@@ -32,6 +34,11 @@ export const OwnerPanelPage: React.FC<OwnerPanelPageProps> = ({
     counts?: Record<string, number>;
   } | null>(null);
   const [starsTotal, setStarsTotal] = useState(0);
+  const [ecoStatus, setEcoStatus] = useState<{
+    controls?: EcosystemControlsPayload;
+    aiTelemetry?: { usedToday: number; totalCalls: number };
+    activeSeason?: SeasonRecord | null;
+  } | null>(null);
   const [maintEnabled, setMaintEnabled] = useState(false);
   const [maintMessage, setMaintMessage] = useState('');
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -40,17 +47,31 @@ export const OwnerPanelPage: React.FC<OwnerPanelPageProps> = ({
     if (!user || profile?.role !== 'admin') return;
     try {
       const token = await getIdToken();
-      const [ov, stars] = await Promise.all([
+      const [ov, stars, eco, seas] = await Promise.all([
         apiRequest<{
           maintenanceMode: { enabled: boolean; message: string };
           counts: Record<string, number>;
         }>('/api/admin/overview', { token }),
         apiRequest<{ totalStarsConfirmed: number }>('/api/stars/summary', { token }),
+        apiRequest<{
+          ok: boolean;
+          controls: EcosystemControlsPayload;
+          aiTelemetry?: { usedToday: number; totalCalls: number };
+        }>('/api/admin/ecosystem-controls', { token }).catch(() => null),
+        apiRequest<{ ok: boolean; seasons: SeasonRecord[] }>('/api/admin/seasons', { token }).catch(() => null),
       ]);
       setOverview(ov);
       setMaintEnabled(Boolean(ov.maintenanceMode?.enabled));
       setMaintMessage(ov.maintenanceMode?.message || '');
       setStarsTotal(stars.totalStarsConfirmed || 0);
+      if (eco || seas) {
+        const list = seas?.seasons || [];
+        setEcoStatus({
+          controls: eco?.controls,
+          aiTelemetry: eco?.aiTelemetry,
+          activeSeason: list.find((s) => s.status === 'active') || list[0] || null,
+        });
+      }
     } catch (err) {
       setNotice({
         type: 'error',
@@ -295,6 +316,51 @@ export const OwnerPanelPage: React.FC<OwnerPanelPageProps> = ({
           </div>
         </section>
       </div>
+
+      {/* Live Ecosystem Pro Status */}
+      {ecoStatus && (
+        <section className="glass-panel rounded-3xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-display text-base font-bold text-white">
+              <Sparkles className="h-4 w-4 text-amber-400" />
+              Ecosystem Pro, AI Quota &amp; Active Season Status
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('admin')}
+              className="text-xs font-semibold text-amber-300 hover:underline"
+            >
+              Configure in Admin Console →
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 text-xs tabular-nums">
+            <div className="rounded-2xl border border-white/10 bg-[#0b0b14] p-4">
+              <p className="text-zinc-400">Active Competitive Season</p>
+              <p className="mt-1 font-display text-base font-bold text-white">
+                {ecoStatus.activeSeason
+                  ? `S${ecoStatus.activeSeason.seasonNumber}: ${ecoStatus.activeSeason.title}`
+                  : 'No Active Season'}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-[#0b0b14] p-4">
+              <p className="text-zinc-400">AI Insights Quota Today</p>
+              <p className="mt-1 font-display text-base font-bold text-amber-300">
+                {ecoStatus.aiTelemetry?.usedToday ?? 0} / {ecoStatus.controls?.ai.dailyLimit ?? 100} calls
+              </p>
+            </div>
+            <div className="rounded-2xl border border-white/10 bg-[#0b0b14] p-4">
+              <p className="text-zinc-400">Active Ecosystem Modules</p>
+              <p className="mt-1 font-display text-base font-bold text-emerald-300">
+                {ecoStatus.controls
+                  ? `${Object.values(ecoStatus.controls.features).filter(Boolean).length} / ${
+                      Object.values(ecoStatus.controls.features).length
+                    } Enabled`
+                  : '—'}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
     </div>
   );
 };

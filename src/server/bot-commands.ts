@@ -370,6 +370,11 @@ import {
   handlePhotoReportCommand,
 } from './arena-analytics-system.ts';
 import {
+  ECOSYSTEM_PRO_COMMAND_NAMES,
+  handleEcosystemBotCommand,
+  handleEcosystemCallbackQuery,
+} from './ecosystem-pro-engine.ts';
+import {
   PROMO_CORE_COMMAND_NAMES,
   handlePromoCoreCallbackQuery,
   handlePromoCoreCommand,
@@ -443,6 +448,11 @@ import {
   LIVE_DISCOVERY_COMMANDS,
   handleLiveDiscoveryCommand,
 } from './live-discovery-engines.ts';
+import {
+  RANKING_PRO_UPGRADE_COMMANDS,
+  handleRankingProUpgradeCallback,
+  handleRankingProUpgradeCommand,
+} from './ranking-pro-upgrades.ts';
 import {
   EXPERT_SUITE_COMMANDS,
   handleExpertSuiteCallback,
@@ -2285,6 +2295,27 @@ export async function handleTelegramCommandUpdate(params: {
     }
   }
 
+  // 1a-ecosystem. Global Ecosystem Pro Commands (/lang, /guide, /dailydrop, /mywrapped, /myanalysis)
+  if (ECOSYSTEM_PRO_COMMAND_NAMES.has(parsed.command)) {
+    const ecoRes = await handleEcosystemBotCommand({
+      command: parsed.command,
+      rawArgsText: parsed.rawArgsText || '',
+      args: parsed.args,
+      message: params.message,
+      ensureGroupRegistered: ensureGroupFromChat,
+    });
+    if (ecoRes.handled || ecoRes.failed) {
+      return {
+        isCommand: true,
+        handled: ecoRes.handled,
+        failed: ecoRes.failed,
+        reason: ecoRes.reason,
+        command: ecoRes.command,
+        replyMessageId: ecoRes.replyMessageId,
+      };
+    }
+  }
+
   // 1a-arena. Ultimate Arena, Wrapped (1080x1920), Directory, Missions, Streaks, AI Recaps/Insights, Studio, Explorer & Passes
   if (ARENA_ANALYTICS_COMMAND_NAMES.has(parsed.command)) {
     const aaRes = await handleArenaAnalyticsCommand({
@@ -2485,6 +2516,26 @@ export async function handleTelegramCommandUpdate(params: {
         reason: discRes.reason,
         command: discRes.command,
         replyMessageId: discRes.replyMessageId,
+      };
+    }
+  }
+
+  // 1b-rankpro. Ranking System Upgrades (/rankboost, /tier, /tiers, /rankpulse, /givepoints, /takepoints, /rankduel, /ranksetup)
+  if (RANKING_PRO_UPGRADE_COMMANDS.has(parsed.command)) {
+    const rproRes = await handleRankingProUpgradeCommand({
+      command: parsed.command,
+      args: parsed.args,
+      rawArgsText: parsed.rawArgsText || '',
+      message: params.message as BroadcastCommandMessage,
+    });
+    if (rproRes.handled || rproRes.failed) {
+      return {
+        isCommand: true,
+        handled: rproRes.handled,
+        failed: rproRes.failed,
+        reason: rproRes.reason,
+        command: rproRes.command,
+        replyMessageId: rproRes.replyMessageId,
       };
     }
   }
@@ -7031,6 +7082,14 @@ async function dispatchTelegramCallbackQueryInner(
   if (data.startsWith('stb:') || data.startsWith('cnt:') || data.startsWith('vsb:')) {
     return await handleCommunityFunCallback(callback);
   }
+  if (
+    data.startsWith('rbst:') ||
+    data.startsWith('rtier:') ||
+    data.startsWith('rduel:') ||
+    data.startsWith('rset:')
+  ) {
+    return await handleRankingProUpgradeCallback(callback);
+  }
   if (data.startsWith('exp:')) {
     return await handleExpertSuiteCallback(callback);
   }
@@ -7058,6 +7117,9 @@ async function dispatchTelegramCallbackQueryInner(
   }
   if (data.startsWith('aa:')) {
     return await handleArenaAnalyticsCallbackQuery(callback);
+  }
+  if (data.startsWith('eco:')) {
+    return await handleEcosystemCallbackQuery(callback);
   }
   if (data.startsWith('ads:')) {
     const coreRes = await handlePromoCoreCallbackQuery(callback);

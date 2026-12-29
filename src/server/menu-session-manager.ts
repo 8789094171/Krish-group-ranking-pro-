@@ -356,7 +356,11 @@ export function isPersonalNavigationCallback(data: string): boolean {
     d.startsWith('nsfwg:') ||
     d.startsWith('stb:') ||
     d.startsWith('cnt:') ||
-    d.startsWith('vsb:')
+    d.startsWith('vsb:') ||
+    d.startsWith('rbst:') ||
+    d.startsWith('rtier:') ||
+    d.startsWith('rduel:') ||
+    d.startsWith('rset:')
   ) {
     return false;
   }
